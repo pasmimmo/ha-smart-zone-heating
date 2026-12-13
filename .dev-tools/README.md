@@ -15,11 +15,11 @@ docker compose -f .dev-tools/docker-compose.test.yml run --rm test-runner
 Il comando esegue in sequenza:
 1. Verifica sintattica bytecode (`python3 -m py_compile custom_components/smart_zone_heating/*.py`).
 2. Analisi statica e linting con **Ruff** (`ruff check --select E,F,W --ignore E501`).
-3. **25 scenari di test end-to-end** (`pytest -c .dev-tools/pytest.ini .dev-tools/tests -v`):
+3. **26 scenari di test end-to-end** (`pytest -c .dev-tools/pytest.ini .dev-tools/tests -v`):
    - `test_config_flow.py`: Wizard completo (incluse notifiche opzionali), tutte le **6 sezioni dirette del menu Ingranaggio** (`OptionsFlow`), pulizia automatica delle entità legacy (`number`, `select`, `time`) e migrazione da configurazioni `v1.1.x`.
    - `test_thermostat_and_hydraulics.py`: Tolleranze caldo/freddo asimmetriche e `0.0 °C`, handover tra piani, priorità idraulica (*apri valvola $\rightarrow$ accendi generatore* e *spegni generatore $\rightarrow$ chiudi valvola*), blocco sicurezza su valvola `unavailable`.
    - `test_generator_lifecycle_and_safety.py`: Macchina a stati **Stima ciclo vita generatore** (`OFF` $\rightarrow$ `STARTING` $\rightarrow$ `RUNNING` $\rightarrow$ `STOPPING_COOLDOWN` $\rightarrow$ `OFF`), fallback a timer se il sensore Watt cade, accensione manuale (`MANUAL_OVERRIDE`).
-   - `test_schedule_away_and_restore.py`: 4 fasce orarie personalizzabili/parziali, preset fissi vs override temporaneo (`PRESET_NONE`), Fuori Casa, persistenza stati al riavvio (`RestoreEntity`), Controllo Esclusivo e formato notifiche `[SZH]` (incluso livello `Info`).
+   - `test_schedule_away_and_restore.py`: 4 fasce orarie personalizzabili/parziali, preset fissi vs override temporaneo (`PRESET_NONE`), Fuori Casa, persistenza stati al riavvio (`RestoreEntity`), Controllo Esclusivo, formato notifiche `[SZH]` (`Info`) e ripetizione periodica Error/Warning finché non risolti.
    - `test_window_groups.py`: Gruppi dinamici sensori finestre per piano, inibizione immediata a riscaldamento spento, notifica `Warning` + spegnimento temporizzato (`30 min`) a riscaldamento acceso, annullamento timer alla chiusura e mancata riaccensione automatica dopo `OFF` manuale.
 
 Per eseguire un singolo file o test specifico:

@@ -49,6 +49,14 @@ class CoordinatorGeneratorLifecycleMixin:
         """Implemented by Coordinator."""
         raise NotImplementedError
 
+    def mark_alert_sent(self, alert_key: str, when: datetime) -> None:
+        """Implemented by CoordinatorNotificationMixin."""
+        raise NotImplementedError
+
+    def clear_alert(self, alert_key: str) -> None:
+        """Implemented by CoordinatorNotificationMixin."""
+        raise NotImplementedError
+
     async def async_record_action(
         self,
         entity_id: str | None,
@@ -206,6 +214,7 @@ class CoordinatorGeneratorLifecycleMixin:
                 context=trigger_ctx,
                 level=NOTIFY_LEVEL_WARNING,
             )
+            self.mark_alert_sent("cooldown_fallback", now)
 
         if self.cooldown_until is not None and now < self.cooldown_until:
             return "timer"
@@ -225,6 +234,7 @@ class CoordinatorGeneratorLifecycleMixin:
         cooldown_mode: str | None,
         power_sensor_configured: bool,
         power_sensor_available: bool,
+        now: datetime,
         trigger_ctx: Context | None,
     ) -> None:
         """Evaluate Manual Ignition Detection (> threshold W while thermostats are idle)."""
@@ -253,11 +263,13 @@ class CoordinatorGeneratorLifecycleMixin:
                 context=trigger_ctx,
                 level=NOTIFY_LEVEL_WARNING,
             )
+            self.mark_alert_sent("manual_safety", now)
         elif (
             not self.manual_safety_active
             and self._was_manual_safety_active
             and not any_heating
         ):
+            self.clear_alert("manual_safety")
             await self.async_record_action(
                 entity_id=self.power_sensor,
                 action_desc=(
@@ -267,6 +279,8 @@ class CoordinatorGeneratorLifecycleMixin:
                 context=trigger_ctx,
                 level=NOTIFY_LEVEL_INFO,
             )
+        elif not self.manual_safety_active:
+            self.clear_alert("manual_safety")
         self._was_manual_safety_active = self.manual_safety_active
 
     def _update_generator_phase(

@@ -46,9 +46,13 @@ from pytest_homeassistant.common import (
 )
 
 from custom_components.smart_zone_heating.const import (
+    CONF_COOLDOWN_ENABLED,
     CONF_EXCLUSIVE_CONTROL,
+    CONF_NOTIFY_ERROR_REPEAT_MINUTES,
     CONF_NOTIFY_LEVEL,
+    CONF_NOTIFY_REPEAT_ENABLED,
     CONF_NOTIFY_SERVICE,
+    CONF_NOTIFY_WARNING_REPEAT_MINUTES,
     CONF_SLOT_1_NAME,
     CONF_SLOT_2_ENABLED,
     CONF_SLOT_2_NAME,
@@ -522,3 +526,110 @@ async def test_notifications_error_recovery_warning_and_info_levels(
     mock_hardware.set_power(140.0)
     await hass.async_block_till_done()
     assert not any("⚠️[SZH] -" in n["title"] for n in mock_hardware.notifications)
+
+
+async def test_repeat_notifications_for_unresolved_error_and_warning(
+    hass: HomeAssistant,
+    mock_hardware: MockHardwareTracker,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Verify unresolved Error (10m) and Warning (30m) alerts repeat periodically until resolved."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Riscaldamento Test",
+        data=build_default_entry_data(
+            **{
+                CONF_COOLDOWN_ENABLED: False,
+                CONF_NOTIFY_SERVICE: "notify.mobile_app_test",
+                CONF_NOTIFY_LEVEL: NOTIFY_LEVEL_WARNING,
+                CONF_NOTIFY_REPEAT_ENABLED: True,
+                CONF_NOTIFY_ERROR_REPEAT_MINUTES: 10,
+                CONF_NOTIFY_WARNING_REPEAT_MINUTES: 30,
+            }
+        ),
+        entry_id="test_repeat_alerts",
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator._startup_grace_until = None
+    mock_hardware.clear_log()
+
+    # 1. Sensor unavailable -> initial ERROR after 5s confirmation
+    mock_hardware.set_temp(TEMP_ZONE_1, "unavailable")
+    await hass.async_block_till_done()
+    t0 = dt_util.utcnow() + timedelta(seconds=6)
+    freezer.move_to(t0)
+    async_fire_time_changed(hass, t0)
+    await coordinator.async_evaluate()
+    await hass.async_block_till_done()
+    assert sum("🚨[SZH] -" in n["title"] for n in mock_hardware.notifications) == 1
+
+    # Advance 9 minutes -> not yet 10 min, no repeat!
+    mock_hardware.clear_log()
+    t9 = dt_util.utcnow() + timedelta(minutes=9)
+    freezer.move_to(t9)
+    async_fire_time_changed(hass, t9)
+    await coordinator.async_evaluate()
+    await hass.async_block_till_done()
+    assert not any("🚨[SZH] -" in n["title"] for n in mock_hardware.notifications)
+
+    # Advance 1 more minute (10 min elapsed) -> repeat ERROR fires!
+    t10 = dt_util.utcnow() + timedelta(minutes=1)
+    freezer.move_to(t10)
+    async_fire_time_changed(hass, t10)
+    await coordinator.async_evaluate()
+    await hass.async_block_till_done()
+    assert sum("🚨[SZH] -" in n["title"] for n in mock_hardware.notifications) == 1
+    assert any("promemoria dispositivo ancora indisponibile" in n["message"] for n in mock_hardware.notifications)
+
+    # Resolve sensor -> RECOVERY fires and future 15m advance sends NO repeat ERROR
+    mock_hardware.clear_log()
+    mock_hardware.set_temp(TEMP_ZONE_1, 21.0)
+    await hass.async_block_till_done()
+    assert any("✅[SZH] -" in n["title"] for n in mock_hardware.notifications)
+
+    mock_hardware.clear_log()
+    t25 = dt_util.utcnow() + timedelta(minutes=15)
+    freezer.move_to(t25)
+    async_fire_time_changed(hass, t25)
+    await coordinator.async_evaluate()
+    await hass.async_block_till_done()
+    assert not any("🚨[SZH] -" in n["title"] for n in mock_hardware.notifications)
+
+    # 2. Manual ignition -> initial WARNING, no repeat at +20m, repeats at +30m, stops on resolve
+    mock_hardware.clear_log()
+    mock_hardware.set_power(150.0)
+    await hass.async_block_till_done()
+    assert sum("⚠️[SZH] -" in n["title"] for n in mock_hardware.notifications) == 1
+
+    mock_hardware.clear_log()
+    t45 = dt_util.utcnow() + timedelta(minutes=20)
+    freezer.move_to(t45)
+    async_fire_time_changed(hass, t45)
+    await coordinator.async_evaluate()
+    await hass.async_block_till_done()
+    assert not any("⚠️[SZH] -" in n["title"] for n in mock_hardware.notifications)
+
+    t55 = dt_util.utcnow() + timedelta(minutes=10)
+    freezer.move_to(t55)
+    async_fire_time_changed(hass, t55)
+    await coordinator.async_evaluate()
+    await hass.async_block_till_done()
+    assert sum("⚠️[SZH] -" in n["title"] for n in mock_hardware.notifications) == 1
+    assert any("promemoria sicurezza" in n["message"] for n in mock_hardware.notifications)
+
+    # Disabling notify_repeat_enabled stops further repeats even if still active
+    coordinator.notify_repeat_enabled = False
+    mock_hardware.clear_log()
+    t90 = dt_util.utcnow() + timedelta(minutes=35)
+    freezer.move_to(t90)
+    async_fire_time_changed(hass, t90)
+    await coordinator.async_evaluate()
+    await hass.async_block_till_done()
+    assert not any("⚠️[SZH] -" in n["title"] for n in mock_hardware.notifications)
+
+    mock_hardware.set_power(0.0)
+    await hass.async_block_till_done()

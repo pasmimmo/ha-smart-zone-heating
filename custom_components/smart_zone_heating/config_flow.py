@@ -20,8 +20,11 @@ from .const import (
     CONF_MANUAL_SAFETY_ENABLED,
     CONF_MANUAL_SAFETY_ZONE_ID,
     CONF_MASTER_ENABLED,
+    CONF_NOTIFY_ERROR_REPEAT_MINUTES,
     CONF_NOTIFY_LEVEL,
+    CONF_NOTIFY_REPEAT_ENABLED,
     CONF_NOTIFY_SERVICE,
+    CONF_NOTIFY_WARNING_REPEAT_MINUTES,
     CONF_POWER_GRACE_SECONDS,
     CONF_POWER_SENSOR,
     CONF_POWER_THRESHOLD_WATT,
@@ -43,7 +46,10 @@ from .const import (
     DEFAULT_COLD_TOLERANCE,
     DEFAULT_COOLDOWN_MINUTES,
     DEFAULT_HOT_TOLERANCE,
+    DEFAULT_NOTIFY_ERROR_REPEAT_MINUTES,
     DEFAULT_NOTIFY_LEVEL,
+    DEFAULT_NOTIFY_REPEAT_ENABLED,
+    DEFAULT_NOTIFY_WARNING_REPEAT_MINUTES,
     DEFAULT_POWER_GRACE_SECONDS,
     DEFAULT_POWER_THRESHOLD_WATT,
     DEFAULT_SLOT_NAMES,
@@ -62,6 +68,7 @@ from .coordinator import SmartZoneHeatingCoordinator
 from .flow_helpers import (
     CONF_EDIT_ANOTHER_ZONE,
     CONF_SELECTED_ZONE_ID,
+    apply_notifications_input,
     apply_schedule_slots_input,
     build_general_settings_schema,
     build_generator_cooldown_schema,
@@ -230,6 +237,16 @@ class SmartZoneHeatingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             self._data.setdefault(CONF_MANUAL_SAFETY_ZONE_ID, default_zone_id)
             self._data.setdefault(CONF_NOTIFY_SERVICE, None)
             self._data.setdefault(CONF_NOTIFY_LEVEL, DEFAULT_NOTIFY_LEVEL)
+            self._data.setdefault(
+                CONF_NOTIFY_REPEAT_ENABLED, DEFAULT_NOTIFY_REPEAT_ENABLED
+            )
+            self._data.setdefault(
+                CONF_NOTIFY_ERROR_REPEAT_MINUTES, DEFAULT_NOTIFY_ERROR_REPEAT_MINUTES
+            )
+            self._data.setdefault(
+                CONF_NOTIFY_WARNING_REPEAT_MINUTES,
+                DEFAULT_NOTIFY_WARNING_REPEAT_MINUTES,
+            )
 
             if cooldown_enabled:
                 return await self.async_step_cooldown()
@@ -329,15 +346,9 @@ class SmartZoneHeatingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     async def async_step_notifications(
         self, user_input: dict[str, Any] | None = None
     ) -> config_entries.FlowResult:
-        """Step 4 (optional): Notification service and alert level."""
+        """Step 4 (optional): Notification service, minimum level, and repeat intervals."""
         if user_input is not None:
-            raw_svc = user_input.get(CONF_NOTIFY_SERVICE)
-            self._data[CONF_NOTIFY_SERVICE] = (
-                None if not raw_svc or raw_svc == "none" else str(raw_svc)
-            )
-            self._data[CONF_NOTIFY_LEVEL] = str(
-                user_input.get(CONF_NOTIFY_LEVEL, DEFAULT_NOTIFY_LEVEL)
-            )
+            apply_notifications_input(self._data, user_input)
             return self.async_create_entry(
                 title=self._data[CONF_SYSTEM_NAME],
                 data=self._data,
@@ -606,16 +617,10 @@ class SmartZoneHeatingOptionsFlow(config_entries.OptionsFlow):
     async def async_step_notifications(
         self, user_input: dict[str, Any] | None = None
     ) -> config_entries.FlowResult:
-        """Section 6: Configure notify.* service target and alert verbosity level."""
+        """Section 6: Configure notify.* service, alert level, and repeat intervals."""
         data = self._current_data()
         if user_input is not None:
-            raw_svc = user_input.get(CONF_NOTIFY_SERVICE)
-            self._pending_options[CONF_NOTIFY_SERVICE] = (
-                None if not raw_svc or raw_svc == "none" else str(raw_svc)
-            )
-            self._pending_options[CONF_NOTIFY_LEVEL] = str(
-                user_input.get(CONF_NOTIFY_LEVEL, DEFAULT_NOTIFY_LEVEL)
-            )
+            apply_notifications_input(self._pending_options, user_input)
             return self._save_options()
 
         return self.async_show_form(

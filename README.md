@@ -63,7 +63,7 @@ flowchart LR
 * **Rilevamento Accensione Manuale:** se il consumo in Watt supera la soglia a termostati spenti, apre automaticamente la valvola di sicurezza per far circolare l'acqua.
 * **Controllo Esclusivo degli Switch:** se attivo, nasconde gli switch fisici dalla dashboard di Home Assistant e annulla istantaneamente qualsiasi modifica manuale non conforme.
 * **Nomi Entità Standardizzati (`[SZH] <Nome>`) e Diagnostica Live:** tutte le entità create dall'integrazione hanno il prefisso `[SZH]` (`[SZH] Generatore`, `[SZH] Consumo Generatore`, `[SZH] Temperatura <Zona>`, `[SZH] Valvola <Zona>`, `[SZH] Finestre <Zona>`, `[SZH] Stato Sistema`) per trovarle subito in Home Assistant.
-* **Tracciamento Nativo nel Registro Attività (`SZH`) e Notifiche Strutturate (`Error` / `Warning` / `Info` / `Debug`) con Friendly Name.**
+* **Tracciamento Nativo nel Registro Attività (`SZH`) e Notifiche Strutturate (`Error` / `Warning` / `Info` / `Debug`) con Friendly Name:** con ripetizione configurabile di **Error** (default `10 min`) e **Warning** (default `30 min`) finché non risolti.
 
 ### 🛠️ Installazione Rapida (HACS)
 1. Apri **HACS** $\rightarrow$ menu in alto a destra $\rightarrow$ **Repository personalizzati**.
@@ -126,7 +126,7 @@ flowchart LR
 * **Manual Ignition Safety:** if generator power exceeds the threshold while thermostats are off, automatically opens a safety zone valve.
 * **Exclusive Switch Control:** hides physical switches from Home Assistant dashboards and immediately reverts manual changes that conflict with the calculated state.
 * **Standardized `[SZH]` Entity Naming & Live Diagnostics:** all integration entities use the `[SZH]` prefix (`[SZH] Generatore`, `[SZH] Consumo Generatore`, `[SZH] Temperatura <Zone>`, `[SZH] Valvola <Zone>`, `[SZH] Finestre <Zone>`) in the *Diagnostics* panel.
-* **Unified Activity Logbook Attribution (`SZH`) & Structured Notifications (`Error` / `Warning` / `Info` / `Debug`).**
+* **Unified Activity Logbook Attribution (`SZH`) & Structured Notifications (`Error` / `Warning` / `Info` / `Debug`):** with configurable repeat reminders for unresolved **Errors** (default `10 min`) and active **Warnings** (default `30 min`).
 
 👉 **[Read the Complete English Documentation (`docs/EN.md`)](docs/EN.md)** for a step-by-step guide to the setup wizard, clean Device page, and 6-section **Configure** gear menu.
 
@@ -140,7 +140,7 @@ Nella cartella isolata [`.dev-tools/`](.dev-tools/README.md) *(ignorata da HACS 
 ```powershell
 docker compose -f .dev-tools/docker-compose.test.yml run --rm test-runner
 ```
-Questo comando compila tutti i moduli Python, esegue il linter **Ruff** e lancia i **25 scenari di test end-to-end** (configurazione 4 fasce/tolleranze/notifiche e menu ingranaggio a 6 sezioni, pulizia entità legacy, persistenza al riavvio, indisponibilità sensori/valvole, preset fissi/`none`, notifiche `[SZH]` incluso livello `Info`, gruppi finestre per piano, ciclo vita generatore e accensione manuale).
+Questo comando compila tutti i moduli Python, esegue il linter **Ruff** e lancia i **26 scenari di test end-to-end** (configurazione 4 fasce/tolleranze/notifiche e menu ingranaggio a 6 sezioni, pulizia entità legacy, persistenza al riavvio, indisponibilità sensori/valvole, preset fissi/`none`, notifiche `[SZH]` incluso livello `Info` e ripetizioni Error/Warning, gruppi finestre per piano, ciclo vita generatore e accensione manuale).
 
 ### 2. Avviare Home Assistant Live da Browser (`http://localhost:8123`)
 Per testare manualmente l'integrazione da Chrome con dispositivi simulati già configurati (3 switch relè, 2 slider temperatura, 1 slider potenza Watt e 3 sensori finestra definiti in `.dev-tools/sandbox/config/configuration.yaml`):

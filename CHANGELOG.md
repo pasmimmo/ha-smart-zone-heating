@@ -8,8 +8,9 @@ All notable changes to **Smart Zone Heating** are documented in this file.
 - **4 Customizable Schedule Slots (`Slot 1`..`Slot 4`)**:
   - Replaced the fixed Day/Night schedule with 4 customizable slots (`slot_1`..`slot_4`, default `"Fascia 1"`..`"Fascia 4"`) supporting custom names, individual enable/disable toggles (globally and per floor), and start times managed strictly inside the Setup Wizard and Gear Menu to keep the Device Page Controls uncluttered (`[SZH] Programmazione Oraria` master toggle only).
   - Preserved backward compatibility for existing v1.1.x entries using `day_start_time`, `temp_day`, or `morning`/`afternoon`/`evening`/`night`.
-- **`Info` Notification Level**:
+- **`Info` Notification Level & Configurable Repeat Reminders**:
   - Added `info` to `NOTIFY_LEVELS` (`Off` -> `Error` -> `Warning` -> `Info` -> `Debug`), emitting `ℹ️ [INFO]` notifications for key operational transitions (heater/valve ON/OFF, thermostat mode/preset/temp changes, schedule transitions, cooldown start/end, window cancellation/restoration) while keeping exclusive-control reverts at `Debug` (`🔧 [DEBUG]`).
+  - Added configurable repeat notifications (`notify_repeat_enabled`, `notify_error_repeat_minutes` default `10` min, `notify_warning_repeat_minutes` default `30` min) inside Wizard & Gear Menu Section 6 to periodically remind on unresolved Errors (`Problema Sensori`) and active Warnings (manual ignition, cooldown fallback, open window pause) until resolved.
 - **Dynamic Per-Floor Window Sensor Groups & HVAC Inhibition**:
   - Added multi-select `window_sensors`, `window_enabled` toggle, and configurable `window_delay_minutes` (default `30` min) per floor in Wizard and Gear Menu.
   - Added dynamic `[SZH] Finestre <Zone>` diagnostic `binary_sensor` (`device_class: window`, hidden when no sensors are configured) aggregating each floor's window sensors.

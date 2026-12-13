@@ -150,14 +150,20 @@
       },
       "notifications": {
         "title": "Step 4: Notifications (Optional)",
-        "description": "Optionally choose a Home Assistant notify service and minimum alert level. You can change this anytime via the Configure gear menu.\n\n[📖 Notifications Documentation](https://github.com/pasmimmo/ha-smart-zone-heating/blob/main/docs/EN.md#wizard-step-4-optional-notifications)",
+        "description": "Optionally choose a Home Assistant notify service, minimum alert level, and automatic repeat intervals while Errors or Warnings remain unresolved. You can change this anytime via the Configure gear menu.\n\n[📖 Notifications Documentation](https://github.com/pasmimmo/ha-smart-zone-heating/blob/main/docs/EN.md#wizard-step-4-optional-notifications)",
         "data": {
           "notify_service": "Notification service (notify.*)",
-          "notify_level": "Minimum notification level"
+          "notify_level": "Minimum notification level",
+          "notify_repeat_enabled": "Repeat alerts until resolved",
+          "notify_error_repeat_minutes": "Error / Problem repeat interval (minutes)",
+          "notify_warning_repeat_minutes": "Warning repeat interval (minutes)"
         },
         "data_description": {
           "notify_service": "Pick a notify.* service (e.g. mobile app or persistent notification), or leave Off / None to keep notifications disabled.",
-          "notify_level": "Alert verbosity threshold: Errors only, Warnings, operational Info, or full Debug."
+          "notify_level": "Alert verbosity threshold: Errors only, Warnings, operational Info, or full Debug.",
+          "notify_repeat_enabled": "If enabled, periodically re-sends active Error and Warning alerts until the underlying condition is resolved.",
+          "notify_error_repeat_minutes": "Minutes between repeated Error / Problem notifications while unresolved (default 10 min; 0 = do not repeat).",
+          "notify_warning_repeat_minutes": "Minutes between repeated Warning notifications while active (default 30 min; 0 = do not repeat)."
         }
       }
     }
@@ -322,14 +328,20 @@
       },
       "notifications": {
         "title": "6. Notifications & Alert Level",
-        "description": "Choose which Home Assistant service receives [SZH] notifications and set the minimum event severity level.\n\n[📖 Section 6 Docs — Notifications & Alert Level](https://github.com/pasmimmo/ha-smart-zone-heating/blob/main/docs/EN.md#6-notifications-and-alert-level)",
+        "description": "Choose which Home Assistant service receives [SZH] notifications, set the minimum severity level, and configure automatic repeat intervals until Errors or Warnings are resolved.\n\n[📖 Section 6 Docs — Notifications & Alert Level](https://github.com/pasmimmo/ha-smart-zone-heating/blob/main/docs/EN.md#6-notifications-and-alert-level)",
         "data": {
           "notify_service": "Notification service (notify.*)",
-          "notify_level": "Minimum notification level"
+          "notify_level": "Minimum notification level",
+          "notify_repeat_enabled": "Repeat alerts until resolved",
+          "notify_error_repeat_minutes": "Error / Problem repeat interval (minutes)",
+          "notify_warning_repeat_minutes": "Warning repeat interval (minutes)"
         },
         "data_description": {
           "notify_service": "Target service for alerts (e.g. notify.mobile_app_* or notify.persistent_notification), or Off / None to disable notifications.",
-          "notify_level": "Minimum event severity: Errors only, Warnings, operational Info, or full Debug."
+          "notify_level": "Minimum event severity: Errors only, Warnings, operational Info, or full Debug.",
+          "notify_repeat_enabled": "Enable periodic reminder notifications as long as an Error or Warning remains unresolved.",
+          "notify_error_repeat_minutes": "Interval in minutes to repeat unresolved Error / Problem notifications (default 10 min; set 0 to disable only Error repeats).",
+          "notify_warning_repeat_minutes": "Interval in minutes to repeat active Warning notifications (default 30 min; set 0 to disable only Warning repeats)."
         }
       }
     }

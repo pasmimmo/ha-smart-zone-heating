@@ -41,8 +41,11 @@ from custom_components.smart_zone_heating.const import (
     CONF_MANUAL_SAFETY_ZONE_ID,
     CONF_MASTER_ENABLED,
     CONF_NIGHT_START_TIME,
+    CONF_NOTIFY_ERROR_REPEAT_MINUTES,
     CONF_NOTIFY_LEVEL,
+    CONF_NOTIFY_REPEAT_ENABLED,
     CONF_NOTIFY_SERVICE,
+    CONF_NOTIFY_WARNING_REPEAT_MINUTES,
     CONF_POWER_GRACE_SECONDS,
     CONF_POWER_SENSOR,
     CONF_POWER_THRESHOLD_WATT,
@@ -206,6 +209,9 @@ async def test_full_config_flow_wizard(
         {
             CONF_NOTIFY_SERVICE: "notify.mobile_app_test",
             CONF_NOTIFY_LEVEL: NOTIFY_LEVEL_INFO,
+            CONF_NOTIFY_REPEAT_ENABLED: True,
+            CONF_NOTIFY_ERROR_REPEAT_MINUTES: 15,
+            CONF_NOTIFY_WARNING_REPEAT_MINUTES: 45,
         },
     )
     assert result["type"] == FlowResultType.CREATE_ENTRY
@@ -217,6 +223,9 @@ async def test_full_config_flow_wizard(
     assert result["data"][CONF_SLOT_2_ENABLED] is False
     assert result["data"][CONF_NOTIFY_SERVICE] == "notify.mobile_app_test"
     assert result["data"][CONF_NOTIFY_LEVEL] == NOTIFY_LEVEL_INFO
+    assert result["data"][CONF_NOTIFY_REPEAT_ENABLED] is True
+    assert result["data"][CONF_NOTIFY_ERROR_REPEAT_MINUTES] == 15
+    assert result["data"][CONF_NOTIFY_WARNING_REPEAT_MINUTES] == 45
     assert result["data"][CONF_ZONES][0][CONF_WINDOW_SENSORS] == [
         WINDOW_P1_1,
         WINDOW_P1_2,
@@ -554,6 +563,9 @@ async def test_options_flow_schedule_slots_zone_hardware_and_notifications(
         {
             CONF_NOTIFY_SERVICE: "notify.mobile_app_test",
             CONF_NOTIFY_LEVEL: NOTIFY_LEVEL_INFO,
+            CONF_NOTIFY_REPEAT_ENABLED: False,
+            CONF_NOTIFY_ERROR_REPEAT_MINUTES: 5,
+            CONF_NOTIFY_WARNING_REPEAT_MINUTES: 20,
         },
     )
     assert result["type"] == FlowResultType.CREATE_ENTRY
@@ -562,6 +574,9 @@ async def test_options_flow_schedule_slots_zone_hardware_and_notifications(
     coordinator = hass.data[DOMAIN][entry.entry_id]
     assert coordinator.notify_service == "notify.mobile_app_test"
     assert coordinator.notify_level == NOTIFY_LEVEL_INFO
+    assert coordinator.notify_repeat_enabled is False
+    assert coordinator.notify_error_repeat_minutes == 5
+    assert coordinator.notify_warning_repeat_minutes == 20
 
 
 async def test_legacy_config_entry_migration_and_entity_cleanup(

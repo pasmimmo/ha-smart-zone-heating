@@ -288,6 +288,9 @@ Pick the floor/zone to edit:
 ### 6. Notifications and Alert Level
 * **Notification service (`notify.*`)** (`notify_service`): selects target service (e.g. mobile app or `notify.persistent_notification`), or `Off / None`.
 * **Minimum notification level** (`notify_level`): **Disabled (`Off`)**, **Errors Only (`Error`)**, **Warnings + Errors**, **Info + Warnings + Errors** (heater/valve/mode/slot/window events), or **All Events (`Debug`)**.
+* **Repeat alerts until resolved** (`notify_repeat_enabled`, enabled by default): periodically re-sends active critical notifications until resolved.
+  * **Error / Problem repeat interval (minutes)** (`notify_error_repeat_minutes`, default `10 min`, `0` = off): repeats `🚨 [ERROR]` notifications while sensors/valves remain unavailable (`[SZH] Problema Sensori` active).
+  * **Warning repeat interval (minutes)** (`notify_warning_repeat_minutes`, default `30 min`, `0` = off): repeats `⚠️ [WARN]` notifications while manual ignition safety, fallback cooldown, or window-paused heating stays active.
 
 ---
 

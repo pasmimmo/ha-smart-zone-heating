@@ -28,8 +28,11 @@ from .const import (
     CONF_MANUAL_SAFETY_ENABLED,
     CONF_MANUAL_SAFETY_ZONE_ID,
     CONF_MASTER_ENABLED,
+    CONF_NOTIFY_ERROR_REPEAT_MINUTES,
     CONF_NOTIFY_LEVEL,
+    CONF_NOTIFY_REPEAT_ENABLED,
     CONF_NOTIFY_SERVICE,
+    CONF_NOTIFY_WARNING_REPEAT_MINUTES,
     CONF_POWER_GRACE_SECONDS,
     CONF_POWER_SENSOR,
     CONF_POWER_THRESHOLD_WATT,
@@ -42,7 +45,10 @@ from .const import (
     DEFAULT_COOLDOWN_MINUTES,
     DEFAULT_HOT_TOLERANCE,
     DEFAULT_HYSTERESIS,
+    DEFAULT_NOTIFY_ERROR_REPEAT_MINUTES,
     DEFAULT_NOTIFY_LEVEL,
+    DEFAULT_NOTIFY_REPEAT_ENABLED,
+    DEFAULT_NOTIFY_WARNING_REPEAT_MINUTES,
     DEFAULT_POWER_GRACE_SECONDS,
     DEFAULT_POWER_THRESHOLD_WATT,
     DEFAULT_SLOT_NAMES,
@@ -107,6 +113,11 @@ class SmartZoneHeatingCoordinator(
         self.hot_tolerance: float = DEFAULT_HOT_TOLERANCE
         self.notify_service: str | None = None
         self.notify_level: str = DEFAULT_NOTIFY_LEVEL
+        self.notify_repeat_enabled: bool = DEFAULT_NOTIFY_REPEAT_ENABLED
+        self.notify_error_repeat_minutes: int = DEFAULT_NOTIFY_ERROR_REPEAT_MINUTES
+        self.notify_warning_repeat_minutes: int = DEFAULT_NOTIFY_WARNING_REPEAT_MINUTES
+        self._active_alert_last_sent: dict[str, datetime] = {}
+        self._unsub_repeat_timer: Callable[[], None] | None = None
         self._load_general_and_notification_settings(data)
         self.system_state: str = STATE_IDLE
 
@@ -207,6 +218,27 @@ class SmartZoneHeatingCoordinator(
         raw_notify = data.get(CONF_NOTIFY_SERVICE) or None
         self.notify_service = None if raw_notify == "none" else str(raw_notify) if raw_notify else None
         self.notify_level = str(data.get(CONF_NOTIFY_LEVEL, DEFAULT_NOTIFY_LEVEL))
+        self.notify_repeat_enabled = bool(
+            data.get(CONF_NOTIFY_REPEAT_ENABLED, DEFAULT_NOTIFY_REPEAT_ENABLED)
+        )
+        self.notify_error_repeat_minutes = max(
+            0,
+            int(
+                data.get(
+                    CONF_NOTIFY_ERROR_REPEAT_MINUTES,
+                    DEFAULT_NOTIFY_ERROR_REPEAT_MINUTES,
+                )
+            ),
+        )
+        self.notify_warning_repeat_minutes = max(
+            0,
+            int(
+                data.get(
+                    CONF_NOTIFY_WARNING_REPEAT_MINUTES,
+                    DEFAULT_NOTIFY_WARNING_REPEAT_MINUTES,
+                )
+            ),
+        )
 
     def _load_schedule_settings(self, data: Mapping[str, Any]) -> None:
         """Load global 4-slot schedule flags, custom names, and start times from configuration."""
@@ -569,6 +601,7 @@ class SmartZoneHeatingCoordinator(
             "_unsub_startup_grace",
             "_unsub_unavail_confirm",
             "_unsub_periodic_tick",
+            "_unsub_repeat_timer",
         ):
             if unsub := getattr(self, unsub_attr, None):
                 unsub()
@@ -884,6 +917,7 @@ class SmartZoneHeatingCoordinator(
                     context=eval_ctx,
                     level=NOTIFY_LEVEL_WARNING,
                 )
+                self.mark_alert_sent(f"window:{zone.zone_id}", now)
             return
 
         if zone.window_timer_until is None:
@@ -897,6 +931,7 @@ class SmartZoneHeatingCoordinator(
                 context=eval_ctx,
                 level=NOTIFY_LEVEL_WARNING,
             )
+            self.mark_alert_sent(f"window:{zone.zone_id}", now)
             return
 
         if now >= zone.window_timer_until:
@@ -915,11 +950,13 @@ class SmartZoneHeatingCoordinator(
                 context=eval_ctx,
                 level=NOTIFY_LEVEL_WARNING,
             )
+            self.mark_alert_sent(f"window:{zone.zone_id}", now)
 
     async def _async_handle_closed_windows(
         self, zone: ZoneRuntimeState, eval_ctx: Context
     ) -> None:
         """Cancel pending window timer and restore thermostat HEAT if paused by open window."""
+        self.clear_alert(f"window:{zone.zone_id}")
         if zone.window_timer_until is not None:
             self._cancel_window_timer(zone)
             await self.async_record_action(
@@ -1263,6 +1300,7 @@ class SmartZoneHeatingCoordinator(
             cooldown_mode,
             power_sensor_configured,
             power_sensor_available,
+            now,
             trigger_ctx,
         )
 
@@ -1289,8 +1327,9 @@ class SmartZoneHeatingCoordinator(
         self.current_eval_context = None
 
         await self._async_emit_problem_logbook_entries(
-            newly_unavailable, newly_restored, eval_ctx
+            newly_unavailable, newly_restored, eval_ctx, now=now
         )
+        await self._async_process_repeat_notifications(now)
 
         await self._async_actuate_valves_and_heater(
             any_heating, valve_commands, trigger_ctx, eval_ctx

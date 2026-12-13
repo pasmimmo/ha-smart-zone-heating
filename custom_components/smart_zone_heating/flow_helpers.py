@@ -19,8 +19,11 @@ from .const import (
     CONF_HOT_TOLERANCE,
     CONF_MANUAL_SAFETY_ENABLED,
     CONF_MANUAL_SAFETY_ZONE_ID,
+    CONF_NOTIFY_ERROR_REPEAT_MINUTES,
     CONF_NOTIFY_LEVEL,
+    CONF_NOTIFY_REPEAT_ENABLED,
     CONF_NOTIFY_SERVICE,
+    CONF_NOTIFY_WARNING_REPEAT_MINUTES,
     CONF_POWER_GRACE_SECONDS,
     CONF_POWER_SENSOR,
     CONF_POWER_THRESHOLD_WATT,
@@ -41,7 +44,10 @@ from .const import (
     DEFAULT_COLD_TOLERANCE,
     DEFAULT_COOLDOWN_MINUTES,
     DEFAULT_HOT_TOLERANCE,
+    DEFAULT_NOTIFY_ERROR_REPEAT_MINUTES,
     DEFAULT_NOTIFY_LEVEL,
+    DEFAULT_NOTIFY_REPEAT_ENABLED,
+    DEFAULT_NOTIFY_WARNING_REPEAT_MINUTES,
     DEFAULT_POWER_GRACE_SECONDS,
     DEFAULT_POWER_THRESHOLD_WATT,
     DEFAULT_SLOT_NAMES,
@@ -400,14 +406,28 @@ def build_power_and_safety_schema(
     )
 
 
+def _repeat_minutes_selector() -> selector.NumberSelector:
+    """Return repeat notification interval selector in minutes (0 disables repetition)."""
+    return selector.NumberSelector(
+        selector.NumberSelectorConfig(
+            min=0,
+            max=240,
+            step=1,
+            unit_of_measurement="min",
+            mode=selector.NumberSelectorMode.BOX,
+        )
+    )
+
+
 def build_notifications_schema(
     hass: HomeAssistant, data: Mapping[str, Any]
 ) -> vol.Schema:
-    """Build schema for notification service and level selection."""
+    """Build schema for notification service, minimum level, and repeat intervals."""
     current_service = data.get(CONF_NOTIFY_SERVICE) or "none"
     current_level = data.get(CONF_NOTIFY_LEVEL, DEFAULT_NOTIFY_LEVEL)
     if current_level not in NOTIFY_LEVELS:
         current_level = DEFAULT_NOTIFY_LEVEL
+    repeat_sel = _repeat_minutes_selector()
     return vol.Schema(
         {
             vol.Required(
@@ -429,7 +449,65 @@ def build_notifications_schema(
                     translation_key="notify_level",
                 )
             ),
+            vol.Required(
+                CONF_NOTIFY_REPEAT_ENABLED,
+                default=bool(
+                    data.get(CONF_NOTIFY_REPEAT_ENABLED, DEFAULT_NOTIFY_REPEAT_ENABLED)
+                ),
+            ): selector.BooleanSelector(),
+            vol.Required(
+                CONF_NOTIFY_ERROR_REPEAT_MINUTES,
+                default=int(
+                    data.get(
+                        CONF_NOTIFY_ERROR_REPEAT_MINUTES,
+                        DEFAULT_NOTIFY_ERROR_REPEAT_MINUTES,
+                    )
+                ),
+            ): repeat_sel,
+            vol.Required(
+                CONF_NOTIFY_WARNING_REPEAT_MINUTES,
+                default=int(
+                    data.get(
+                        CONF_NOTIFY_WARNING_REPEAT_MINUTES,
+                        DEFAULT_NOTIFY_WARNING_REPEAT_MINUTES,
+                    )
+                ),
+            ): repeat_sel,
         }
+    )
+
+
+def apply_notifications_input(
+    target: dict[str, Any], user_input: Mapping[str, Any]
+) -> None:
+    """Apply notification service, level, and repeat settings onto a target config dict."""
+    raw_svc = user_input.get(CONF_NOTIFY_SERVICE)
+    target[CONF_NOTIFY_SERVICE] = (
+        None if not raw_svc or raw_svc == "none" else str(raw_svc)
+    )
+    target[CONF_NOTIFY_LEVEL] = str(
+        user_input.get(CONF_NOTIFY_LEVEL, DEFAULT_NOTIFY_LEVEL)
+    )
+    target[CONF_NOTIFY_REPEAT_ENABLED] = bool(
+        user_input.get(CONF_NOTIFY_REPEAT_ENABLED, DEFAULT_NOTIFY_REPEAT_ENABLED)
+    )
+    target[CONF_NOTIFY_ERROR_REPEAT_MINUTES] = max(
+        0,
+        int(
+            user_input.get(
+                CONF_NOTIFY_ERROR_REPEAT_MINUTES,
+                DEFAULT_NOTIFY_ERROR_REPEAT_MINUTES,
+            )
+        ),
+    )
+    target[CONF_NOTIFY_WARNING_REPEAT_MINUTES] = max(
+        0,
+        int(
+            user_input.get(
+                CONF_NOTIFY_WARNING_REPEAT_MINUTES,
+                DEFAULT_NOTIFY_WARNING_REPEAT_MINUTES,
+            )
+        ),
     )
 
 

@@ -288,6 +288,9 @@ Seleziona la zona/piano da modificare:
 ### 6. Notifiche e Livello Avvisi
 * **Servizio notifiche (`notify.*`)** (`notify_service`): seleziona il destinatario delle notifiche (es. app mobile o `notify.persistent_notification`) oppure `Off / None`.
 * **Livello minimo notifiche** (`notify_level`): scegli tra **Disabilitate (`Off`)**, **Solo Errori (`Error`)**, **Warning + Errori**, **Info + Warning + Errori** (accensioni/spegnimenti/cambi fascia/ripristino finestre) e **Tutti gli eventi (`Debug`)**.
+* **Ripeti notifiche finché non risolte** (`notify_repeat_enabled`, default attivo): abilita l'invio periodico di promemoria finché un evento critico resta aperto.
+  * **Ripetizione Errori / Problemi (minuti)** (`notify_error_repeat_minutes`, default `10 min`, `0` = disattivata): ripete la notifica `🚨 [ERROR]` finché `[SZH] Problema Sensori` non rientra (`✅ [OK]`).
+  * **Ripetizione Warning (minuti)** (`notify_warning_repeat_minutes`, default `30 min`, `0` = disattivata): ripete la notifica `⚠️ [WARN]` finché restano attivi accensione manuale, fallback smaltimento o finestra aperta in pausa/attesa.
 
 ---
 

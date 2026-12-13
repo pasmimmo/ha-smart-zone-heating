@@ -45,3 +45,7 @@ Evoluzione a v1.2.0 su `develop`: programmazione oraria a **4 fasce personalizza
 - Spostate tutte le entità `EntityCategory.CONFIG` (`Tolleranza Freddo/Caldo`, `Sensore <Zona>`, `Notifiche`, `Notifiche: Livello`) dentro il menu Ingranaggio (`OptionsFlow`) riorganizzato in **6 sezioni dirette** (`general_settings`, `generator_cooldown`, `power_and_safety`, `schedule_slots`, `zones_select`, `notifications`).
 - Rimossi `number.py`, `select.py`, `Platform.NUMBER`, `Platform.SELECT`; aggiunta pulizia centralizzata in `__init__.py` (`_async_cleanup_legacy_entities`) per rimuovere dall'`EntityRegistry` eventuali entità legacy `number`, `select`, `time` e `switch` obsoleti.
 - Estratto `flow_helpers.py` da `config_flow.py` eliminando duplicazioni e aggiornato `apply_options_in_place()`, `ZoneRuntimeState.update_from_config()` e isolamento `use_power_sensor` in `coordinator.py`.
+
+### 7. Ripetizione Notifiche Error / Warning (`notify_repeat_enabled`)
+- Aggiunte nella Sezione 6 (`Notifiche e Livello Avvisi`) e Step 4 Wizard le opzioni `notify_repeat_enabled` (default `True`), `notify_error_repeat_minutes` (default `10 min`) e `notify_warning_repeat_minutes` (default `30 min`).
+- Implementato in `notifier.py`, `coordinator.py`, `generator_lifecycle.py` e `climate.py` il timer/tracciamento per ripetere gli avvisi `ERROR` (`Problema Sensori`) e `WARNING` (accensione manuale, fallback cooldown, finestre aperte in attesa/pausa) finché la condizione non rientra.

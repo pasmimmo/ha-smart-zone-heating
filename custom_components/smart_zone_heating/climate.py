@@ -17,6 +17,7 @@ from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
+from homeassistant.util import dt as dt_util
 
 from .const import (
     DOMAIN,
@@ -243,11 +244,15 @@ class SmartZoneThermostat(SmartZoneEntity, ClimateEntity, RestoreEntity):
                 context=self._context,
                 level=NOTIFY_LEVEL_WARNING,
             )
+            self.coordinator.mark_alert_sent(
+                f"window:{self.zone.zone_id}", dt_util.utcnow()
+            )
             await self.coordinator.async_evaluate()
             return
 
         if hvac_mode == HVACMode.OFF:
             self.coordinator._cancel_window_timer(self.zone)
+            self.coordinator.clear_alert(f"window:{self.zone.zone_id}")
             self.zone.window_paused_hvac = False
             self.zone.hvac_mode_enabled = False
         else:

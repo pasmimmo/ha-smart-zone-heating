@@ -150,14 +150,20 @@
       },
       "notifications": {
         "title": "Passo 4: Notifiche (Opzionale)",
-        "description": "Scegli opzionalmente il servizio di notifica e il livello minimo degli avvisi. Potrai modificarli in qualsiasi momento dall'ingranaggio Configura.\n\n[📖 Guida Notifiche](https://github.com/pasmimmo/ha-smart-zone-heating/blob/main/docs/IT.md#wizard-passo-4-notifiche-opzionali)",
+        "description": "Scegli opzionalmente il servizio di notifica, il livello minimo e l'eventuale ripetizione finché Errori o Warning restano attivi. Potrai modificarli in qualsiasi momento dall'ingranaggio Configura.\n\n[📖 Guida Notifiche](https://github.com/pasmimmo/ha-smart-zone-heating/blob/main/docs/IT.md#wizard-passo-4-notifiche-opzionali)",
         "data": {
           "notify_service": "Servizio notifiche (notify.*)",
-          "notify_level": "Livello minimo notifiche"
+          "notify_level": "Livello minimo notifiche",
+          "notify_repeat_enabled": "Ripeti avvisi finché non risolti",
+          "notify_error_repeat_minutes": "Ripetizione Errori / Problemi (minuti)",
+          "notify_warning_repeat_minutes": "Ripetizione Warning (minuti)"
         },
         "data_description": {
           "notify_service": "Seleziona un servizio notify.* (es. app mobile o persistent_notification) oppure lascia Off / None per disabilitarle.",
-          "notify_level": "Scegli la verbosità delle notifiche (solo Errori, Warning, Info operativi o Debug completo)."
+          "notify_level": "Scegli la verbosità delle notifiche (solo Errori, Warning, Info operativi o Debug completo).",
+          "notify_repeat_enabled": "Se attivo, re-invia periodicamente gli avvisi di Errore e Warning finché la causa resta attiva.",
+          "notify_error_repeat_minutes": "Ogni quanti minuti ripetere una notifica di Errore / Problema non risolto (default 10 min; 0 = non ripetere).",
+          "notify_warning_repeat_minutes": "Ogni quanti minuti ripetere una notifica Warning ancora attiva (default 30 min; 0 = non ripetere)."
         }
       }
     }
@@ -322,14 +328,20 @@
       },
       "notifications": {
         "title": "6. Notifiche e Livello Avvisi",
-        "description": "Scegli su quale servizio Home Assistant inviare le notifiche [SZH] e con quale livello minimo di importanza.\n\n[📖 Documentazione Sezione 6 — Notifiche e Livello](https://github.com/pasmimmo/ha-smart-zone-heating/blob/main/docs/IT.md#6-notifiche-e-livello-avvisi)",
+        "description": "Scegli su quale servizio Home Assistant inviare le notifiche [SZH], il livello minimo e la ripetizione automatica finché un Errore o Warning non viene risolto.\n\n[📖 Documentazione Sezione 6 — Notifiche e Livello](https://github.com/pasmimmo/ha-smart-zone-heating/blob/main/docs/IT.md#6-notifiche-e-livello-avvisi)",
         "data": {
           "notify_service": "Servizio notifiche (notify.*)",
-          "notify_level": "Livello minimo notifiche"
+          "notify_level": "Livello minimo notifiche",
+          "notify_repeat_enabled": "Ripeti notifiche finché non risolte",
+          "notify_error_repeat_minutes": "Ripetizione Errori / Problemi (minuti)",
+          "notify_warning_repeat_minutes": "Ripetizione Warning (minuti)"
         },
         "data_description": {
           "notify_service": "Servizio di destinazione per gli avvisi (es. notify.mobile_app_* o notify.persistent_notification), oppure Off / None per disattivarle.",
-          "notify_level": "Soglia minima di evento: Errori, Warning, Info (accensioni/spegnimenti/fasce) o Debug completo."
+          "notify_level": "Soglia minima di evento: Errori, Warning, Info (accensioni/spegnimenti/fasce) o Debug completo.",
+          "notify_repeat_enabled": "Abilita l'invio periodico di promemoria finché un Errore o un Warning resta aperto.",
+          "notify_error_repeat_minutes": "Intervallo in minuti per ripetere le notifiche Error / Problema (default 10 min; imposta 0 per disattivare solo gli Errori).",
+          "notify_warning_repeat_minutes": "Intervallo in minuti per ripetere le notifiche Warning (default 30 min; imposta 0 per disattivare solo i Warning)."
         }
       }
     }
