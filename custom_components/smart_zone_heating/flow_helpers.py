@@ -71,6 +71,67 @@ CONF_SELECTED_ZONE_ID = "selected_zone_id"
 CONF_EDIT_ANOTHER_ZONE = "edit_another_zone"
 RESERVED_PRESET_NAMES = {"none", "nessuno", "away", "fuori casa"}
 
+_DOCS_BASE = "https://github.com/pasmimmo/ha-smart-zone-heating/blob/main/docs"
+DOC_SECTION_ANCHORS: dict[str, tuple[str, str]] = {
+    "user": (
+        "wizard-passo-1-configurazione-termostati-e-zone",
+        "wizard-step-1-thermostats-and-zones-setup",
+    ),
+    "schedule_hours": (
+        "wizard-passo-1b-fasce-orarie-personalizzabili",
+        "wizard-step-1b-customizable-schedule-slots",
+    ),
+    "zone": (
+        "wizard-passo-2-termostato-e-finestre-di-zona",
+        "wizard-step-2-zone-thermostat-and-windows",
+    ),
+    "wizard_generator": (
+        "wizard-passo-3-generatore-smaltimento-e-ciclo-vita",
+        "wizard-step-3-heat-generator-dissipation-and-lifecycle",
+    ),
+    "wizard_notifications": (
+        "wizard-passo-4-notifiche-opzionali",
+        "wizard-step-4-optional-notifications",
+    ),
+    "options_init": (
+        "-6-configurazione-impianto-menu-ingranaggio-configura--6-sezioni",
+        "-6-system-configuration-gear-menu-configure--6-sections",
+    ),
+    "general_settings": (
+        "1-generale-tolleranze-e-controllo-esclusivo",
+        "1-general-tolerances-and-exclusive-control",
+    ),
+    "generator_cooldown": (
+        "2-generatore-di-calore-e-smaltimento-residuo",
+        "2-heat-generator-and-residual-heat-dissipation",
+    ),
+    "power_and_safety": (
+        "3-sensore-watt-ciclo-vita-e-accensione-manuale",
+        "3-watt-sensor-lifecycle-and-manual-ignition-safety",
+    ),
+    "schedule_slots": (
+        "4-fasce-orarie-abilitazione-nomi-e-orari",
+        "4-schedule-slots-enable-custom-names-and-start-times",
+    ),
+    "zone_config": (
+        "5-zone-e-piani-sensori-preset-fissi-e-finestre",
+        "5-zones-and-floors-sensors-fixed-presets-and-windows",
+    ),
+    "notifications": (
+        "6-notifiche-e-livello-avvisi",
+        "6-notifications-and-alert-level",
+    ),
+}
+
+
+def build_doc_url(hass: HomeAssistant | None, section_key: str) -> str:
+    """Build localized documentation URL targeting a specific section anchor."""
+    anchors = DOC_SECTION_ANCHORS.get(section_key, DOC_SECTION_ANCHORS["options_init"])
+    lang = str(getattr(getattr(hass, "config", None), "language", "it") or "it")
+    if lang.lower().startswith("it"):
+        return f"{_DOCS_BASE}/IT.md#{anchors[0]}"
+    return f"{_DOCS_BASE}/EN.md#{anchors[1]}"
+
 
 def build_zone_select_options(
     zones: list[dict[str, Any]],
@@ -475,6 +536,40 @@ def build_notifications_schema(
             ): repeat_sel,
         }
     )
+
+
+def apply_zone_config_input(
+    zone_data: Mapping[str, Any], user_input: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Build updated zone configuration dict from OptionsFlow zone_config input."""
+    updated = dict(zone_data)
+    if raw_name := str(user_input.get(CONF_ZONE_NAME, "")).strip():
+        updated[CONF_ZONE_NAME] = raw_name
+    if raw_valve := user_input.get(CONF_VALVE_ENTITY):
+        updated[CONF_VALVE_ENTITY] = str(raw_valve)
+    if raw_sensor := user_input.get(CONF_TEMP_SENSOR):
+        updated[CONF_TEMP_SENSOR] = str(raw_sensor)
+
+    updated[CONF_ZONE_SCHEDULE_ENABLED] = bool(
+        user_input.get(CONF_ZONE_SCHEDULE_ENABLED, True)
+    )
+    for slot in SCHEDULE_SLOTS:
+        enable_key = SLOT_ENABLE_KEYS[slot]
+        temp_key = SLOT_TEMP_KEYS[slot]
+        updated[enable_key] = bool(user_input.get(enable_key, True))
+        updated[temp_key] = float(user_input.get(temp_key, DEFAULT_SLOT_TEMPS[slot]))
+
+    updated[CONF_TEMP_AWAY] = float(
+        user_input.get(CONF_TEMP_AWAY, DEFAULT_TEMP_AWAY)
+    )
+    updated[CONF_WINDOW_ENABLED] = bool(user_input.get(CONF_WINDOW_ENABLED, False))
+    updated[CONF_WINDOW_SENSORS] = [
+        str(s) for s in (user_input.get(CONF_WINDOW_SENSORS) or []) if s
+    ]
+    updated[CONF_WINDOW_DELAY_MINUTES] = int(
+        user_input.get(CONF_WINDOW_DELAY_MINUTES, DEFAULT_WINDOW_DELAY_MINUTES)
+    )
+    return updated
 
 
 def apply_notifications_input(

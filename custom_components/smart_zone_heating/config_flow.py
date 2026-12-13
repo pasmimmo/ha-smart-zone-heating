@@ -30,18 +30,11 @@ from .const import (
     CONF_POWER_THRESHOLD_WATT,
     CONF_SCHEDULE_ENABLED,
     CONF_SYSTEM_NAME,
-    CONF_TEMP_AWAY,
-    CONF_TEMP_SENSOR,
     CONF_USE_POWER_SENSOR,
     CONF_USE_SEPARATE_MANUAL_ZONE,
-    CONF_VALVE_ENTITY,
-    CONF_WINDOW_DELAY_MINUTES,
-    CONF_WINDOW_ENABLED,
-    CONF_WINDOW_SENSORS,
     CONF_ZONE_COUNT,
     CONF_ZONE_ID,
     CONF_ZONE_NAME,
-    CONF_ZONE_SCHEDULE_ENABLED,
     CONF_ZONES,
     DEFAULT_COLD_TOLERANCE,
     DEFAULT_COOLDOWN_MINUTES,
@@ -53,15 +46,11 @@ from .const import (
     DEFAULT_POWER_GRACE_SECONDS,
     DEFAULT_POWER_THRESHOLD_WATT,
     DEFAULT_SLOT_NAMES,
-    DEFAULT_SLOT_TEMPS,
     DEFAULT_SLOT_TIMES,
-    DEFAULT_TEMP_AWAY,
-    DEFAULT_WINDOW_DELAY_MINUTES,
     DOMAIN,
     SCHEDULE_SLOTS,
     SLOT_ENABLE_KEYS,
     SLOT_NAME_KEYS,
-    SLOT_TEMP_KEYS,
     SLOT_TIME_KEYS,
 )
 from .coordinator import SmartZoneHeatingCoordinator
@@ -70,6 +59,8 @@ from .flow_helpers import (
     CONF_SELECTED_ZONE_ID,
     apply_notifications_input,
     apply_schedule_slots_input,
+    apply_zone_config_input,
+    build_doc_url,
     build_general_settings_schema,
     build_generator_cooldown_schema,
     build_notifications_schema,
@@ -160,7 +151,11 @@ class SmartZoneHeatingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 ): selector.BooleanSelector(),
             }
         )
-        return self.async_show_form(step_id="user", data_schema=schema)
+        return self.async_show_form(
+            step_id="user",
+            data_schema=schema,
+            description_placeholders={"doc_url": build_doc_url(self.hass, "user")},
+        )
 
     async def async_step_schedule_hours(
         self, user_input: dict[str, Any] | None = None
@@ -178,6 +173,9 @@ class SmartZoneHeatingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             data_schema=build_schedule_slots_schema(
                 {**self._data, **(user_input or {})}, include_master_toggle=False
             ),
+            description_placeholders={
+                "doc_url": build_doc_url(self.hass, "schedule_hours")
+            },
             errors=errors,
         )
 
@@ -206,6 +204,7 @@ class SmartZoneHeatingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             description_placeholders={
                 "zone_num": str(zone_num),
                 "zone_total": str(self._zone_count),
+                "doc_url": build_doc_url(self.hass, "zone"),
                 **build_slot_placeholders(self._data),
             },
         )
@@ -259,6 +258,9 @@ class SmartZoneHeatingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return self.async_show_form(
             step_id="heater_and_safety",
             data_schema=build_wizard_heater_schema(self._data),
+            description_placeholders={
+                "doc_url": build_doc_url(self.hass, "wizard_generator")
+            },
         )
 
     async def async_step_cooldown(
@@ -287,6 +289,9 @@ class SmartZoneHeatingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return self.async_show_form(
             step_id="cooldown",
             data_schema=build_wizard_cooldown_schema(self._zones, self._data, True),
+            description_placeholders={
+                "doc_url": build_doc_url(self.hass, "wizard_generator")
+            },
         )
 
     async def async_step_power_sensor(
@@ -306,6 +311,9 @@ class SmartZoneHeatingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return self.async_show_form(
             step_id="power_sensor",
             data_schema=build_wizard_power_schema(self._data),
+            description_placeholders={
+                "doc_url": build_doc_url(self.hass, "wizard_generator")
+            },
         )
 
     async def async_step_manual_safety(
@@ -326,6 +334,9 @@ class SmartZoneHeatingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return self.async_show_form(
             step_id="manual_safety",
             data_schema=build_wizard_manual_safety_schema(self._data),
+            description_placeholders={
+                "doc_url": build_doc_url(self.hass, "wizard_generator")
+            },
         )
 
     async def async_step_manual_zone(
@@ -341,6 +352,9 @@ class SmartZoneHeatingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return self.async_show_form(
             step_id="manual_zone",
             data_schema=build_wizard_manual_zone_schema(self._zones, self._data),
+            description_placeholders={
+                "doc_url": build_doc_url(self.hass, "wizard_generator")
+            },
         )
 
     async def async_step_notifications(
@@ -357,6 +371,9 @@ class SmartZoneHeatingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return self.async_show_form(
             step_id="notifications",
             data_schema=build_notifications_schema(self.hass, self._data),
+            description_placeholders={
+                "doc_url": build_doc_url(self.hass, "wizard_notifications")
+            },
         )
 
     @staticmethod
@@ -395,6 +412,9 @@ class SmartZoneHeatingOptionsFlow(config_entries.OptionsFlow):
                 "zones_select",
                 "notifications",
             ],
+            description_placeholders={
+                "doc_url": build_doc_url(self.hass, "options_init")
+            },
         )
 
     async def async_step_general_settings(
@@ -421,6 +441,9 @@ class SmartZoneHeatingOptionsFlow(config_entries.OptionsFlow):
         return self.async_show_form(
             step_id="general_settings",
             data_schema=build_general_settings_schema(data),
+            description_placeholders={
+                "doc_url": build_doc_url(self.hass, "general_settings")
+            },
         )
 
     async def async_step_generator_cooldown(
@@ -448,6 +471,9 @@ class SmartZoneHeatingOptionsFlow(config_entries.OptionsFlow):
         return self.async_show_form(
             step_id="generator_cooldown",
             data_schema=build_generator_cooldown_schema(zones, data),
+            description_placeholders={
+                "doc_url": build_doc_url(self.hass, "generator_cooldown")
+            },
         )
 
     async def async_step_power_and_safety(
@@ -496,6 +522,9 @@ class SmartZoneHeatingOptionsFlow(config_entries.OptionsFlow):
             data_schema=build_power_and_safety_schema(
                 zones, {**data, **(user_input or {})}
             ),
+            description_placeholders={
+                "doc_url": build_doc_url(self.hass, "power_and_safety")
+            },
             errors=errors,
         )
 
@@ -519,6 +548,9 @@ class SmartZoneHeatingOptionsFlow(config_entries.OptionsFlow):
             data_schema=build_schedule_slots_schema(
                 {**data, **(user_input or {})}, include_master_toggle=True
             ),
+            description_placeholders={
+                "doc_url": build_doc_url(self.hass, "schedule_slots")
+            },
             errors=errors,
         )
 
@@ -550,7 +582,13 @@ class SmartZoneHeatingOptionsFlow(config_entries.OptionsFlow):
                 )
             }
         )
-        return self.async_show_form(step_id="zones_select", data_schema=schema)
+        return self.async_show_form(
+            step_id="zones_select",
+            data_schema=schema,
+            description_placeholders={
+                "doc_url": build_doc_url(self.hass, "zone_config")
+            },
+        )
 
     async def async_step_zone_config(
         self, user_input: dict[str, Any] | None = None
@@ -565,39 +603,8 @@ class SmartZoneHeatingOptionsFlow(config_entries.OptionsFlow):
         zone_data = zones[zone_idx] if zones else {}
 
         if user_input is not None:
-            updated = dict(zone_data)
-            if raw_name := str(user_input.get(CONF_ZONE_NAME, "")).strip():
-                updated[CONF_ZONE_NAME] = raw_name
-            if raw_valve := user_input.get(CONF_VALVE_ENTITY):
-                updated[CONF_VALVE_ENTITY] = str(raw_valve)
-            if raw_sensor := user_input.get(CONF_TEMP_SENSOR):
-                updated[CONF_TEMP_SENSOR] = str(raw_sensor)
-
-            updated[CONF_ZONE_SCHEDULE_ENABLED] = bool(
-                user_input.get(CONF_ZONE_SCHEDULE_ENABLED, True)
-            )
-            for slot in SCHEDULE_SLOTS:
-                enable_key = SLOT_ENABLE_KEYS[slot]
-                temp_key = SLOT_TEMP_KEYS[slot]
-                updated[enable_key] = bool(user_input.get(enable_key, True))
-                updated[temp_key] = float(
-                    user_input.get(temp_key, DEFAULT_SLOT_TEMPS[slot])
-                )
-            updated[CONF_TEMP_AWAY] = float(
-                user_input.get(CONF_TEMP_AWAY, DEFAULT_TEMP_AWAY)
-            )
-            updated[CONF_WINDOW_ENABLED] = bool(
-                user_input.get(CONF_WINDOW_ENABLED, False)
-            )
-            updated[CONF_WINDOW_SENSORS] = [
-                str(s) for s in (user_input.get(CONF_WINDOW_SENSORS) or []) if s
-            ]
-            updated[CONF_WINDOW_DELAY_MINUTES] = int(
-                user_input.get(CONF_WINDOW_DELAY_MINUTES, DEFAULT_WINDOW_DELAY_MINUTES)
-            )
-            zones[zone_idx] = updated
+            zones[zone_idx] = apply_zone_config_input(zone_data, user_input)
             self._pending_options[CONF_ZONES] = zones
-
             if len(zones) > 1 and user_input.get(CONF_EDIT_ANOTHER_ZONE, False):
                 self._persist_step_options()
                 return await self.async_step_zones_select()
@@ -610,6 +617,7 @@ class SmartZoneHeatingOptionsFlow(config_entries.OptionsFlow):
             ),
             description_placeholders={
                 "zone_name": str(zone_data.get(CONF_ZONE_NAME, target_id)),
+                "doc_url": build_doc_url(self.hass, "zone_config"),
                 **build_slot_placeholders(data),
             },
         )
@@ -626,6 +634,9 @@ class SmartZoneHeatingOptionsFlow(config_entries.OptionsFlow):
         return self.async_show_form(
             step_id="notifications",
             data_schema=build_notifications_schema(self.hass, data),
+            description_placeholders={
+                "doc_url": build_doc_url(self.hass, "notifications")
+            },
         )
 
     def _persist_step_options(self) -> None:

@@ -33,13 +33,11 @@ _LEGACY_SWITCH_SUFFIXES = (
 )
 
 
-async def _async_cleanup_legacy_entities(
-    hass: HomeAssistant, entry: ConfigEntry
-) -> None:
+def _cleanup_legacy_entities(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Remove obsolete Config/Time/Switch entities moved into the Gear Menu."""
     ent_reg = er.async_get(hass)
     legacy_switch_uids = {f"{entry.entry_id}{s}" for s in _LEGACY_SWITCH_SUFFIXES}
-    for reg_entry in list(er.async_entries_for_config_entry(ent_reg, entry.entry_id)):
+    for reg_entry in er.async_entries_for_config_entry(ent_reg, entry.entry_id):
         if reg_entry.domain in ("number", "select", "time") or (
             reg_entry.domain == "switch" and reg_entry.unique_id in legacy_switch_uids
         ):
@@ -48,7 +46,7 @@ async def _async_cleanup_legacy_entities(
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Smart Zone Heating from a config entry."""
-    await _async_cleanup_legacy_entities(hass, entry)
+    _cleanup_legacy_entities(hass, entry)
     coordinator = SmartZoneHeatingCoordinator(hass, entry)
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
 

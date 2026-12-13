@@ -216,7 +216,10 @@ class SmartZoneHeatingCoordinator(
             )
         )
         raw_notify = data.get(CONF_NOTIFY_SERVICE) or None
-        self.notify_service = None if raw_notify == "none" else str(raw_notify) if raw_notify else None
+        if raw_notify and raw_notify != "none":
+            self.notify_service = str(raw_notify)
+        else:
+            self.notify_service = None
         self.notify_level = str(data.get(CONF_NOTIFY_LEVEL, DEFAULT_NOTIFY_LEVEL))
         self.notify_repeat_enabled = bool(
             data.get(CONF_NOTIFY_REPEAT_ENABLED, DEFAULT_NOTIFY_REPEAT_ENABLED)
@@ -773,44 +776,57 @@ class SmartZoneHeatingCoordinator(
         if not self.use_separate_manual_zone:
             self.manual_safety_zone_id = self.cooldown_zone_id
 
+    def _apply_zone_schedule_transition(self, zone: ZoneRuntimeState) -> str | None:
+        """Advance a single zone's scheduled slot; return new slot if notified."""
+        if not zone.zone_schedule_enabled:
+            return None
+        current_period = self.get_current_schedule_preset_for_zone(zone)
+        if current_period is None or current_period == zone.last_scheduled_period:
+            return None
+        prev_period = zone.last_scheduled_period
+        zone.last_scheduled_period = current_period
+        if zone.preset_mode == PRESET_AWAY or self.global_away_mode:
+            return None
+        zone.apply_preset(current_period)
+        return current_period if prev_period is not None else None
+
+    async def _async_record_schedule_transitions(
+        self,
+        transitioned: list[tuple[ZoneRuntimeState, str]],
+        eval_ctx: Context,
+    ) -> None:
+        """Notify listeners and log an info entry when schedule slots change."""
+        self.current_eval_context = eval_ctx
+        self._notify_listeners()
+        self.current_eval_context = None
+        slots_unique = {slot for _, slot in transitioned}
+        main_slot = (
+            self.get_slot_name(next(iter(slots_unique)))
+            if len(slots_unique) == 1
+            else "cambio fascia"
+        )
+        details = ", ".join(
+            f"{z.name}: {self.get_slot_name(slot)} ({fmt_temp(z.target_temp)}°C)"
+            for z, slot in transitioned
+        )
+        await self.async_record_action(
+            entity_id=None,
+            action_desc=f"fascia oraria -> {main_slot} ({details})",
+            context=eval_ctx,
+            level=NOTIFY_LEVEL_INFO,
+        )
+
     async def _async_check_schedule_transition(self, eval_ctx: Context) -> None:
         """Apply 4-slot preset transition when schedule_enabled is active."""
         if not self.schedule_enabled:
             return
-        transitioned: list[tuple[ZoneRuntimeState, str]] = []
-        for zone in self.zones.values():
-            if not zone.zone_schedule_enabled:
-                continue
-            current_period = self.get_current_schedule_preset_for_zone(zone)
-            if current_period is None or current_period == zone.last_scheduled_period:
-                continue
-            prev_period = zone.last_scheduled_period
-            zone.last_scheduled_period = current_period
-            if zone.preset_mode != PRESET_AWAY and not self.global_away_mode:
-                zone.apply_preset(current_period)
-                if prev_period is not None:
-                    transitioned.append((zone, current_period))
-
+        transitioned = [
+            (zone, new_slot)
+            for zone in self.zones.values()
+            if (new_slot := self._apply_zone_schedule_transition(zone)) is not None
+        ]
         if transitioned:
-            self.current_eval_context = eval_ctx
-            self._notify_listeners()
-            self.current_eval_context = None
-            slots_unique = {slot for _, slot in transitioned}
-            main_slot = (
-                self.get_slot_name(next(iter(slots_unique)))
-                if len(slots_unique) == 1
-                else "cambio fascia"
-            )
-            details = ", ".join(
-                f"{z.name}: {self.get_slot_name(slot)} ({fmt_temp(z.target_temp)}°C)"
-                for z, slot in transitioned
-            )
-            await self.async_record_action(
-                entity_id=None,
-                action_desc=f"fascia oraria -> {main_slot} ({details})",
-                context=eval_ctx,
-                level=NOTIFY_LEVEL_INFO,
-            )
+            await self._async_record_schedule_transitions(transitioned, eval_ctx)
 
     def _check_heater_and_power(self, unavailable: list[str]) -> tuple[bool, bool]:
         """Check heater switch and optional power sensor availability."""
@@ -868,7 +884,7 @@ class SmartZoneHeatingCoordinator(
         elif allow_start:
             should_start = (
                 zone.current_temp < zone.target_temp
-                if self.cold_tolerance == 0.0 and self.hot_tolerance == 0.0
+                if self.cold_tolerance <= 0.0 and self.hot_tolerance <= 0.0
                 else zone.current_temp <= zone.target_temp - self.cold_tolerance
             )
             if should_start:
@@ -1096,6 +1112,36 @@ class SmartZoneHeatingCoordinator(
             detail = f"{self.cooldown_remaining_minutes} min"
         return f"Smaltimento: {cd_zone} ({detail})"
 
+    def _window_paused_zone_names(self) -> str:
+        """Return comma-separated names of zones currently paused by windows."""
+        return ", ".join(
+            z.name for z in self.zones.values() if z.window_paused_hvac
+        )
+
+    def _compute_idle_or_disabled_state(self, prob_labels: str) -> str:
+        """Format non-heating, non-cooldown system status."""
+        if self.manual_safety_active:
+            saf_zone = self.get_zone_name(self.manual_safety_zone_id) or ""
+            w_val = (
+                f"{self.current_power_watt:.0f}W"
+                if self.current_power_watt is not None
+                else ""
+            )
+            return f"Accensione manuale: {saf_zone} ({w_val})"
+
+        window_paused_names = self._window_paused_zone_names()
+        if not self.master_enabled:
+            return (
+                f"Inibito (Finestra: {window_paused_names})"
+                if window_paused_names
+                else STATE_DISABLED
+            )
+        if self.problem_detected:
+            return f"Problema: {prob_labels}"
+        if window_paused_names:
+            return f"Inattivo (Finestra: {window_paused_names})"
+        return "Inattivo (Fuori Casa)" if self.global_away_mode else STATE_IDLE
+
     def _compute_system_state_string(
         self, any_heating: bool, cooldown_mode: str | None
     ) -> str:
@@ -1112,35 +1158,8 @@ class SmartZoneHeatingCoordinator(
                 state_str = f"{state_str} (⚠️ Problema: {prob_labels})"
         elif cooldown_mode in ("power", "timer"):
             state_str = self._format_cooldown_state(cooldown_mode)
-        elif self.manual_safety_active:
-            saf_zone = self.get_zone_name(self.manual_safety_zone_id) or ""
-            w_val = (
-                f"{self.current_power_watt:.0f}W"
-                if self.current_power_watt is not None
-                else ""
-            )
-            state_str = f"Accensione manuale: {saf_zone} ({w_val})"
-        elif not self.master_enabled:
-            window_paused_names = ", ".join(
-                z.name for z in self.zones.values() if z.window_paused_hvac
-            )
-            state_str = (
-                f"Inibito (Finestra: {window_paused_names})"
-                if window_paused_names
-                else STATE_DISABLED
-            )
-        elif self.problem_detected:
-            state_str = f"Problema: {prob_labels}"
         else:
-            window_paused_names = ", ".join(
-                z.name for z in self.zones.values() if z.window_paused_hvac
-            )
-            if window_paused_names:
-                state_str = f"Inattivo (Finestra: {window_paused_names})"
-            else:
-                state_str = (
-                    "Inattivo (Fuori Casa)" if self.global_away_mode else STATE_IDLE
-                )
+            state_str = self._compute_idle_or_disabled_state(prob_labels)
 
         return state_str[:247] + "..." if len(state_str) > 250 else state_str
 

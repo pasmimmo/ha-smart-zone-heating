@@ -8,7 +8,7 @@
     "step": {
       "user": {
         "title": "Passo 1: Configurazione Termostati e Zone",
-        "description": "Imposta il nome dell'impianto, il numero di zone termiche, le tolleranze caldo/freddo e la programmazione automatica a 4 fasce personalizzabili.\n\n[📖 Guida Passo 1](https://github.com/pasmimmo/ha-smart-zone-heating/blob/main/docs/IT.md#wizard-passo-1-configurazione-termostati-e-zone)",
+        "description": "Imposta il nome dell'impianto, il numero di zone termiche, le tolleranze caldo/freddo e la programmazione automatica a 4 fasce personalizzabili.\n\n[📖 Guida Passo 1]({doc_url})",
         "data": {
           "system_name": "Nome dell'impianto",
           "zone_count": "Numero di zone termiche",
@@ -26,7 +26,7 @@
       },
       "schedule_hours": {
         "title": "Passo 1b: Fasce Orarie (Fascia 1..4 Personalizzabili)",
-        "description": "Scegli quali fasce usare (anche solo in parte), assegna un nome personalizzato (es. Mattina, Pomeriggio, Sera, Notte) e imposta l'orario di inizio.\n\n[📖 Guida Fasce Orarie](https://github.com/pasmimmo/ha-smart-zone-heating/blob/main/docs/IT.md#wizard-passo-1b-fasce-orarie-personalizzabili)",
+        "description": "Scegli quali fasce usare (anche solo in parte), assegna un nome personalizzato (es. Mattina, Pomeriggio, Sera, Notte) e imposta l'orario di inizio.\n\n[📖 Guida Fasce Orarie]({doc_url})",
         "data": {
           "slot_1_enabled": "Abilita Fascia 1",
           "slot_1_name": "Nome Fascia 1",
@@ -58,7 +58,7 @@
       },
       "zone": {
         "title": "Passo 2: Termostato e Finestre Zona {zone_num} di {zone_total}",
-        "description": "Fasce: 1) {slot_1_info} · 2) {slot_2_info} · 3) {slot_3_info} · 4) {slot_4_info}.\nConfigura valvola, sensore di temperatura, temperature fisse e sensori finestre.\n\n[📖 Guida Configurazione Zona](https://github.com/pasmimmo/ha-smart-zone-heating/blob/main/docs/IT.md#wizard-passo-2-termostato-e-finestre-di-zona)",
+        "description": "Fasce: 1) {slot_1_info} · 2) {slot_2_info} · 3) {slot_3_info} · 4) {slot_4_info}.\nConfigura valvola, sensore di temperatura, temperature fisse e sensori finestre.\n\n[📖 Guida Configurazione Zona]({doc_url})",
         "data": {
           "zone_name": "Nome della zona",
           "valve_entity": "Switch valvola di zona",
@@ -86,7 +86,7 @@
       },
       "heater_and_safety": {
         "title": "Passo 3: Generatore di Calore e Smaltimento",
-        "description": "Configura il generatore di calore comune, il controllo esclusivo sugli switch e lo smaltimento del calore residuo.\n\n[📖 Guida Generatore e Sicurezza](https://github.com/pasmimmo/ha-smart-zone-heating/blob/main/docs/IT.md#wizard-passo-3-generatore-smaltimento-e-ciclo-vita)",
+        "description": "Configura il generatore di calore comune, il controllo esclusivo sugli switch e lo smaltimento del calore residuo.\n\n[📖 Guida Generatore e Sicurezza]({doc_url})",
         "data": {
           "heater_entity": "Generatore di calore comune",
           "exclusive_control": "Controllo esclusivo degli switch",
@@ -100,7 +100,7 @@
       },
       "cooldown": {
         "title": "Passo 3.1: Smaltimento Calore e Stima Ciclo Vita",
-        "description": "Scegli la valvola da aprire in fase di smaltimento e se attivare la stima del ciclo vita del generatore tramite Watt.\n\n[📖 Guida Smaltimento Calore](https://github.com/pasmimmo/ha-smart-zone-heating/blob/main/docs/IT.md#wizard-passo-3-generatore-smaltimento-e-ciclo-vita)",
+        "description": "Scegli la valvola da aprire in fase di smaltimento e se attivare la stima del ciclo vita del generatore tramite Watt.\n\n[📖 Guida Smaltimento Calore]({doc_url})",
         "data": {
           "cooldown_zone_id": "Valvola di smaltimento calore",
           "use_power_sensor": "Attiva stima ciclo vita generatore tramite Watt",
@@ -114,7 +114,7 @@
       },
       "power_sensor": {
         "title": "Passo 3.2: Stima Ciclo Vita Generatore (Watt)",
-        "description": "Configura il sensore di potenza e la soglia per stimare il ciclo di funzionamento del generatore.\n\n[📖 Guida Sensore Watt](https://github.com/pasmimmo/ha-smart-zone-heating/blob/main/docs/IT.md#wizard-passo-3-generatore-smaltimento-e-ciclo-vita)",
+        "description": "Configura il sensore di potenza e la soglia per stimare il ciclo di funzionamento del generatore.\n\n[📖 Guida Sensore Watt]({doc_url})",
         "data": {
           "power_sensor": "Selettore sensore potenza (Watt)",
           "power_threshold_watt": "Soglia funzionamento in Watt",
@@ -128,7 +128,7 @@
       },
       "manual_safety": {
         "title": "Passo 3.3: Rilevamento Accensione Manuale",
-        "description": "Rileva tramite il sensore Watt se il generatore viene acceso manualmente mentre i termostati sono spenti.\n\n[📖 Guida Accensione Manuale](https://github.com/pasmimmo/ha-smart-zone-heating/blob/main/docs/IT.md#wizard-passo-3-generatore-smaltimento-e-ciclo-vita)",
+        "description": "Rileva tramite il sensore Watt se il generatore viene acceso manualmente mentre i termostati sono spenti.\n\n[📖 Guida Accensione Manuale]({doc_url})",
         "data": {
           "manual_safety_enabled": "Attiva rilevamento accensione manuale",
           "use_separate_manual_zone": "Usa una valvola diversa per l'accensione manuale"
@@ -140,7 +140,7 @@
       },
       "manual_zone": {
         "title": "Passo 3.4: Valvola Accensione Manuale",
-        "description": "Scegli quale valvola aprire quando viene rilevata un'accensione manuale del generatore.\n\n[📖 Guida Valvola Sicurezza](https://github.com/pasmimmo/ha-smart-zone-heating/blob/main/docs/IT.md#wizard-passo-3-generatore-smaltimento-e-ciclo-vita)",
+        "description": "Scegli quale valvola aprire quando viene rilevata un'accensione manuale del generatore.\n\n[📖 Guida Valvola Sicurezza]({doc_url})",
         "data": {
           "manual_safety_zone_id": "Valvola di sicurezza accensione manuale"
         },
@@ -150,7 +150,7 @@
       },
       "notifications": {
         "title": "Passo 4: Notifiche (Opzionale)",
-        "description": "Scegli opzionalmente il servizio di notifica, il livello minimo e l'eventuale ripetizione finché Errori o Warning restano attivi. Potrai modificarli in qualsiasi momento dall'ingranaggio Configura.\n\n[📖 Guida Notifiche](https://github.com/pasmimmo/ha-smart-zone-heating/blob/main/docs/IT.md#wizard-passo-4-notifiche-opzionali)",
+        "description": "Scegli opzionalmente il servizio di notifica, il livello minimo e l'eventuale ripetizione finché Errori o Warning restano attivi. Potrai modificarli in qualsiasi momento dall'ingranaggio Configura.\n\n[📖 Guida Notifiche]({doc_url})",
         "data": {
           "notify_service": "Servizio notifiche (notify.*)",
           "notify_level": "Livello minimo notifiche",
@@ -178,7 +178,7 @@
     "step": {
       "init": {
         "title": "Configurazione Impianto (Ingranaggio)",
-        "description": "Tutte le impostazioni dell'impianto sono raccolte qui in 6 sezioni dirette, per mantenere la pagina Dispositivo pulita con soli Controlli e Diagnostica.\n\n[📖 Manuale Completo (Sezioni 1–6)](https://github.com/pasmimmo/ha-smart-zone-heating/blob/main/docs/IT.md#-6-configurazione-impianto-menu-ingranaggio-configura--6-sezioni)",
+        "description": "Tutte le impostazioni dell'impianto sono raccolte qui in 6 sezioni dirette, per mantenere la pagina Dispositivo pulita con soli Controlli e Diagnostica.\n\n[📖 Manuale Completo (Sezioni 1–6)]({doc_url})",
         "menu_options": {
           "general_settings": "1. Generale, Tolleranze Caldo/Freddo e Controllo Esclusivo",
           "generator_cooldown": "2. Generatore di Calore e Smaltimento Residuo",
@@ -190,7 +190,7 @@
       },
       "general_settings": {
         "title": "1. Generale, Tolleranze e Controllo Esclusivo",
-        "description": "Configura il nome del dispositivo, le soglie di tolleranza termica dei termostati e la protezione esclusiva degli switch fisici.\n\n[📖 Documentazione Sezione 1 — Generale e Tolleranze](https://github.com/pasmimmo/ha-smart-zone-heating/blob/main/docs/IT.md#1-generale-tolleranze-e-controllo-esclusivo)",
+        "description": "Configura il nome del dispositivo, le soglie di tolleranza termica dei termostati e la protezione esclusiva degli switch fisici.\n\n[📖 Documentazione Sezione 1 — Generale e Tolleranze]({doc_url})",
         "data": {
           "system_name": "Nome dell'impianto",
           "cold_tolerance": "Tolleranza freddo (°C)",
@@ -206,7 +206,7 @@
       },
       "generator_cooldown": {
         "title": "2. Generatore di Calore e Smaltimento Residuo",
-        "description": "Configura lo switch del generatore comune e lo smaltimento del calore residuo post-spegnimento.\n\n[📖 Documentazione Sezione 2 — Generatore e Smaltimento](https://github.com/pasmimmo/ha-smart-zone-heating/blob/main/docs/IT.md#2-generatore-di-calore-e-smaltimento-residuo)",
+        "description": "Configura lo switch del generatore comune e lo smaltimento del calore residuo post-spegnimento.\n\n[📖 Documentazione Sezione 2 — Generatore e Smaltimento]({doc_url})",
         "data": {
           "heater_entity": "Generatore di calore comune",
           "cooldown_enabled": "Gestisci smaltimento calore residuo",
@@ -222,7 +222,7 @@
       },
       "power_and_safety": {
         "title": "3. Sensore Watt, Ciclo Vita e Accensione Manuale",
-        "description": "Configura in un'unica schermata la stima del ciclo vita via Watt e la protezione automatica in caso di accensione manuale dal pannello fisico.\n\n[📖 Documentazione Sezione 3 — Sensore Watt e Sicurezza](https://github.com/pasmimmo/ha-smart-zone-heating/blob/main/docs/IT.md#3-sensore-watt-ciclo-vita-e-accensione-manuale)",
+        "description": "Configura in un'unica schermata la stima del ciclo vita via Watt e la protezione automatica in caso di accensione manuale dal pannello fisico.\n\n[📖 Documentazione Sezione 3 — Sensore Watt e Sicurezza]({doc_url})",
         "data": {
           "use_power_sensor": "Abilita monitoraggio generatore via Watt",
           "power_sensor": "Sensore potenza generatore (Watt)",
@@ -242,7 +242,7 @@
       },
       "schedule_slots": {
         "title": "4. Fasce Orarie (Fascia 1..4 Personalizzabili)",
-        "description": "Abilita globalmente la programmazione oraria, scegli quali fasce usare (anche solo in parte), personalizza i nomi e imposta gli orari di inizio.\n\n[📖 Documentazione Sezione 4 — Fasce Orarie](https://github.com/pasmimmo/ha-smart-zone-heating/blob/main/docs/IT.md#4-fasce-orarie-abilitazione-nomi-e-orari)",
+        "description": "Abilita globalmente la programmazione oraria, scegli quali fasce usare (anche solo in parte), personalizza i nomi e imposta gli orari di inizio.\n\n[📖 Documentazione Sezione 4 — Fasce Orarie]({doc_url})",
         "data": {
           "schedule_enabled": "Abilita programmazione oraria globale",
           "slot_1_enabled": "Abilita Fascia 1",
@@ -276,7 +276,7 @@
       },
       "zones_select": {
         "title": "5. Configurazione Zone / Piani",
-        "description": "Scegli il piano o la zona di cui vuoi modificare nome, valvola, sensore di temperatura, fasce, preset e finestre.\n\n[📖 Documentazione Sezione 5 — Zone e Piani](https://github.com/pasmimmo/ha-smart-zone-heating/blob/main/docs/IT.md#5-zone-e-piani-sensori-preset-fissi-e-finestre)",
+        "description": "Scegli il piano o la zona di cui vuoi modificare nome, valvola, sensore di temperatura, fasce, preset e finestre.\n\n[📖 Documentazione Sezione 5 — Zone e Piani]({doc_url})",
         "data": {
           "selected_zone_id": "Seleziona zona / piano"
         },
@@ -286,7 +286,7 @@
       },
       "zone_config": {
         "title": "5.1 Impostazioni Zona: {zone_name}",
-        "description": "Fasce configurate — 1) {slot_1_info} · 2) {slot_2_info} · 3) {slot_3_info} · 4) {slot_4_info}.\nConfigura hardware della zona, fasce attive, temperature fisse e gruppo sensori finestre.\n\n[📖 Documentazione Sezione 5 — Zone, Preset e Finestre](https://github.com/pasmimmo/ha-smart-zone-heating/blob/main/docs/IT.md#5-zone-e-piani-sensori-preset-fissi-e-finestre)",
+        "description": "Fasce configurate — 1) {slot_1_info} · 2) {slot_2_info} · 3) {slot_3_info} · 4) {slot_4_info}.\nConfigura hardware della zona, fasce attive, temperature fisse e gruppo sensori finestre.\n\n[📖 Documentazione Sezione 5 — Zone, Preset e Finestre]({doc_url})",
         "data": {
           "zone_name": "Nome del piano / zona",
           "valve_entity": "Switch valvola di zona",
@@ -328,7 +328,7 @@
       },
       "notifications": {
         "title": "6. Notifiche e Livello Avvisi",
-        "description": "Scegli su quale servizio Home Assistant inviare le notifiche [SZH], il livello minimo e la ripetizione automatica finché un Errore o Warning non viene risolto.\n\n[📖 Documentazione Sezione 6 — Notifiche e Livello](https://github.com/pasmimmo/ha-smart-zone-heating/blob/main/docs/IT.md#6-notifiche-e-livello-avvisi)",
+        "description": "Scegli su quale servizio Home Assistant inviare le notifiche [SZH], il livello minimo e la ripetizione automatica finché un Errore o Warning non viene risolto.\n\n[📖 Documentazione Sezione 6 — Notifiche e Livello]({doc_url})",
         "data": {
           "notify_service": "Servizio notifiche (notify.*)",
           "notify_level": "Livello minimo notifiche",

@@ -8,7 +8,7 @@
     "step": {
       "user": {
         "title": "Step 1: Thermostats and Zones Setup",
-        "description": "Set the heating system name, number of thermal zones, cold/hot tolerances, and 4 customizable schedule slots.\n\n[📖 Step 1 Documentation](https://github.com/pasmimmo/ha-smart-zone-heating/blob/main/docs/EN.md#wizard-step-1-thermostats-and-zones-setup)",
+        "description": "Set the heating system name, number of thermal zones, cold/hot tolerances, and 4 customizable schedule slots.\n\n[📖 Step 1 Documentation]({doc_url})",
         "data": {
           "system_name": "System name",
           "zone_count": "Number of thermal zones",
@@ -26,7 +26,7 @@
       },
       "schedule_hours": {
         "title": "Step 1b: Schedule Slots (Customizable Slot 1..4)",
-        "description": "Choose which slots to use (all or a subset), set custom names (e.g. Morning, Afternoon, Evening, Night), and configure start times.\n\n[📖 Schedule Slots Documentation](https://github.com/pasmimmo/ha-smart-zone-heating/blob/main/docs/EN.md#wizard-step-1b-customizable-schedule-slots)",
+        "description": "Choose which slots to use (all or a subset), set custom names (e.g. Morning, Afternoon, Evening, Night), and configure start times.\n\n[📖 Schedule Slots Documentation]({doc_url})",
         "data": {
           "slot_1_enabled": "Enable Slot 1",
           "slot_1_name": "Slot 1 name",
@@ -58,7 +58,7 @@
       },
       "zone": {
         "title": "Step 2: Zone Thermostat & Windows {zone_num} of {zone_total}",
-        "description": "Slots: 1) {slot_1_info} · 2) {slot_2_info} · 3) {slot_3_info} · 4) {slot_4_info}.\nConfigure the zone valve, temperature sensor, fixed preset temperatures, and window sensors.\n\n[📖 Zone Setup Documentation](https://github.com/pasmimmo/ha-smart-zone-heating/blob/main/docs/EN.md#wizard-step-2-zone-thermostat-and-windows)",
+        "description": "Slots: 1) {slot_1_info} · 2) {slot_2_info} · 3) {slot_3_info} · 4) {slot_4_info}.\nConfigure the zone valve, temperature sensor, fixed preset temperatures, and window sensors.\n\n[📖 Zone Setup Documentation]({doc_url})",
         "data": {
           "zone_name": "Zone name",
           "valve_entity": "Zone valve switch",
@@ -86,7 +86,7 @@
       },
       "heater_and_safety": {
         "title": "Step 3: Heat Generator & Dissipation",
-        "description": "Configure the common heat generator switch, exclusive switch control, and residual heat dissipation.\n\n[📖 Generator & Safety Documentation](https://github.com/pasmimmo/ha-smart-zone-heating/blob/main/docs/EN.md#wizard-step-3-heat-generator-dissipation-and-lifecycle)",
+        "description": "Configure the common heat generator switch, exclusive switch control, and residual heat dissipation.\n\n[📖 Generator & Safety Documentation]({doc_url})",
         "data": {
           "heater_entity": "Common heat generator switch",
           "exclusive_control": "Exclusive switch control",
@@ -100,7 +100,7 @@
       },
       "cooldown": {
         "title": "Step 3.1: Heat Dissipation & Lifecycle Estimation",
-        "description": "Select the zone valve to keep open during cooldown and whether to estimate the generator lifecycle via Watts.\n\n[📖 Heat Dissipation Documentation](https://github.com/pasmimmo/ha-smart-zone-heating/blob/main/docs/EN.md#wizard-step-3-heat-generator-dissipation-and-lifecycle)",
+        "description": "Select the zone valve to keep open during cooldown and whether to estimate the generator lifecycle via Watts.\n\n[📖 Heat Dissipation Documentation]({doc_url})",
         "data": {
           "cooldown_zone_id": "Heat dissipation zone valve",
           "use_power_sensor": "Enable generator lifecycle estimation via Watts",
@@ -114,7 +114,7 @@
       },
       "power_sensor": {
         "title": "Step 3.2: Generator Lifecycle Estimation (Watts)",
-        "description": "Configure the power sensor and Watt threshold used to estimate the heat generator lifecycle.\n\n[📖 Watt Sensor Documentation](https://github.com/pasmimmo/ha-smart-zone-heating/blob/main/docs/EN.md#wizard-step-3-heat-generator-dissipation-and-lifecycle)",
+        "description": "Configure the power sensor and Watt threshold used to estimate the heat generator lifecycle.\n\n[📖 Watt Sensor Documentation]({doc_url})",
         "data": {
           "power_sensor": "Power sensor (Watts)",
           "power_threshold_watt": "Operating threshold in Watts",
@@ -128,7 +128,7 @@
       },
       "manual_safety": {
         "title": "Step 3.3: Manual Ignition Detection",
-        "description": "Automatically detects via the Watt sensor if the heat generator is turned on manually while thermostats are off.\n\n[📖 Manual Ignition Documentation](https://github.com/pasmimmo/ha-smart-zone-heating/blob/main/docs/EN.md#wizard-step-3-heat-generator-dissipation-and-lifecycle)",
+        "description": "Automatically detects via the Watt sensor if the heat generator is turned on manually while thermostats are off.\n\n[📖 Manual Ignition Documentation]({doc_url})",
         "data": {
           "manual_safety_enabled": "Enable manual ignition detection",
           "use_separate_manual_zone": "Use a different zone valve for manual ignition"
@@ -140,7 +140,7 @@
       },
       "manual_zone": {
         "title": "Step 3.4: Manual Ignition Safety Valve",
-        "description": "Select which zone valve to open when manual ignition of the heat generator is detected.\n\n[📖 Safety Valve Documentation](https://github.com/pasmimmo/ha-smart-zone-heating/blob/main/docs/EN.md#wizard-step-3-heat-generator-dissipation-and-lifecycle)",
+        "description": "Select which zone valve to open when manual ignition of the heat generator is detected.\n\n[📖 Safety Valve Documentation]({doc_url})",
         "data": {
           "manual_safety_zone_id": "Manual ignition safety valve"
         },
@@ -150,7 +150,7 @@
       },
       "notifications": {
         "title": "Step 4: Notifications (Optional)",
-        "description": "Optionally choose a Home Assistant notify service, minimum alert level, and automatic repeat intervals while Errors or Warnings remain unresolved. You can change this anytime via the Configure gear menu.\n\n[📖 Notifications Documentation](https://github.com/pasmimmo/ha-smart-zone-heating/blob/main/docs/EN.md#wizard-step-4-optional-notifications)",
+        "description": "Optionally choose a Home Assistant notify service, minimum alert level, and automatic repeat intervals while Errors or Warnings remain unresolved. You can change this anytime via the Configure gear menu.\n\n[📖 Notifications Documentation]({doc_url})",
         "data": {
           "notify_service": "Notification service (notify.*)",
           "notify_level": "Minimum notification level",
@@ -178,7 +178,7 @@
     "step": {
       "init": {
         "title": "System Settings (Configure Menu)",
-        "description": "All configuration parameters are organized here into 6 direct sections, keeping the Device page clean with only Controls and Diagnostics.\n\n[📖 Full Manual (Sections 1–6)](https://github.com/pasmimmo/ha-smart-zone-heating/blob/main/docs/EN.md#-6-system-configuration-gear-menu-configure--6-sections)",
+        "description": "All configuration parameters are organized here into 6 direct sections, keeping the Device page clean with only Controls and Diagnostics.\n\n[📖 Full Manual (Sections 1–6)]({doc_url})",
         "menu_options": {
           "general_settings": "1. General, Cold/Hot Tolerances & Exclusive Control",
           "generator_cooldown": "2. Heat Generator & Residual Heat Dissipation",
@@ -190,7 +190,7 @@
       },
       "general_settings": {
         "title": "1. General, Tolerances & Exclusive Control",
-        "description": "Configure the system name, thermostat thermal tolerance thresholds, and physical switch exclusive protection.\n\n[📖 Section 1 Docs — General & Tolerances](https://github.com/pasmimmo/ha-smart-zone-heating/blob/main/docs/EN.md#1-general-tolerances-and-exclusive-control)",
+        "description": "Configure the system name, thermostat thermal tolerance thresholds, and physical switch exclusive protection.\n\n[📖 Section 1 Docs — General & Tolerances]({doc_url})",
         "data": {
           "system_name": "System name",
           "cold_tolerance": "Cold tolerance (°C)",
@@ -206,7 +206,7 @@
       },
       "generator_cooldown": {
         "title": "2. Heat Generator & Residual Heat Dissipation",
-        "description": "Configure the common heat generator switch and post-shutdown residual heat dissipation.\n\n[📖 Section 2 Docs — Generator & Dissipation](https://github.com/pasmimmo/ha-smart-zone-heating/blob/main/docs/EN.md#2-heat-generator-and-residual-heat-dissipation)",
+        "description": "Configure the common heat generator switch and post-shutdown residual heat dissipation.\n\n[📖 Section 2 Docs — Generator & Dissipation]({doc_url})",
         "data": {
           "heater_entity": "Common heat generator switch",
           "cooldown_enabled": "Enable residual heat dissipation",
@@ -222,7 +222,7 @@
       },
       "power_and_safety": {
         "title": "3. Watt Sensor, Lifecycle & Manual Ignition Safety",
-        "description": "Configure generator lifecycle estimation via Watts and automatic manual-ignition safety protection in one screen.\n\n[📖 Section 3 Docs — Watt Sensor & Safety](https://github.com/pasmimmo/ha-smart-zone-heating/blob/main/docs/EN.md#3-watt-sensor-lifecycle-and-manual-ignition-safety)",
+        "description": "Configure generator lifecycle estimation via Watts and automatic manual-ignition safety protection in one screen.\n\n[📖 Section 3 Docs — Watt Sensor & Safety]({doc_url})",
         "data": {
           "use_power_sensor": "Enable generator monitoring via Watts",
           "power_sensor": "Generator power sensor (Watts)",
@@ -242,7 +242,7 @@
       },
       "schedule_slots": {
         "title": "4. Schedule Slots (Customizable Slot 1..4)",
-        "description": "Globally enable the schedule, pick which slots to use (in full or partially), customize slot names, and set start times.\n\n[📖 Section 4 Docs — Schedule Slots](https://github.com/pasmimmo/ha-smart-zone-heating/blob/main/docs/EN.md#4-schedule-slots-enable-custom-names-and-start-times)",
+        "description": "Globally enable the schedule, pick which slots to use (in full or partially), customize slot names, and set start times.\n\n[📖 Section 4 Docs — Schedule Slots]({doc_url})",
         "data": {
           "schedule_enabled": "Enable global schedule",
           "slot_1_enabled": "Enable Slot 1",
@@ -276,7 +276,7 @@
       },
       "zones_select": {
         "title": "5. Zones / Floors Configuration",
-        "description": "Select the floor or zone to edit its name, valve, temperature sensor, active slots, fixed preset temperatures, and window sensors.\n\n[📖 Section 5 Docs — Zones & Floors](https://github.com/pasmimmo/ha-smart-zone-heating/blob/main/docs/EN.md#5-zones-and-floors-sensors-fixed-presets-and-windows)",
+        "description": "Select the floor or zone to edit its name, valve, temperature sensor, active slots, fixed preset temperatures, and window sensors.\n\n[📖 Section 5 Docs — Zones & Floors]({doc_url})",
         "data": {
           "selected_zone_id": "Select zone / floor"
         },
@@ -286,7 +286,7 @@
       },
       "zone_config": {
         "title": "5.1 Zone Settings: {zone_name}",
-        "description": "Configured slots — 1) {slot_1_info} · 2) {slot_2_info} · 3) {slot_3_info} · 4) {slot_4_info}.\nConfigure zone hardware, active slots, fixed preset temperatures, and window sensors for this floor.\n\n[📖 Section 5 Docs — Zones, Presets & Windows](https://github.com/pasmimmo/ha-smart-zone-heating/blob/main/docs/EN.md#5-zones-and-floors-sensors-fixed-presets-and-windows)",
+        "description": "Configured slots — 1) {slot_1_info} · 2) {slot_2_info} · 3) {slot_3_info} · 4) {slot_4_info}.\nConfigure zone hardware, active slots, fixed preset temperatures, and window sensors for this floor.\n\n[📖 Section 5 Docs — Zones, Presets & Windows]({doc_url})",
         "data": {
           "zone_name": "Floor / zone name",
           "valve_entity": "Zone valve switch",
@@ -328,7 +328,7 @@
       },
       "notifications": {
         "title": "6. Notifications & Alert Level",
-        "description": "Choose which Home Assistant service receives [SZH] notifications, set the minimum severity level, and configure automatic repeat intervals until Errors or Warnings are resolved.\n\n[📖 Section 6 Docs — Notifications & Alert Level](https://github.com/pasmimmo/ha-smart-zone-heating/blob/main/docs/EN.md#6-notifications-and-alert-level)",
+        "description": "Choose which Home Assistant service receives [SZH] notifications, set the minimum severity level, and configure automatic repeat intervals until Errors or Warnings are resolved.\n\n[📖 Section 6 Docs — Notifications & Alert Level]({doc_url})",
         "data": {
           "notify_service": "Notification service (notify.*)",
           "notify_level": "Minimum notification level",

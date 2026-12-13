@@ -258,87 +258,105 @@ class CoordinatorNotificationMixin:
         """Clear repeat notification tracking once a condition is resolved."""
         self._active_alert_last_sent.pop(alert_key, None)
 
+    def _build_problem_alert(
+        self,
+    ) -> tuple[str, str, str | None, str, int] | None:
+        """Return repeat alert tuple for unavailable entities, or clear state."""
+        if not (self.problem_detected and self.unavailable_entities):
+            self.clear_alert("problem")
+            return None
+        unavail_names = ", ".join(
+            self.friendly_entity_label(eid) for eid in self.unavailable_entities
+        )
+        unavail_ids = ", ".join(self.unavailable_entities)
+        return (
+            "problem",
+            NOTIFY_LEVEL_ERROR,
+            self.problem_binary_sensor_entity_id,
+            f"-> on, promemoria dispositivo ancora indisponibile: {unavail_names} ({unavail_ids})",
+            self.notify_error_repeat_minutes,
+        )
+
+    def _build_manual_safety_alert(
+        self,
+    ) -> tuple[str, str, str | None, str, int] | None:
+        """Return repeat alert tuple for active manual power safety, or clear."""
+        if not self.manual_safety_active:
+            self.clear_alert("manual_safety")
+            return None
+        saf_zone = self.get_zone_name(self.manual_safety_zone_id) or ""
+        return (
+            "manual_safety",
+            NOTIFY_LEVEL_WARNING,
+            self.power_sensor,
+            (
+                f"-> acceso manualmente, promemoria sicurezza {saf_zone} ancora attiva "
+                f"({fmt_temp(self.current_power_watt)}W >= {fmt_temp(self.power_threshold_watt)}W)"
+            ),
+            self.notify_warning_repeat_minutes,
+        )
+
+    def _build_cooldown_fallback_alert(
+        self,
+    ) -> tuple[str, str, str | None, str, int] | None:
+        """Return repeat alert tuple for cooldown timer fallback, or clear."""
+        if not (self.in_cooldown and self._cooldown_fallback_warned):
+            self.clear_alert("cooldown_fallback")
+            return None
+        return (
+            "cooldown_fallback",
+            NOTIFY_LEVEL_WARNING,
+            self.power_sensor,
+            (
+                "-> indisponibile, promemoria smaltimento su timer fallback "
+                f"({self.cooldown_remaining_minutes} min residui)"
+            ),
+            self.notify_warning_repeat_minutes,
+        )
+
+    def _collect_window_alerts(
+        self,
+    ) -> list[tuple[str, str, str | None, str, int]]:
+        """Collect active repeat alert tuples for open zone windows."""
+        alerts: list[tuple[str, str, str | None, str, int]] = []
+        for zone_id, zone in self.zones.items():
+            key = f"window:{zone_id}"
+            if not (
+                zone.any_window_open
+                and (zone.window_paused_hvac or zone.window_timer_until is not None)
+            ):
+                self.clear_alert(key)
+                continue
+            open_labels = ", ".join(
+                self.friendly_entity_label(eid) for eid in zone.open_window_entities
+            )
+            msg = (
+                f"-> finestra ancora aperta, {zone.name} in riscaldamento ({open_labels})"
+                if zone.window_timer_until is not None
+                else f"-> off, promemoria finestra ancora aperta su {zone.name} ({open_labels})"
+            )
+            alerts.append(
+                (
+                    key,
+                    NOTIFY_LEVEL_WARNING,
+                    zone.climate_entity_id,
+                    msg,
+                    self.notify_warning_repeat_minutes,
+                )
+            )
+        return alerts
+
     def _collect_active_repeat_alerts(
         self,
     ) -> list[tuple[str, str, str | None, str, int]]:
         """Build active (key, level, entity_id, action_desc, interval_min) alert tuples."""
-        active: list[tuple[str, str, str | None, str, int]] = []
-
-        if self.problem_detected and self.unavailable_entities:
-            unavail_names = ", ".join(
-                self.friendly_entity_label(eid) for eid in self.unavailable_entities
-            )
-            unavail_ids = ", ".join(self.unavailable_entities)
-            active.append(
-                (
-                    "problem",
-                    NOTIFY_LEVEL_ERROR,
-                    self.problem_binary_sensor_entity_id,
-                    f"-> on, promemoria dispositivo ancora indisponibile: {unavail_names} ({unavail_ids})",
-                    self.notify_error_repeat_minutes,
-                )
-            )
-        else:
-            self.clear_alert("problem")
-
-        if self.manual_safety_active:
-            saf_zone = self.get_zone_name(self.manual_safety_zone_id) or ""
-            active.append(
-                (
-                    "manual_safety",
-                    NOTIFY_LEVEL_WARNING,
-                    self.power_sensor,
-                    (
-                        f"-> acceso manualmente, promemoria sicurezza {saf_zone} ancora attiva "
-                        f"({fmt_temp(self.current_power_watt)}W >= {fmt_temp(self.power_threshold_watt)}W)"
-                    ),
-                    self.notify_warning_repeat_minutes,
-                )
-            )
-        else:
-            self.clear_alert("manual_safety")
-
-        if self.in_cooldown and self._cooldown_fallback_warned:
-            active.append(
-                (
-                    "cooldown_fallback",
-                    NOTIFY_LEVEL_WARNING,
-                    self.power_sensor,
-                    (
-                        "-> indisponibile, promemoria smaltimento su timer fallback "
-                        f"({self.cooldown_remaining_minutes} min residui)"
-                    ),
-                    self.notify_warning_repeat_minutes,
-                )
-            )
-        else:
-            self.clear_alert("cooldown_fallback")
-
-        for zone_id, zone in self.zones.items():
-            key = f"window:{zone_id}"
-            if zone.any_window_open and (
-                zone.window_paused_hvac or zone.window_timer_until is not None
-            ):
-                open_labels = ", ".join(
-                    self.friendly_entity_label(eid) for eid in zone.open_window_entities
-                )
-                msg = (
-                    f"-> finestra ancora aperta, {zone.name} in riscaldamento ({open_labels})"
-                    if zone.window_timer_until is not None
-                    else f"-> off, promemoria finestra ancora aperta su {zone.name} ({open_labels})"
-                )
-                active.append(
-                    (
-                        key,
-                        NOTIFY_LEVEL_WARNING,
-                        zone.climate_entity_id,
-                        msg,
-                        self.notify_warning_repeat_minutes,
-                    )
-                )
-            else:
-                self.clear_alert(key)
-
+        builders = (
+            self._build_problem_alert,
+            self._build_manual_safety_alert,
+            self._build_cooldown_fallback_alert,
+        )
+        active = [alert for build in builders if (alert := build()) is not None]
+        active.extend(self._collect_window_alerts())
         return active
 
     @callback

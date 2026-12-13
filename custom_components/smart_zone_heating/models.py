@@ -147,8 +147,8 @@ class ZoneRuntimeState:
         if (fixed_temp := self.get_preset_temp(normalized)) is not None:
             self.target_temp = fixed_temp
 
-    def update_from_config(self, zone_cfg: dict[str, Any]) -> None:
-        """Refresh zone settings from updated OptionsFlow configuration."""
+    def _update_hardware_fields(self, zone_cfg: dict[str, Any]) -> None:
+        """Refresh zone identity, valve entity, and temperature sensor."""
         if (raw_name := zone_cfg.get(CONF_ZONE_NAME)) is not None and str(raw_name).strip():
             self.name = str(raw_name).strip()
         if (raw_valve := zone_cfg.get(CONF_VALVE_ENTITY)) is not None and raw_valve:
@@ -156,15 +156,19 @@ class ZoneRuntimeState:
         if (raw_sensor := zone_cfg.get(CONF_TEMP_SENSOR)) is not None and raw_sensor:
             self.temp_sensor = str(raw_sensor)
 
+    def _update_schedule_fields(self, zone_cfg: dict[str, Any]) -> None:
+        """Refresh zone 4-slot temperatures, enable flags, and away temp."""
         for slot in SCHEDULE_SLOTS:
-            if SLOT_TEMP_KEYS[slot] in zone_cfg or any(
+            has_temp = SLOT_TEMP_KEYS[slot] in zone_cfg or any(
                 k in zone_cfg for k in SLOT_LEGACY_TEMP_KEYS[slot]
-            ):
+            )
+            if has_temp:
                 self.slot_temps[slot] = read_slot_temp_from_cfg(zone_cfg, slot)
-            if (
+            has_enable = (
                 SLOT_ENABLE_KEYS[slot] in zone_cfg
                 or SLOT_LEGACY_ENABLE_KEYS[slot] in zone_cfg
-            ):
+            )
+            if has_enable:
                 self.slots_enabled[slot] = read_slot_enabled_from_cfg(zone_cfg, slot)
 
         if CONF_TEMP_AWAY in zone_cfg:
@@ -173,6 +177,8 @@ class ZoneRuntimeState:
             zone_cfg.get(CONF_ZONE_SCHEDULE_ENABLED, self.zone_schedule_enabled)
         )
 
+    def _update_window_fields(self, zone_cfg: dict[str, Any]) -> None:
+        """Refresh zone window sensor group settings."""
         if CONF_WINDOW_SENSORS in zone_cfg:
             self.window_sensors = [
                 str(s) for s in (zone_cfg.get(CONF_WINDOW_SENSORS) or []) if s
@@ -182,9 +188,16 @@ class ZoneRuntimeState:
         if CONF_WINDOW_DELAY_MINUTES in zone_cfg:
             self.window_delay_minutes = max(1, int(zone_cfg[CONF_WINDOW_DELAY_MINUTES]))
 
-        if self.preset_mode != PRESET_NONE and (
-            fixed_temp := self.get_preset_temp(self.preset_mode)
-        ) is not None:
+    def update_from_config(self, zone_cfg: dict[str, Any]) -> None:
+        """Refresh zone settings from updated OptionsFlow configuration."""
+        self._update_hardware_fields(zone_cfg)
+        self._update_schedule_fields(zone_cfg)
+        self._update_window_fields(zone_cfg)
+
+        if (
+            self.preset_mode != PRESET_NONE
+            and (fixed_temp := self.get_preset_temp(self.preset_mode)) is not None
+        ):
             self.target_temp = fixed_temp
 
     @property
