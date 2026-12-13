@@ -10,16 +10,16 @@ from homeassistant.helpers import selector
 from homeassistant.util import slugify
 
 from .const import (
+    CONF_COLD_TOLERANCE,
     CONF_COOLDOWN_ENABLED,
     CONF_COOLDOWN_MINUTES,
     CONF_COOLDOWN_ZONE_ID,
-    CONF_DAY_START_TIME,
     CONF_EXCLUSIVE_CONTROL,
     CONF_HEATER_ENTITY,
+    CONF_HOT_TOLERANCE,
     CONF_MANUAL_SAFETY_ENABLED,
     CONF_MANUAL_SAFETY_ZONE_ID,
     CONF_MASTER_ENABLED,
-    CONF_NIGHT_START_TIME,
     CONF_NOTIFY_LEVEL,
     CONF_NOTIFY_SERVICE,
     CONF_POWER_GRACE_SECONDS,
@@ -27,188 +27,68 @@ from .const import (
     CONF_POWER_THRESHOLD_WATT,
     CONF_SCHEDULE_ENABLED,
     CONF_SYSTEM_NAME,
-    CONF_TARGET_TEMP,
     CONF_TEMP_AWAY,
-    CONF_TEMP_DAY,
-    CONF_TEMP_NIGHT,
     CONF_TEMP_SENSOR,
     CONF_USE_POWER_SENSOR,
     CONF_USE_SEPARATE_MANUAL_ZONE,
     CONF_VALVE_ENTITY,
+    CONF_WINDOW_DELAY_MINUTES,
+    CONF_WINDOW_ENABLED,
+    CONF_WINDOW_SENSORS,
     CONF_ZONE_COUNT,
     CONF_ZONE_ID,
     CONF_ZONE_NAME,
+    CONF_ZONE_SCHEDULE_ENABLED,
     CONF_ZONES,
+    DEFAULT_COLD_TOLERANCE,
     DEFAULT_COOLDOWN_MINUTES,
-    DEFAULT_DAY_START_TIME,
-    DEFAULT_HYSTERESIS,
-    DEFAULT_NIGHT_START_TIME,
+    DEFAULT_HOT_TOLERANCE,
     DEFAULT_NOTIFY_LEVEL,
     DEFAULT_POWER_GRACE_SECONDS,
     DEFAULT_POWER_THRESHOLD_WATT,
+    DEFAULT_SLOT_NAMES,
+    DEFAULT_SLOT_TEMPS,
+    DEFAULT_SLOT_TIMES,
     DEFAULT_TEMP_AWAY,
-    DEFAULT_TEMP_DAY,
-    DEFAULT_TEMP_NIGHT,
+    DEFAULT_WINDOW_DELAY_MINUTES,
     DOMAIN,
+    SCHEDULE_SLOTS,
+    SLOT_ENABLE_KEYS,
+    SLOT_NAME_KEYS,
+    SLOT_TEMP_KEYS,
+    SLOT_TIME_KEYS,
 )
-from .coordinator import CONF_HYSTERESIS, SmartZoneHeatingCoordinator
+from .coordinator import SmartZoneHeatingCoordinator
+from .flow_helpers import (
+    CONF_EDIT_ANOTHER_ZONE,
+    CONF_SELECTED_ZONE_ID,
+    apply_schedule_slots_input,
+    build_general_settings_schema,
+    build_generator_cooldown_schema,
+    build_notifications_schema,
+    build_power_and_safety_schema,
+    build_schedule_slots_schema,
+    build_slot_placeholders,
+    build_wizard_cooldown_schema,
+    build_wizard_heater_schema,
+    build_wizard_manual_safety_schema,
+    build_wizard_manual_zone_schema,
+    build_wizard_power_schema,
+    build_zone_config_schema,
+    build_zone_dict_from_setup,
+    build_zone_select_options,
+    build_zone_setup_schema,
+    tolerance_selector,
+    validate_power_and_safety,
+    validate_schedule_slots,
+)
 
-
-def _build_zone_select_options(
-    zones: list[dict[str, Any]],
-) -> list[selector.SelectOptionDict]:
-    """Build dropdown options for zone selection."""
-    return [
-        selector.SelectOptionDict(value=z[CONF_ZONE_ID], label=z[CONF_ZONE_NAME])
-        for z in zones
-    ]
-
-
-def _build_heater_and_safety_schema(data: dict[str, Any]) -> vol.Schema:
-    """Build schema for Heater, Exclusive Control, and Cooldown toggle."""
-    heater_default = data.get(CONF_HEATER_ENTITY)
-    heater_key = (
-        vol.Required(CONF_HEATER_ENTITY, default=heater_default)
-        if heater_default
-        else vol.Required(CONF_HEATER_ENTITY)
-    )
-    return vol.Schema(
-        {
-            heater_key: selector.EntitySelector(
-                selector.EntitySelectorConfig(domain=["switch", "input_boolean"])
-            ),
-            vol.Required(
-                CONF_EXCLUSIVE_CONTROL,
-                default=bool(data.get(CONF_EXCLUSIVE_CONTROL, False)),
-            ): selector.BooleanSelector(),
-            vol.Required(
-                CONF_COOLDOWN_ENABLED,
-                default=bool(data.get(CONF_COOLDOWN_ENABLED, True)),
-            ): selector.BooleanSelector(),
-        }
-    )
-
-
-def _build_cooldown_schema(
-    zones: list[dict[str, Any]], data: dict[str, Any], default_use_power: bool
-) -> vol.Schema:
-    """Build schema for Cooldown zone, Generator lifecycle (Watt) toggle, and timer."""
-    zone_options = _build_zone_select_options(zones)
-    default_zone_id = zones[0][CONF_ZONE_ID] if zones else ""
-    return vol.Schema(
-        {
-            vol.Required(
-                CONF_COOLDOWN_ZONE_ID,
-                default=data.get(CONF_COOLDOWN_ZONE_ID, default_zone_id),
-            ): selector.SelectSelector(
-                selector.SelectSelectorConfig(
-                    options=zone_options,
-                    mode=selector.SelectSelectorMode.DROPDOWN,
-                )
-            ),
-            vol.Required(
-                CONF_USE_POWER_SENSOR,
-                default=default_use_power,
-            ): selector.BooleanSelector(),
-            vol.Required(
-                CONF_COOLDOWN_MINUTES,
-                default=int(data.get(CONF_COOLDOWN_MINUTES, DEFAULT_COOLDOWN_MINUTES)),
-            ): selector.NumberSelector(
-                selector.NumberSelectorConfig(
-                    min=1,
-                    max=240,
-                    step=5,
-                    unit_of_measurement="min",
-                    mode=selector.NumberSelectorMode.BOX,
-                )
-            ),
-        }
-    )
-
-
-def _build_power_sensor_schema(data: dict[str, Any]) -> vol.Schema:
-    """Build schema for Generator Lifecycle Estimation (Watt sensor, threshold, grace)."""
-    current_power_sensor = data.get(CONF_POWER_SENSOR)
-    power_key = (
-        vol.Required(CONF_POWER_SENSOR, default=current_power_sensor)
-        if current_power_sensor
-        else vol.Required(CONF_POWER_SENSOR)
-    )
-    return vol.Schema(
-        {
-            power_key: selector.EntitySelector(
-                selector.EntitySelectorConfig(domain=["sensor", "input_number"])
-            ),
-            vol.Required(
-                CONF_POWER_THRESHOLD_WATT,
-                default=float(
-                    data.get(CONF_POWER_THRESHOLD_WATT, DEFAULT_POWER_THRESHOLD_WATT)
-                ),
-            ): selector.NumberSelector(
-                selector.NumberSelectorConfig(
-                    min=1.0,
-                    max=1000.0,
-                    step=1.0,
-                    unit_of_measurement="W",
-                    mode=selector.NumberSelectorMode.BOX,
-                )
-            ),
-            vol.Required(
-                CONF_POWER_GRACE_SECONDS,
-                default=int(
-                    data.get(CONF_POWER_GRACE_SECONDS, DEFAULT_POWER_GRACE_SECONDS)
-                ),
-            ): selector.NumberSelector(
-                selector.NumberSelectorConfig(
-                    min=0,
-                    max=600,
-                    step=5,
-                    unit_of_measurement="s",
-                    mode=selector.NumberSelectorMode.BOX,
-                )
-            ),
-        }
-    )
-
-
-def _build_manual_safety_schema(data: dict[str, Any]) -> vol.Schema:
-    """Build schema for Manual Ignition Detection."""
-    return vol.Schema(
-        {
-            vol.Required(
-                CONF_MANUAL_SAFETY_ENABLED,
-                default=bool(data.get(CONF_MANUAL_SAFETY_ENABLED, True)),
-            ): selector.BooleanSelector(),
-            vol.Required(
-                CONF_USE_SEPARATE_MANUAL_ZONE,
-                default=bool(data.get(CONF_USE_SEPARATE_MANUAL_ZONE, False)),
-            ): selector.BooleanSelector(),
-        }
-    )
-
-
-def _build_manual_zone_schema(
-    zones: list[dict[str, Any]], data: dict[str, Any]
-) -> vol.Schema:
-    """Build schema for dedicated Manual Ignition Safety zone selection."""
-    zone_options = _build_zone_select_options(zones)
-    default_zone_id = (
-        data.get(CONF_MANUAL_SAFETY_ZONE_ID)
-        or data.get(CONF_COOLDOWN_ZONE_ID)
-        or (zones[0][CONF_ZONE_ID] if zones else "")
-    )
-    return vol.Schema(
-        {
-            vol.Required(
-                CONF_MANUAL_SAFETY_ZONE_ID, default=default_zone_id
-            ): selector.SelectSelector(
-                selector.SelectSelectorConfig(
-                    options=zone_options,
-                    mode=selector.SelectSelectorMode.DROPDOWN,
-                )
-            ),
-        }
-    )
+__all__ = [
+    "CONF_EDIT_ANOTHER_ZONE",
+    "CONF_SELECTED_ZONE_ID",
+    "SmartZoneHeatingConfigFlow",
+    "SmartZoneHeatingOptionsFlow",
+]
 
 
 class SmartZoneHeatingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -226,15 +106,16 @@ class SmartZoneHeatingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> config_entries.FlowResult:
-        """Step 1: System name, number of zones/floors, hysteresis, and schedule toggle."""
-        errors: dict[str, str] = {}
-
+        """Step 1: System name, number of zones/floors, cold/hot tolerances, and schedule toggle."""
         if user_input is not None:
-            self._data[CONF_SYSTEM_NAME] = user_input[CONF_SYSTEM_NAME]
+            self._data[CONF_SYSTEM_NAME] = str(user_input[CONF_SYSTEM_NAME]).strip()
             self._zone_count = int(user_input[CONF_ZONE_COUNT])
             self._data[CONF_ZONE_COUNT] = self._zone_count
-            self._data[CONF_HYSTERESIS] = float(
-                user_input.get(CONF_HYSTERESIS, DEFAULT_HYSTERESIS)
+            self._data[CONF_COLD_TOLERANCE] = float(
+                user_input.get(CONF_COLD_TOLERANCE, DEFAULT_COLD_TOLERANCE)
+            )
+            self._data[CONF_HOT_TOLERANCE] = float(
+                user_input.get(CONF_HOT_TOLERANCE, DEFAULT_HOT_TOLERANCE)
             )
             schedule_on = bool(user_input.get(CONF_SCHEDULE_ENABLED, True))
             self._data[CONF_SCHEDULE_ENABLED] = schedule_on
@@ -244,10 +125,13 @@ class SmartZoneHeatingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             if schedule_on:
                 return await self.async_step_schedule_hours()
 
-            self._data[CONF_DAY_START_TIME] = DEFAULT_DAY_START_TIME
-            self._data[CONF_NIGHT_START_TIME] = DEFAULT_NIGHT_START_TIME
+            for slot in SCHEDULE_SLOTS:
+                self._data[SLOT_ENABLE_KEYS[slot]] = True
+                self._data[SLOT_NAME_KEYS[slot]] = DEFAULT_SLOT_NAMES[slot]
+                self._data[SLOT_TIME_KEYS[slot]] = DEFAULT_SLOT_TIMES[slot]
             return await self.async_step_zone()
 
+        tol_sel = tolerance_selector()
         schema = vol.Schema(
             {
                 vol.Required(
@@ -259,79 +143,47 @@ class SmartZoneHeatingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     )
                 ),
                 vol.Required(
-                    CONF_HYSTERESIS, default=DEFAULT_HYSTERESIS
-                ): selector.NumberSelector(
-                    selector.NumberSelectorConfig(
-                        min=0.1,
-                        max=2.0,
-                        step=0.1,
-                        unit_of_measurement="°C",
-                        mode=selector.NumberSelectorMode.BOX,
-                    )
-                ),
+                    CONF_COLD_TOLERANCE, default=DEFAULT_COLD_TOLERANCE
+                ): tol_sel,
+                vol.Required(
+                    CONF_HOT_TOLERANCE, default=DEFAULT_HOT_TOLERANCE
+                ): tol_sel,
                 vol.Required(
                     CONF_SCHEDULE_ENABLED, default=True
                 ): selector.BooleanSelector(),
             }
         )
-
-        return self.async_show_form(
-            step_id="user",
-            data_schema=schema,
-            errors=errors,
-        )
+        return self.async_show_form(step_id="user", data_schema=schema)
 
     async def async_step_schedule_hours(
         self, user_input: dict[str, Any] | None = None
     ) -> config_entries.FlowResult:
-        """Step 1b (only if schedule_enabled is True): Day and Night start hours."""
+        """Step 1b (when schedule_enabled is True): 4 customizable slot toggles, names, and hours."""
+        errors: dict[str, str] = {}
         if user_input is not None:
-            self._data[CONF_DAY_START_TIME] = user_input.get(
-                CONF_DAY_START_TIME, DEFAULT_DAY_START_TIME
-            )
-            self._data[CONF_NIGHT_START_TIME] = user_input.get(
-                CONF_NIGHT_START_TIME, DEFAULT_NIGHT_START_TIME
-            )
-            return await self.async_step_zone()
+            errors = validate_schedule_slots(user_input)
+            if not errors:
+                apply_schedule_slots_input(self._data, user_input)
+                return await self.async_step_zone()
 
-        schema = vol.Schema(
-            {
-                vol.Required(
-                    CONF_DAY_START_TIME, default=DEFAULT_DAY_START_TIME
-                ): selector.TimeSelector(),
-                vol.Required(
-                    CONF_NIGHT_START_TIME, default=DEFAULT_NIGHT_START_TIME
-                ): selector.TimeSelector(),
-            }
+        return self.async_show_form(
+            step_id="schedule_hours",
+            data_schema=build_schedule_slots_schema(
+                {**self._data, **(user_input or {})}, include_master_toggle=False
+            ),
+            errors=errors,
         )
-        return self.async_show_form(step_id="schedule_hours", data_schema=schema)
 
     async def async_step_zone(
         self, user_input: dict[str, Any] | None = None
     ) -> config_entries.FlowResult:
-        """Step 2 (repeated for each zone/floor): Thermostat name, valve, sensor, and Day/Night/Away temps."""
-        errors: dict[str, str] = {}
+        """Step 2 (repeated for each zone/floor): Valve, sensor, fixed presets, and window group."""
         zone_num = self._current_zone_idx + 1
 
         if user_input is not None:
-            zone_name = user_input[CONF_ZONE_NAME]
+            zone_name = str(user_input[CONF_ZONE_NAME]).strip()
             zone_id = f"zone_{zone_num}_{slugify(zone_name)}"
-            temp_day = float(user_input.get(CONF_TEMP_DAY, DEFAULT_TEMP_DAY))
-            temp_night = float(user_input.get(CONF_TEMP_NIGHT, DEFAULT_TEMP_NIGHT))
-            temp_away = float(user_input.get(CONF_TEMP_AWAY, DEFAULT_TEMP_AWAY))
-
-            self._zones.append(
-                {
-                    CONF_ZONE_ID: zone_id,
-                    CONF_ZONE_NAME: zone_name,
-                    CONF_VALVE_ENTITY: user_input[CONF_VALVE_ENTITY],
-                    CONF_TEMP_SENSOR: user_input[CONF_TEMP_SENSOR],
-                    CONF_TEMP_DAY: temp_day,
-                    CONF_TEMP_NIGHT: temp_night,
-                    CONF_TEMP_AWAY: temp_away,
-                    CONF_TARGET_TEMP: temp_day,
-                }
-            )
+            self._zones.append(build_zone_dict_from_setup(zone_id, user_input))
             self._current_zone_idx += 1
 
             if self._current_zone_idx < self._zone_count:
@@ -341,46 +193,14 @@ class SmartZoneHeatingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             self._data[CONF_MASTER_ENABLED] = True
             return await self.async_step_heater_and_safety()
 
-        default_name = (
-            f"Piano {zone_num}" if self._zone_count <= 3 else f"Zona {zone_num}"
-        )
-        temp_selector = selector.NumberSelector(
-            selector.NumberSelectorConfig(
-                min=5.0,
-                max=30.0,
-                step=0.5,
-                unit_of_measurement="°C",
-                mode=selector.NumberSelectorMode.BOX,
-            )
-        )
-
-        schema = vol.Schema(
-            {
-                vol.Required(
-                    CONF_ZONE_NAME, default=default_name
-                ): selector.TextSelector(),
-                vol.Required(CONF_VALVE_ENTITY): selector.EntitySelector(
-                    selector.EntitySelectorConfig(domain=["switch", "input_boolean"])
-                ),
-                vol.Required(CONF_TEMP_SENSOR): selector.EntitySelector(
-                    selector.EntitySelectorConfig(domain=["sensor", "input_number"])
-                ),
-                vol.Required(CONF_TEMP_DAY, default=DEFAULT_TEMP_DAY): temp_selector,
-                vol.Required(
-                    CONF_TEMP_NIGHT, default=DEFAULT_TEMP_NIGHT
-                ): temp_selector,
-                vol.Required(CONF_TEMP_AWAY, default=DEFAULT_TEMP_AWAY): temp_selector,
-            }
-        )
-
         return self.async_show_form(
             step_id="zone",
-            data_schema=schema,
+            data_schema=build_zone_setup_schema(zone_num, self._zone_count),
             description_placeholders={
                 "zone_num": str(zone_num),
                 "zone_total": str(self._zone_count),
+                **build_slot_placeholders(self._data),
             },
-            errors=errors,
         )
 
     async def async_step_heater_and_safety(
@@ -417,14 +237,11 @@ class SmartZoneHeatingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             self._data[CONF_USE_POWER_SENSOR] = False
             self._data[CONF_POWER_SENSOR] = None
             self._data[CONF_MANUAL_SAFETY_ENABLED] = False
-            return self.async_create_entry(
-                title=self._data[CONF_SYSTEM_NAME],
-                data=self._data,
-            )
+            return await self.async_step_notifications()
 
         return self.async_show_form(
             step_id="heater_and_safety",
-            data_schema=_build_heater_and_safety_schema(self._data),
+            data_schema=build_wizard_heater_schema(self._data),
         )
 
     async def async_step_cooldown(
@@ -448,20 +265,17 @@ class SmartZoneHeatingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
             self._data[CONF_POWER_SENSOR] = None
             self._data[CONF_MANUAL_SAFETY_ENABLED] = False
-            return self.async_create_entry(
-                title=self._data[CONF_SYSTEM_NAME],
-                data=self._data,
-            )
+            return await self.async_step_notifications()
 
         return self.async_show_form(
             step_id="cooldown",
-            data_schema=_build_cooldown_schema(self._zones, self._data, True),
+            data_schema=build_wizard_cooldown_schema(self._zones, self._data, True),
         )
 
     async def async_step_power_sensor(
         self, user_input: dict[str, Any] | None = None
     ) -> config_entries.FlowResult:
-        """Step 3.1.2: Generator Lifecycle Estimation (Watt sensor, threshold, and grace seconds)."""
+        """Step 3.2: Generator Lifecycle Estimation (Watt sensor, threshold, and grace seconds)."""
         if user_input is not None:
             self._data[CONF_POWER_SENSOR] = user_input.get(CONF_POWER_SENSOR) or None
             self._data[CONF_POWER_THRESHOLD_WATT] = float(
@@ -474,13 +288,13 @@ class SmartZoneHeatingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         return self.async_show_form(
             step_id="power_sensor",
-            data_schema=_build_power_sensor_schema(self._data),
+            data_schema=build_wizard_power_schema(self._data),
         )
 
     async def async_step_manual_safety(
         self, user_input: dict[str, Any] | None = None
     ) -> config_entries.FlowResult:
-        """Step 3.2: Manual ignition detection."""
+        """Step 3.3: Manual ignition detection."""
         if user_input is not None:
             manual_enabled = bool(user_input.get(CONF_MANUAL_SAFETY_ENABLED, True))
             use_separate = bool(user_input.get(CONF_USE_SEPARATE_MANUAL_ZONE, False))
@@ -490,32 +304,48 @@ class SmartZoneHeatingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             if manual_enabled and use_separate:
                 return await self.async_step_manual_zone()
 
-            return self.async_create_entry(
-                title=self._data[CONF_SYSTEM_NAME],
-                data=self._data,
-            )
+            return await self.async_step_notifications()
 
         return self.async_show_form(
             step_id="manual_safety",
-            data_schema=_build_manual_safety_schema(self._data),
+            data_schema=build_wizard_manual_safety_schema(self._data),
         )
 
     async def async_step_manual_zone(
         self, user_input: dict[str, Any] | None = None
     ) -> config_entries.FlowResult:
-        """Step 3.3: Select separate zone valve for manual ignition safety."""
+        """Step 3.4: Select separate zone valve for manual ignition safety."""
         if user_input is not None:
             self._data[CONF_MANUAL_SAFETY_ZONE_ID] = user_input[
                 CONF_MANUAL_SAFETY_ZONE_ID
             ]
+            return await self.async_step_notifications()
+
+        return self.async_show_form(
+            step_id="manual_zone",
+            data_schema=build_wizard_manual_zone_schema(self._zones, self._data),
+        )
+
+    async def async_step_notifications(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.FlowResult:
+        """Step 4 (optional): Notification service and alert level."""
+        if user_input is not None:
+            raw_svc = user_input.get(CONF_NOTIFY_SERVICE)
+            self._data[CONF_NOTIFY_SERVICE] = (
+                None if not raw_svc or raw_svc == "none" else str(raw_svc)
+            )
+            self._data[CONF_NOTIFY_LEVEL] = str(
+                user_input.get(CONF_NOTIFY_LEVEL, DEFAULT_NOTIFY_LEVEL)
+            )
             return self.async_create_entry(
                 title=self._data[CONF_SYSTEM_NAME],
                 data=self._data,
             )
 
         return self.async_show_form(
-            step_id="manual_zone",
-            data_schema=_build_manual_zone_schema(self._zones, self._data),
+            step_id="notifications",
+            data_schema=build_notifications_schema(self.hass, self._data),
         )
 
     @staticmethod
@@ -528,12 +358,13 @@ class SmartZoneHeatingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
 
 class SmartZoneHeatingOptionsFlow(config_entries.OptionsFlow):
-    """Multi-page Advanced Settings (Impostazioni Avanzate) flow opened via the gear icon."""
+    """Unified 6-section Settings menu opened via the gear icon (Configura)."""
 
     def __init__(self, config_entry: config_entries.ConfigEntry) -> None:
         """Initialize options flow."""
         self._entry = config_entry
         self._pending_options: dict[str, Any] = dict(config_entry.options)
+        self._selected_zone_id: str | None = None
 
     def _current_data(self) -> dict[str, Any]:
         """Merge entry data, existing options, and pending step options."""
@@ -542,137 +373,261 @@ class SmartZoneHeatingOptionsFlow(config_entries.OptionsFlow):
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> config_entries.FlowResult:
-        """Page 1: Common Heat Generator, Exclusive Control, and Heat Dissipation toggle."""
-        data = self._current_data()
+        """Main Gear Menu with direct 1-click access to all 6 configuration sections."""
+        return self.async_show_menu(
+            step_id="init",
+            menu_options=[
+                "general_settings",
+                "generator_cooldown",
+                "power_and_safety",
+                "schedule_slots",
+                "zones_select",
+                "notifications",
+            ],
+        )
 
+    async def async_step_general_settings(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.FlowResult:
+        """Section 1: System name, cold/hot tolerances, and Exclusive Switch Control."""
+        data = self._current_data()
         if user_input is not None:
-            self._pending_options[CONF_HEATER_ENTITY] = user_input[CONF_HEATER_ENTITY]
+            system_name = str(user_input.get(CONF_SYSTEM_NAME, "")).strip()
+            self._pending_options[CONF_SYSTEM_NAME] = system_name or str(
+                data.get(CONF_SYSTEM_NAME, "Riscaldamento Casa")
+            )
+            self._pending_options[CONF_COLD_TOLERANCE] = float(
+                user_input.get(CONF_COLD_TOLERANCE, DEFAULT_COLD_TOLERANCE)
+            )
+            self._pending_options[CONF_HOT_TOLERANCE] = float(
+                user_input.get(CONF_HOT_TOLERANCE, DEFAULT_HOT_TOLERANCE)
+            )
             self._pending_options[CONF_EXCLUSIVE_CONTROL] = bool(
                 user_input.get(CONF_EXCLUSIVE_CONTROL, False)
             )
-            cooldown_enabled = bool(user_input.get(CONF_COOLDOWN_ENABLED, True))
-            self._pending_options[CONF_COOLDOWN_ENABLED] = cooldown_enabled
-
-            if cooldown_enabled:
-                self._persist_step_options()
-                return await self.async_step_cooldown()
-
-            self._pending_options[CONF_USE_POWER_SENSOR] = False
-            self._pending_options[CONF_POWER_SENSOR] = None
-            self._pending_options[CONF_MANUAL_SAFETY_ENABLED] = False
             return self._save_options()
 
         return self.async_show_form(
-            step_id="init",
-            data_schema=_build_heater_and_safety_schema(data),
+            step_id="general_settings",
+            data_schema=build_general_settings_schema(data),
         )
 
-    async def async_step_cooldown(
+    async def async_step_generator_cooldown(
         self, user_input: dict[str, Any] | None = None
     ) -> config_entries.FlowResult:
-        """Page 2: Cooldown valve, Generator Lifecycle Estimation (Watt) toggle, and fallback timer."""
+        """Section 2: Common Heat Generator switch and Residual Heat Dissipation settings."""
         data = self._current_data()
         zones = data.get(CONF_ZONES, [])
         default_zone_id = zones[0][CONF_ZONE_ID] if zones else ""
 
         if user_input is not None:
+            self._pending_options[CONF_HEATER_ENTITY] = user_input[CONF_HEATER_ENTITY]
+            self._pending_options[CONF_COOLDOWN_ENABLED] = bool(
+                user_input.get(CONF_COOLDOWN_ENABLED, True)
+            )
             cooldown_zone_id = user_input.get(CONF_COOLDOWN_ZONE_ID, default_zone_id)
             self._pending_options[CONF_COOLDOWN_ZONE_ID] = cooldown_zone_id
-            use_power = bool(user_input.get(CONF_USE_POWER_SENSOR, False))
-            self._pending_options[CONF_USE_POWER_SENSOR] = use_power
             self._pending_options[CONF_COOLDOWN_MINUTES] = int(
                 user_input.get(CONF_COOLDOWN_MINUTES, DEFAULT_COOLDOWN_MINUTES)
             )
-
-            if use_power:
-                self._persist_step_options()
-                return await self.async_step_power_sensor()
-
-            self._pending_options[CONF_POWER_SENSOR] = None
-            self._pending_options[CONF_MANUAL_SAFETY_ENABLED] = False
-            return self._save_options()
-
-        default_use_power = bool(
-            data.get(CONF_USE_POWER_SENSOR, bool(data.get(CONF_POWER_SENSOR)))
-        )
-
-        return self.async_show_form(
-            step_id="cooldown",
-            data_schema=_build_cooldown_schema(zones, data, default_use_power),
-        )
-
-    async def async_step_power_sensor(
-        self, user_input: dict[str, Any] | None = None
-    ) -> config_entries.FlowResult:
-        """Page 2.1: Generator Lifecycle Estimation (Power sensor selector, Watt threshold, and grace seconds)."""
-        data = self._current_data()
-
-        if user_input is not None:
-            self._pending_options[CONF_POWER_SENSOR] = (
-                user_input.get(CONF_POWER_SENSOR) or None
-            )
-            self._pending_options[CONF_POWER_THRESHOLD_WATT] = float(
-                user_input.get(CONF_POWER_THRESHOLD_WATT, DEFAULT_POWER_THRESHOLD_WATT)
-            )
-            self._pending_options[CONF_POWER_GRACE_SECONDS] = int(
-                user_input.get(CONF_POWER_GRACE_SECONDS, DEFAULT_POWER_GRACE_SECONDS)
-            )
-            self._persist_step_options()
-            return await self.async_step_manual_safety()
-
-        return self.async_show_form(
-            step_id="power_sensor",
-            data_schema=_build_power_sensor_schema(data),
-        )
-
-    async def async_step_manual_safety(
-        self, user_input: dict[str, Any] | None = None
-    ) -> config_entries.FlowResult:
-        """Page 3: Manual ignition detection."""
-        data = self._current_data()
-
-        if user_input is not None:
-            manual_enabled = bool(user_input.get(CONF_MANUAL_SAFETY_ENABLED, True))
-            use_separate = bool(user_input.get(CONF_USE_SEPARATE_MANUAL_ZONE, False))
-            self._pending_options[CONF_MANUAL_SAFETY_ENABLED] = manual_enabled
-            self._pending_options[CONF_USE_SEPARATE_MANUAL_ZONE] = use_separate
-
-            if manual_enabled and use_separate:
-                self._persist_step_options()
-                return await self.async_step_manual_zone()
-
-            self._pending_options[CONF_MANUAL_SAFETY_ZONE_ID] = data.get(
-                CONF_COOLDOWN_ZONE_ID
-            )
+            if not bool(data.get(CONF_USE_SEPARATE_MANUAL_ZONE, False)):
+                self._pending_options[CONF_MANUAL_SAFETY_ZONE_ID] = cooldown_zone_id
             return self._save_options()
 
         return self.async_show_form(
-            step_id="manual_safety",
-            data_schema=_build_manual_safety_schema(data),
+            step_id="generator_cooldown",
+            data_schema=build_generator_cooldown_schema(zones, data),
         )
 
-    async def async_step_manual_zone(
+    async def async_step_power_and_safety(
         self, user_input: dict[str, Any] | None = None
     ) -> config_entries.FlowResult:
-        """Page 3.1: Select separate zone valve for manual ignition safety."""
+        """Section 3: Generator Watt Power Sensor, Threshold, Grace delay, and Manual Ignition Safety."""
         data = self._current_data()
         zones = data.get(CONF_ZONES, [])
+        errors: dict[str, str] = {}
 
         if user_input is not None:
-            self._pending_options[CONF_MANUAL_SAFETY_ZONE_ID] = user_input[
-                CONF_MANUAL_SAFETY_ZONE_ID
+            errors = validate_power_and_safety(user_input)
+            if not errors:
+                use_power = bool(user_input.get(CONF_USE_POWER_SENSOR, False))
+                power_sensor = user_input.get(CONF_POWER_SENSOR) or None
+                cooldown_zone_id = data.get(CONF_COOLDOWN_ZONE_ID) or (
+                    zones[0][CONF_ZONE_ID] if zones else ""
+                )
+                manual_zone_id = user_input.get(
+                    CONF_MANUAL_SAFETY_ZONE_ID, cooldown_zone_id
+                )
+
+                self._pending_options[CONF_USE_POWER_SENSOR] = use_power
+                self._pending_options[CONF_POWER_SENSOR] = power_sensor
+                self._pending_options[CONF_POWER_THRESHOLD_WATT] = float(
+                    user_input.get(
+                        CONF_POWER_THRESHOLD_WATT, DEFAULT_POWER_THRESHOLD_WATT
+                    )
+                )
+                self._pending_options[CONF_POWER_GRACE_SECONDS] = int(
+                    user_input.get(
+                        CONF_POWER_GRACE_SECONDS, DEFAULT_POWER_GRACE_SECONDS
+                    )
+                )
+                self._pending_options[CONF_MANUAL_SAFETY_ENABLED] = bool(
+                    user_input.get(CONF_MANUAL_SAFETY_ENABLED, True)
+                )
+                self._pending_options[CONF_MANUAL_SAFETY_ZONE_ID] = manual_zone_id
+                self._pending_options[CONF_USE_SEPARATE_MANUAL_ZONE] = bool(
+                    manual_zone_id != cooldown_zone_id
+                )
+                return self._save_options()
+
+        return self.async_show_form(
+            step_id="power_and_safety",
+            data_schema=build_power_and_safety_schema(
+                zones, {**data, **(user_input or {})}
+            ),
+            errors=errors,
+        )
+
+    async def async_step_schedule_slots(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.FlowResult:
+        """Section 4: Global 4-slot schedule toggle, custom names, and start times."""
+        data = self._current_data()
+        errors: dict[str, str] = {}
+
+        if user_input is not None:
+            errors = validate_schedule_slots(user_input)
+            if not errors:
+                apply_schedule_slots_input(
+                    self._pending_options, user_input, include_master_toggle=True
+                )
+                return self._save_options()
+
+        return self.async_show_form(
+            step_id="schedule_slots",
+            data_schema=build_schedule_slots_schema(
+                {**data, **(user_input or {})}, include_master_toggle=True
+            ),
+            errors=errors,
+        )
+
+    async def async_step_zones_select(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.FlowResult:
+        """Section 5: Select which zone/floor to configure."""
+        data = self._current_data()
+        zones = data.get(CONF_ZONES, [])
+        if len(zones) == 1:
+            self._selected_zone_id = zones[0][CONF_ZONE_ID]
+            return await self.async_step_zone_config()
+
+        if user_input is not None:
+            self._selected_zone_id = user_input[CONF_SELECTED_ZONE_ID]
+            return await self.async_step_zone_config()
+
+        zone_options = build_zone_select_options(zones)
+        default_zone = self._selected_zone_id or (zones[0][CONF_ZONE_ID] if zones else "")
+        schema = vol.Schema(
+            {
+                vol.Required(
+                    CONF_SELECTED_ZONE_ID, default=default_zone
+                ): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=zone_options,
+                        mode=selector.SelectSelectorMode.DROPDOWN,
+                    )
+                )
+            }
+        )
+        return self.async_show_form(step_id="zones_select", data_schema=schema)
+
+    async def async_step_zone_config(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.FlowResult:
+        """Section 5.1: Edit per-floor name, valve, temp sensor, schedule slots, presets, and windows."""
+        data = self._current_data()
+        zones: list[dict[str, Any]] = [dict(z) for z in data.get(CONF_ZONES, [])]
+        target_id = self._selected_zone_id or (zones[0][CONF_ZONE_ID] if zones else "")
+        zone_idx = next(
+            (i for i, z in enumerate(zones) if z[CONF_ZONE_ID] == target_id), 0
+        )
+        zone_data = zones[zone_idx] if zones else {}
+
+        if user_input is not None:
+            updated = dict(zone_data)
+            if raw_name := str(user_input.get(CONF_ZONE_NAME, "")).strip():
+                updated[CONF_ZONE_NAME] = raw_name
+            if raw_valve := user_input.get(CONF_VALVE_ENTITY):
+                updated[CONF_VALVE_ENTITY] = str(raw_valve)
+            if raw_sensor := user_input.get(CONF_TEMP_SENSOR):
+                updated[CONF_TEMP_SENSOR] = str(raw_sensor)
+
+            updated[CONF_ZONE_SCHEDULE_ENABLED] = bool(
+                user_input.get(CONF_ZONE_SCHEDULE_ENABLED, True)
+            )
+            for slot in SCHEDULE_SLOTS:
+                enable_key = SLOT_ENABLE_KEYS[slot]
+                temp_key = SLOT_TEMP_KEYS[slot]
+                updated[enable_key] = bool(user_input.get(enable_key, True))
+                updated[temp_key] = float(
+                    user_input.get(temp_key, DEFAULT_SLOT_TEMPS[slot])
+                )
+            updated[CONF_TEMP_AWAY] = float(
+                user_input.get(CONF_TEMP_AWAY, DEFAULT_TEMP_AWAY)
+            )
+            updated[CONF_WINDOW_ENABLED] = bool(
+                user_input.get(CONF_WINDOW_ENABLED, False)
+            )
+            updated[CONF_WINDOW_SENSORS] = [
+                str(s) for s in (user_input.get(CONF_WINDOW_SENSORS) or []) if s
             ]
+            updated[CONF_WINDOW_DELAY_MINUTES] = int(
+                user_input.get(CONF_WINDOW_DELAY_MINUTES, DEFAULT_WINDOW_DELAY_MINUTES)
+            )
+            zones[zone_idx] = updated
+            self._pending_options[CONF_ZONES] = zones
+
+            if len(zones) > 1 and user_input.get(CONF_EDIT_ANOTHER_ZONE, False):
+                self._persist_step_options()
+                return await self.async_step_zones_select()
             return self._save_options()
 
         return self.async_show_form(
-            step_id="manual_zone",
-            data_schema=_build_manual_zone_schema(zones, data),
+            step_id="zone_config",
+            data_schema=build_zone_config_schema(
+                self.hass, zone_data, allow_another_zone=len(zones) > 1
+            ),
+            description_placeholders={
+                "zone_name": str(zone_data.get(CONF_ZONE_NAME, target_id)),
+                **build_slot_placeholders(data),
+            },
+        )
+
+    async def async_step_notifications(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.FlowResult:
+        """Section 6: Configure notify.* service target and alert verbosity level."""
+        data = self._current_data()
+        if user_input is not None:
+            raw_svc = user_input.get(CONF_NOTIFY_SERVICE)
+            self._pending_options[CONF_NOTIFY_SERVICE] = (
+                None if not raw_svc or raw_svc == "none" else str(raw_svc)
+            )
+            self._pending_options[CONF_NOTIFY_LEVEL] = str(
+                user_input.get(CONF_NOTIFY_LEVEL, DEFAULT_NOTIFY_LEVEL)
+            )
+            return self._save_options()
+
+        return self.async_show_form(
+            step_id="notifications",
+            data_schema=build_notifications_schema(self.hass, data),
         )
 
     def _persist_step_options(self) -> None:
-        """Persist pending options into entry.data/entry.options and apply them in-place to the coordinator."""
+        """Persist pending options into entry.data/entry.options and apply them in-place."""
         merged_data = {**self._entry.data, **self._pending_options}
         new_options = dict(self._pending_options)
+        new_title = str(merged_data.get(CONF_SYSTEM_NAME, self._entry.title))
         coordinator: SmartZoneHeatingCoordinator | None = self.hass.data.get(
             DOMAIN, {}
         ).get(self._entry.entry_id)
@@ -680,7 +635,7 @@ class SmartZoneHeatingOptionsFlow(config_entries.OptionsFlow):
             coordinator.apply_options_in_place(merged_data)
             coordinator._ignore_update_listener_count += 1
         changed = self.hass.config_entries.async_update_entry(
-            self._entry, data=merged_data, options=new_options
+            self._entry, title=new_title, data=merged_data, options=new_options
         )
         if (
             not changed

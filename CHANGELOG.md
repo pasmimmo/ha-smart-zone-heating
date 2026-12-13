@@ -2,6 +2,41 @@
 
 All notable changes to **Smart Zone Heating** are documented in this file.
 
+## [1.2.0] - 2026-12-13
+
+### Added
+- **4 Customizable Schedule Slots (`Slot 1`..`Slot 4`)**:
+  - Replaced the fixed Day/Night schedule with 4 customizable slots (`slot_1`..`slot_4`, default `"Fascia 1"`..`"Fascia 4"`) supporting custom names, individual enable/disable toggles (globally and per floor), and start times managed strictly inside the Setup Wizard and Gear Menu to keep the Device Page Controls uncluttered (`[SZH] Programmazione Oraria` master toggle only).
+  - Preserved backward compatibility for existing v1.1.x entries using `day_start_time`, `temp_day`, or `morning`/`afternoon`/`evening`/`night`.
+- **`Info` Notification Level**:
+  - Added `info` to `NOTIFY_LEVELS` (`Off` -> `Error` -> `Warning` -> `Info` -> `Debug`), emitting `ℹ️ [INFO]` notifications for key operational transitions (heater/valve ON/OFF, thermostat mode/preset/temp changes, schedule transitions, cooldown start/end, window cancellation/restoration) while keeping exclusive-control reverts at `Debug` (`🔧 [DEBUG]`).
+- **Dynamic Per-Floor Window Sensor Groups & HVAC Inhibition**:
+  - Added multi-select `window_sensors`, `window_enabled` toggle, and configurable `window_delay_minutes` (default `30` min) per floor in Wizard and Gear Menu.
+  - Added dynamic `[SZH] Finestre <Zone>` diagnostic `binary_sensor` (`device_class: window`, hidden when no sensors are configured) aggregating each floor's window sensors.
+  - When a floor's heating is idle and a window opens, its thermostat immediately turns `OFF` (inhibiting heating) and automatically restores `HEAT` when all windows close. When a floor is actively heating, opening a window sends an immediate `Warning` notification and starts the configurable countdown timer, turning the thermostat `OFF` if still open at expiry or cancelling cleanly if closed early.
+- **Reorganized 6-Section Gear Menu (`OptionsFlow`) & Optional Wizard Notifications Step**:
+  - Restructured the Gear Menu (`Configure`) into 6 direct, non-overlapping sections (`General & Tolerances`, `Heat Generator & Dissipation`, `Watt Sensor & Manual Safety`, `Schedule Slots`, `Zones / Floors`, and `Notifications`), including in-place editing of `system_name`, `zone_name`, `valve_entity`, and `temp_sensor` (excluding SZH diagnostic mirror sensors).
+  - Added optional Step 4 (`notifications`) at the end of the initial Setup Wizard (`flow_helpers.py` modularization).
+  - Added per-step Markdown documentation links in Config/Options flow descriptions pointing directly to each matching section in `docs/IT.md` and `docs/EN.md`.
+
+### Changed
+- **Native Mermaid Architecture, State Machine & Sequence Diagrams**:
+  - Replaced legacy static `docs/assets/*.svg` diagrams in `README.md`, `docs/IT.md`, and `docs/EN.md` with up-to-date native Mermaid diagrams (`flowchart`, `stateDiagram-v2`, and `sequenceDiagram`) reflecting v1.2.0 4-slot schedules, cold/hot tolerances, window monitoring, Watt lifecycle, and hydraulic valve/heater ordering.
+- **Clean Device Page (Consolidated Configuration into Gear Menu)**:
+  - Removed all `EntityCategory.CONFIG` entities (`Tolleranza Freddo`, `Tolleranza Caldo`, `Sensore <Zone>`, `Notifiche`, `Notifiche: Livello`) and deprecated `time`/`number`/`select` platforms so the Device page cleanly exposes only daily `Controls` and read-only `Diagnostics`.
+  - Added automatic Entity Registry cleanup in `__init__.py` to remove obsolete `number`, `select`, `time`, and legacy `switch` entities during upgrades.
+- **Separate Cold & Hot Tolerances (`cold_tolerance` / `hot_tolerance`)**:
+  - Replaced single symmetric `hysteresis` with independent `cold_tolerance` and `hot_tolerance` settings (`0.0 °C` to `2.0 °C`, step `0.1 °C`, default `0.3 °C`) configured in the Gear Menu (`General & Tolerances`), aligning control with Home Assistant `GenericThermostat` thresholds (`current <= target - cold_tolerance` to start heating, `current >= target + hot_tolerance` to stop, with a strict `< target` non-oscillation guard when both tolerances are `0.0 °C`) and migrating legacy `hysteresis` values seamlessly.
+- **Home Assistant `2026.12.2` Alignment**:
+  - Updated `ClimateEntity` properties (`_attr_native_temperature_unit`, `native_current_temperature`, `native_target_temperature`) and upgraded the Docker test/sandbox environment and simulation fixtures to Home Assistant `2026.12.2` (Python `3.14.10`).
+
+### Fixed
+- **Fixed Preset Temperatures vs. Temporary Override (`PRESET_NONE`)**:
+  - Manual target temperature adjustments via the thermostat card (`async_set_temperature`) no longer overwrite the active preset's saved temperature; instead, they apply a temporary target temperature and switch `preset_mode` to native `none` (`Nessuno` / `None`), automatically resetting on the next scheduled slot transition or manual preset selection.
+- **Immediate In-Memory Reload & Power Toggle Isolation**:
+  - Fixed `apply_options_in_place()` and `ZoneRuntimeState.update_from_config()` to refresh all general, tolerance, notification, and zone hardware fields immediately, and ensured unchecking `use_power_sensor` stops Watt tracking and manual-ignition safety without erasing the saved `power_sensor`.
+  - Improved `Stato Sistema` reporting when zones are paused by open windows while other zones remain idle (`Inattivo (Finestra: <Zone>)`).
+
 ## [1.1.1] - 2026-11-14
 
 ### Fixed

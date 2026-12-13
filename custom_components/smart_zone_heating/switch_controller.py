@@ -19,7 +19,12 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from .const import CONF_EXCLUSIVE_CONTROL, DOMAIN, NOTIFY_LEVEL_DEBUG
+from .const import (
+    CONF_EXCLUSIVE_CONTROL,
+    DOMAIN,
+    NOTIFY_LEVEL_DEBUG,
+    NOTIFY_LEVEL_INFO,
+)
 from .models import ZoneRuntimeState
 
 _LOGGER = logging.getLogger(__name__)
@@ -34,7 +39,6 @@ class CoordinatorSwitchMixin:
     zones: dict[str, ZoneRuntimeState]
     exclusive_control: bool
     schedule_enabled: bool
-    notify_service: str | None
     _last_desired_switch_state: dict[str, bool]
     _pending_switch_cmd: dict[str, tuple[bool, datetime]]
     _last_trigger_context: Context | None
@@ -62,13 +66,12 @@ class CoordinatorSwitchMixin:
     def _set_entity_hidden_by_unique_id(
         self, unique_id: str, should_hide: bool
     ) -> None:
-        """Hide or unhide one of our own config entities by its unique_id."""
+        """Hide or unhide one of our own config/control/diagnostic entities by its unique_id."""
         ent_reg = er.async_get(self.hass)
-        entity_id = (
-            ent_reg.async_get_entity_id("time", DOMAIN, unique_id)
-            or ent_reg.async_get_entity_id("select", DOMAIN, unique_id)
-            or ent_reg.async_get_entity_id("number", DOMAIN, unique_id)
-        )
+        entity_id = None
+        for domain in ("switch", "binary_sensor"):
+            if entity_id := ent_reg.async_get_entity_id(domain, DOMAIN, unique_id):
+                break
         if not entity_id:
             return
         reg_entry = ent_reg.async_get(entity_id)
@@ -86,18 +89,12 @@ class CoordinatorSwitchMixin:
 
     @callback
     def apply_dynamic_config_visibility(self) -> None:
-        """Dynamically show/hide child configuration entities based on parent toggle states."""
-        hide_schedule_times = not self.schedule_enabled
-        self._set_entity_hidden_by_unique_id(
-            f"{self.entry.entry_id}_day_start_time", hide_schedule_times
-        )
-        self._set_entity_hidden_by_unique_id(
-            f"{self.entry.entry_id}_night_start_time", hide_schedule_times
-        )
-        hide_notify_level = not bool(self.notify_service)
-        self._set_entity_hidden_by_unique_id(
-            f"{self.entry.entry_id}_notify_level_select", hide_notify_level
-        )
+        """Dynamically show/hide per-zone window group diagnostic entities."""
+        for zone_id, zone in self.zones.items():
+            self._set_entity_hidden_by_unique_id(
+                f"{self.entry.entry_id}_{zone_id}_window_group",
+                len(zone.window_sensors) == 0,
+            )
 
     @callback
     def apply_exclusive_control_visibility(self, force_unhide: bool = False) -> None:
@@ -215,12 +212,17 @@ class CoordinatorSwitchMixin:
         log_msg, cause_ctx = self._build_switch_log_and_cause(
             turn_on, desired_changed, reason, state_obj.context, trigger_context
         )
+        event_level = (
+            NOTIFY_LEVEL_DEBUG
+            if (self.exclusive_control and not desired_changed)
+            else NOTIFY_LEVEL_INFO
+        )
 
         action_context = await self.async_record_action(
             entity_id=entity_id,
             action_desc=log_msg,
             context=cause_ctx,
-            level=NOTIFY_LEVEL_DEBUG,
+            level=event_level,
         )
 
         domain = entity_id.split(".")[0]

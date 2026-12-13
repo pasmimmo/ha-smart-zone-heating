@@ -100,6 +100,9 @@ class SystemStateSensor(_BaseDiagnosticSensor):
                 for z in self.coordinator.zones.values()
                 if z.forced_open_reason
             },
+            "window_inhibited_zones": [
+                z.name for z in self.coordinator.zones.values() if z.window_inhibited
+            ],
         }
 
 

@@ -11,6 +11,7 @@ from homeassistant.util import dt as dt_util
 from .const import (
     GENERATOR_PHASE_LABELS,
     NOTIFY_LEVEL_DEBUG,
+    NOTIFY_LEVEL_INFO,
     NOTIFY_LEVEL_WARNING,
     GeneratorPhase,
 )
@@ -145,6 +146,7 @@ class CoordinatorGeneratorLifecycleMixin:
                 entity_id=self.heater_entity,
                 action_desc=f"-> smaltimento calore, avvio smaltimento su {cooldown_zone_name} ({self.cooldown_minutes} min)",
                 context=trigger_ctx,
+                level=NOTIFY_LEVEL_INFO,
             )
 
         if not self.in_cooldown or self.cooldown_zone_id not in self.zones:
@@ -180,6 +182,7 @@ class CoordinatorGeneratorLifecycleMixin:
                 f"< {fmt_temp(self.power_threshold_watt)}W)"
             ),
             context=trigger_ctx,
+            level=NOTIFY_LEVEL_INFO,
         )
         return None
 
@@ -212,6 +215,7 @@ class CoordinatorGeneratorLifecycleMixin:
             entity_id=self.heater_entity,
             action_desc=f"-> spento, fine smaltimento calore (scaduto timer {self.cooldown_minutes} min)",
             context=trigger_ctx,
+            level=NOTIFY_LEVEL_INFO,
         )
         return None
 
@@ -261,6 +265,7 @@ class CoordinatorGeneratorLifecycleMixin:
                     f"< {fmt_temp(self.power_threshold_watt)}W)"
                 ),
                 context=trigger_ctx,
+                level=NOTIFY_LEVEL_INFO,
             )
         self._was_manual_safety_active = self.manual_safety_active
 

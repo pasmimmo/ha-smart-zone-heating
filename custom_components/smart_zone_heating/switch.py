@@ -1,4 +1,4 @@
-"""Master, Away, and Day/Night Schedule switches for Smart Zone Heating (in Controls box)."""
+"""Master, Away, and Schedule switches for Smart Zone Heating (in Controls box)."""
 from __future__ import annotations
 
 from typing import Any
@@ -6,11 +6,10 @@ from typing import Any
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 
-from .const import CONF_SCHEDULE_ENABLED, DOMAIN
+from .const import DOMAIN
 from .coordinator import SmartZoneHeatingCoordinator
 from .entity import SmartZoneBaseEntity
 
@@ -20,15 +19,8 @@ async def async_setup_entry(  # NOSONAR
     entry: ConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Set up switches in the Controls section."""
+    """Set up master, away, and schedule switches in the Controls section."""
     coordinator: SmartZoneHeatingCoordinator = hass.data[DOMAIN][entry.entry_id]
-
-    ent_reg = er.async_get(hass)
-    if old_excl_id := ent_reg.async_get_entity_id(
-        "switch", DOMAIN, f"{entry.entry_id}_exclusive_control"
-    ):
-        ent_reg.async_remove(old_excl_id)
-
     async_add_entities(
         [
             MasterHeatingSwitch(coordinator),
@@ -95,9 +87,9 @@ class GlobalAwaySwitch(SmartZoneBaseEntity, SwitchEntity, RestoreEntity):
 
 
 class ScheduleEnabledSwitch(SmartZoneBaseEntity, SwitchEntity):
-    """Switch in Controls box to enable/disable automatic Day/Night hourly schedule."""
+    """Switch in Controls box to enable/disable the automatic 4-slot schedule."""
 
-    _attr_name = "[SZH] Giorno/Notte"
+    _attr_name = "[SZH] Programmazione Oraria"
     _attr_icon = "mdi:calendar-clock"
 
     def __init__(self, coordinator: SmartZoneHeatingCoordinator) -> None:
@@ -109,28 +101,11 @@ class ScheduleEnabledSwitch(SmartZoneBaseEntity, SwitchEntity):
         return self.coordinator.schedule_enabled
 
     async def async_turn_on(self, **kwargs: Any) -> None:
-        self.coordinator.schedule_enabled = True
-        self.coordinator.persist_config_option(CONF_SCHEDULE_ENABLED, True)
-        self.coordinator._last_scheduled_period = None
-        self.coordinator._last_trigger_context = self._context
-        self.coordinator.apply_dynamic_config_visibility()
-        self.coordinator._notify_listeners()
-        await self.coordinator.async_record_action(
-            entity_id=self.entity_id,
-            action_desc="-> on, ciclo automatico Giorno/Notte attivo",
-            context=self._context,
+        await self.coordinator.async_set_schedule_enabled(
+            True, entity_id=self.entity_id, context=self._context
         )
-        await self.coordinator.async_evaluate()
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        self.coordinator.schedule_enabled = False
-        self.coordinator.persist_config_option(CONF_SCHEDULE_ENABLED, False)
-        self.coordinator._last_trigger_context = self._context
-        self.coordinator.apply_dynamic_config_visibility()
-        self.coordinator._notify_listeners()
-        await self.coordinator.async_record_action(
-            entity_id=self.entity_id,
-            action_desc="-> off, ciclo automatico Giorno/Notte disattivato",
-            context=self._context,
+        await self.coordinator.async_set_schedule_enabled(
+            False, entity_id=self.entity_id, context=self._context
         )
-        await self.coordinator.async_evaluate()

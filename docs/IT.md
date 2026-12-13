@@ -10,8 +10,8 @@
 2. [Come Funziona la Logica Interna (Macchina a Stati e Ciclo Vita Generatore)](#-2-come-funziona-la-logica-interna-macchina-a-stati-e-ciclo-vita-generatore)
 3. [Installazione (HACS e Manuale)](#-3-installazione-hacs-e-manuale)
 4. [Wizard di Prima Configurazione](#-4-wizard-di-prima-configurazione)
-5. [Guida alla Pagina Dispositivo (Controlli, Configurazione, Diagnostica)](#-5-guida-alla-pagina-dispositivo-controlli-configurazione-diagnostica)
-6. [Impostazioni Avanzate (Menu Ingranaggio `Configura`)](#-6-impostazioni-avanzate-menu-ingranaggio-configura)
+5. [Guida alla Pagina Dispositivo (`Controlli` e `Diagnostica`)](#-5-guida-alla-pagina-dispositivo-controlli-e-diagnostica)
+6. [Configurazione Impianto (Menu Ingranaggio `Configura` — 6 Sezioni)](#-6-configurazione-impianto-menu-ingranaggio-configura--6-sezioni)
 7. [Controllo Esclusivo degli Switch](#-7-controllo-esclusivo-degli-switch)
 8. [Registro Attività (Logbook) e Sistema di Notifiche](#-8-registro-attività-logbook-e-sistema-di-notifiche)
 9. [Sviluppo, Modifica e Test in Locale](#-9-sviluppo-modifica-e-test-in-locale)
@@ -34,16 +34,127 @@ Nei generatori con **inerzia termica** (come una stufa idro o una caldaia con ci
 
 ## ⚙️ 2. Come Funziona la Logica Interna (Macchina a Stati e Ciclo Vita Generatore)
 
-![Architettura del Sistema](assets/architecture.svg)
+L'integrazione valuta continuamente in tempo reale lo stato delle zone, delle finestre e del generatore secondo le fasi visibili in **`[SZH] Stato Sistema`** e stima il ciclo vita del generatore in [`generator_lifecycle.py`](../custom_components/smart_zone_heating/generator_lifecycle.py) (`Spento`, `In avvio`, `In funzione`, `Smaltimento calore`, `Acceso manualmente`).
 
-L'integrazione valuta continuamente in tempo reale lo stato delle zone e del generatore secondo **4 fasi operative** (visibili nel sensore diagnostico **`[SZH] Stato Sistema`**) e stima il ciclo vita del generatore in [`generator_lifecycle.py`](../custom_components/smart_zone_heating/generator_lifecycle.py) (`Spento`, `In avvio`, `In funzione`, `Smaltimento calore`, `Acceso manualmente`):
+### Architettura del Sistema (Mermaid)
 
-![Macchina a Stati](assets/state_machine.svg)
+```mermaid
+flowchart LR
+    subgraph IN["1. Ingressi e Sensori"]
+        T["Sensori Temperatura Zone 1..N"]
+        W["Gruppi Sensori Finestre per Piano"]
+        P["Sensore Potenza Generatore (W)"]
+        S["Fasce Orarie 1..4 / Fuori Casa / Target Card"]
+    end
+
+    subgraph CORE["2. Smart Zone Heating Coordinator"]
+        TH["Regolazione Tolleranza Freddo / Caldo"]
+        WIN["Inibizione Immediata o Timer Finestra"]
+        FS["Fail-Safe Sensori e Valvole (5s debounce)"]
+        LC["Ciclo Vita Generatore & Priorita Idraulica"]
+    end
+
+    subgraph OUT["3. Attuatori, UI e Notifiche"]
+        VZ["Switch Valvole di Zona 1..N"]
+        HG["Switch Generatore Comune"]
+        UI["Controlli Termostati & Diagnostica SZH"]
+        LOG["Logbook SZH & Notifiche (Error/Warn/Info/Debug)"]
+    end
+
+    T --> TH
+    S --> TH
+    W --> WIN
+    T --> FS
+    P --> LC
+    TH --> LC
+    WIN --> TH
+    FS --> LC
+    LC --> VZ
+    LC --> HG
+    CORE --> UI
+    CORE --> LOG
+```
+
+### Macchina a Stati (Ciclo Vita & Finestre)
+
+```mermaid
+stateDiagram-v2
+    [*] --> OFF
+
+    state "OFF - Spento / Inattivo" as OFF
+    state "WINDOW_PAUSE - Inibito da Finestra" as WINDOW_PAUSE
+    state "STARTING - In avvio (attesa Watt)" as STARTING
+    state "RUNNING - Riscaldamento in funzione" as RUNNING
+    state "STOPPING_COOLDOWN - Smaltimento calore" as COOLDOWN
+    state "MANUAL_OVERRIDE - Accensione manuale (Warning)" as MANUAL
+
+    OFF --> STARTING: Richiesta calore (T <= Target - Tolleranza Freddo) e Watt < soglia
+    OFF --> RUNNING: Richiesta calore senza sensore Watt o Watt >= soglia
+    STARTING --> RUNNING: Consumo >= soglia Watt
+    OFF --> MANUAL: Termostati inattivi e Watt >= soglia (apre valvola sicurezza)
+    MANUAL --> RUNNING: Nuova richiesta calore da un termostato
+    MANUAL --> OFF: Consumo < soglia Watt
+
+    OFF --> WINDOW_PAUSE: Finestra aperta a riposo (HVAC -> OFF)
+    WINDOW_PAUSE --> OFF: Tutte le finestre chiuse (ripristino HEAT)
+
+    RUNNING --> COOLDOWN: Tutte le zone >= Target + Tolleranza Caldo (Generatore OFF prima delle valvole)
+    STARTING --> COOLDOWN: Tutte le zone soddisfatte o spegnimento
+    RUNNING --> OFF: Tutte le zone soddisfatte con smaltimento disabilitato
+
+    COOLDOWN --> OFF: Watt < soglia dopo stabilizzazione o scadenza timer fallback
+    COOLDOWN --> RUNNING: Nuova richiesta calore (riapre valvola e accende generatore)
+```
+
+### Sequenza Operativa (Priorità Idraulica, Finestre e Smaltimento)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Sensori as Sensori Temp & Finestre
+    participant SZH as Coordinator SZH
+    participant Valvole as Switch Valvole Zona
+    participant Gen as Generatore & Sensore W
+    participant Notif as Logbook & Notifiche
+
+    Note over Sensori,Notif: 1. Avvio Riscaldamento (Priorita Idraulica)
+    Sensori->>SZH: Temp <= Target - Tolleranza Freddo
+    SZH->>Valvole: turn_on Valvola Zona (PRIMA del generatore)
+    Valvole-->>SZH: Stato valvola ON e disponibile
+    SZH->>Gen: turn_on Generatore Comune
+    SZH->>Notif: Logbook SZH + notifica INFO
+    Gen-->>SZH: Potenza >= Soglia Watt (fase RUNNING)
+
+    Note over Sensori,Notif: 2. Finestra Aperta durante Riscaldamento
+    Sensori->>SZH: binary_sensor Finestra -> ON
+    SZH->>Notif: Avviso WARNING + avvio timer (default 30 min)
+    alt Chiusura prima della scadenza
+        Sensori->>SZH: Tutte le finestre -> OFF
+        SZH->>Notif: Annulla timer spegnimento (INFO)
+    else Timer scaduto con finestra ancora aperta
+        SZH->>Notif: Termostato OFF + notifica WARNING
+        SZH->>Gen: turn_off Generatore
+        SZH->>Valvole: turn_off Valvola Zona
+    end
+
+    Note over Sensori,Notif: 3. Target Raggiunto & Smaltimento Calore
+    Sensori->>SZH: Temp >= Target + Tolleranza Caldo
+    SZH->>Gen: turn_off Generatore Comune (PRIMA delle valvole)
+    SZH->>Valvole: Mantieni o apri Valvola Smaltimento
+    SZH->>Notif: Avvio smaltimento calore (INFO)
+    alt Consumo Watt < Soglia dopo stabilizzazione
+        Gen-->>SZH: Potenza sotto soglia (ciclo terminato)
+    else Sensore Watt assente o timer paracadute scaduto
+        SZH->>SZH: Scadenza timer cooldown (fallback)
+    end
+    SZH->>Valvole: turn_off Valvola Smaltimento
+    SZH->>Notif: Fine smaltimento calore (INFO)
+```
 
 ### Fase A — Riscaldamento in corso (`Riscaldamento: <Zone>`)
-* Ogni zona confronta la temperatura del proprio sensore con la temperatura target ($\pm$ **Isteresi**):
-  * **Richiesta calore ON:** quando $T_{\text{attuale}} \le T_{\text{target}} - \text{Isteresi}$.
-  * **Richiesta calore OFF:** quando $T_{\text{attuale}} \ge T_{\text{target}} + \text{Isteresi}$.
+* Ogni zona confronta la temperatura del proprio sensore con la temperatura target tramite le soglie **Tolleranza Freddo** e **Tolleranza Caldo**:
+  * **Richiesta calore ON:** quando $T_{\text{attuale}} \le T_{\text{target}} - \text{Tolleranza Freddo}$ (oppure strettamente $< T_{\text{target}}$ se entrambe le tolleranze sono `0.0 °C`).
+  * **Richiesta calore OFF:** quando $T_{\text{attuale}} \ge T_{\text{target}} + \text{Tolleranza Caldo}$.
 * Se **almeno una zona** richiede calore:
   1. Vengono aperte **prima** le valvole delle sole zone in richiesta.
   2. Solo se almeno una valvola richiesta è regolarmente disponibile viene acceso lo switch del **Generatore di Calore comune**.
@@ -84,48 +195,44 @@ L'integrazione valuta continuamente in tempo reale lo stato delle zone e del gen
 
 Vai in **Impostazioni $\rightarrow$ Dispositivi e servizi $\rightarrow$ Aggiungi integrazione** e cerca **Smart Zone Heating**:
 
-1. **Passo 1 — Configurazione Termostati e Zone:**
-   * **Nome dell'impianto** (es. *Riscaldamento Casa*).
-   * **Numero di zone termiche** ($1 \dots 10$).
-   * **Isteresi termostati (°C)** (default `0.3 °C`).
-   * **Abilita ciclo orario Giorno / Notte** (se attivo, apre il **Passo 1b** per scegliere l'ora di inizio Giorno e l'ora di inizio Notte).
-2. **Passo 2 — Termostato Zona $1 \dots N$ (ripetuto per ogni zona):**
-   * **Nome della zona** (es. *Piano 1*, *Piano 2*, *Zona Giorno*).
-   * **Switch valvola di zona** (`switch.*` che comanda l'elettrovalvola).
-   * **Sensore di temperatura** (`sensor.*` o `input_number.*` che legge la temperatura della stanza).
-   * **Temperature predefinite (°C)** per i 3 profili: **Giorno**, **Notte** e **Fuori Casa**.
-3. **Passo 3 — Impostazioni Avanzate (Generatore, Smaltimento e Stima Ciclo Vita):**
-   * Segue lo stesso flusso guidato a pagine descritto nella [Sezione 6](#-6-impostazioni-avanzate-menu-ingranaggio-configura).
+### Wizard Passo 1: Configurazione Termostati e Zone
+* **Nome dell'impianto** (es. *Riscaldamento Casa*).
+* **Numero di zone termiche** ($1 \dots 10$).
+* **Tolleranza al freddo (°C)** e **Tolleranza al caldo (°C)** (`0.0 °C`–`2.0 °C`, passo `0.1 °C`, default `0.3 °C`).
+* **Abilita programmazione oraria a 4 fasce** (se attivo, apre il **Passo 1b**).
+
+### Wizard Passo 1b: Fasce Orarie Personalizzabili
+* Personalizza attivazione (anche parziale), **nome** e **orario di inizio** di **Fascia 1..4**.
+
+### Wizard Passo 2: Termostato e Finestre di Zona
+Ripetuto per ogni zona ($1 \dots N$):
+* **Nome della zona** (es. *Piano 1*, *Piano 2*, *Zona Giorno*).
+* **Switch valvola di zona** (`switch.*` che comanda l'elettrovalvola).
+* **Sensore di temperatura** (`sensor.*` o `input_number.*` che legge la temperatura della stanza).
+* **Temperature fisse predefinite (°C)** per **Fascia 1..4** e **Fuori Casa**.
+* **Gruppo sensori finestre del piano** (`binary_sensor` multipli opzionali) e **Ritardo spegnimento finestra aperta** (default `30 min`).
+
+### Wizard Passo 3: Generatore, Smaltimento e Ciclo Vita
+* Configura lo switch del generatore comune, l'eventuale controllo esclusivo sugli switch, la valvola e il timer di smaltimento, l'eventuale sensore in Watt e il rilevamento accensione manuale.
+
+### Wizard Passo 4: Notifiche Opzionali
+* Scegli opzionalmente un servizio `notify.*` e il livello minimo degli avvisi (puoi anche confermare subito lasciando *Off* e configurarlo in seguito dall'ingranaggio).
 
 ---
 
-## 📱 5. Guida alla Pagina Dispositivo (Controlli, Configurazione, Diagnostica)
+## 📱 5. Guida alla Pagina Dispositivo (`Controlli` e `Diagnostica`)
 
-Aprendo **Impostazioni $\rightarrow$ Dispositivi e servizi $\rightarrow$ Smart Zone Heating**, trovi tutte le entità prefissate con **`[SZH]`** e organizzate in **3 riquadri ordinati**:
+Aprendo **Impostazioni $\rightarrow$ Dispositivi e servizi $\rightarrow$ Smart Zone Heating**, la pagina del dispositivo è volutamente essenziale: tutte le entità hanno il prefisso **`[SZH]`** e sono divise nei soli riquadri **Controlli** (uso quotidiano) e **Diagnostica** (sola lettura), mentre **tutte le impostazioni di configurazione sono raccolte nel menu ingranaggio `Configura`**.
 
 ### 🎛️ Riquadro `Controlli` (Uso Quotidiano)
 1. **`[SZH] Termostato <Zona>` (`climate`)** *(prime voci in alto)*
-   * Termostato nativo di Home Assistant per ciascuna zona (`Heat` / `Off` e profili **Giorno**, **Notte**, **Fuori Casa**).
+   * Termostato nativo di Home Assistant per ciascuna zona (`Heat` / `Off`, 4 fasce con nomi personalizzati + **Fuori Casa** come preset fissi, oltre a **Nessuno** / `none` per regolazioni temporanee della temperatura fino al successivo cambio fascia).
 2. **`[SZH] Attiva Termostati` (`switch`)**
    * Interruttore generale sincronizzato bidirezionalmente con i termostati di zona.
 3. **`[SZH] Fuori Casa` (`switch`)**
-   * Attiva con un solo clic il profilo **Fuori Casa** su tutte le zone; spegnendolo riporta tutte le zone al profilo orario corrente (*Giorno* o *Notte*).
-4. **`[SZH] Giorno/Notte` (`switch`)**
-   * Abilita o disabilita il cambio automatico di temperatura in base all'orario.
-   * **Comportamento dinamico:** quando attivi **`[SZH] Giorno/Notte`**, compaiono **immediatamente sotto** due selettori orari:
-     * **`[SZH] Giorno/Notte: Ora Giorno` (`time`)**
-     * **`[SZH] Giorno/Notte: Ora Notte` (`time`)**
-
----
-
-### 🔧 Riquadro `Configurazione` (Parametri Rapidi)
-1. **`[SZH] Isteresi` (`number`)**
-   * Tolleranza in `°C` (da `0.1 °C` a `2.0 °C`, default `0.3 °C`) prima di accendere o spegnere il riscaldamento.
-2. **`[SZH] Sensore <Zona>` (`select`)**
-   * Menu a tendina per cambiare al volo quale sensore di temperatura della casa guida ciascuna zona.
-3. **`[SZH] Notifiche` (`select`)**
-   * Seleziona il servizio `notify.*` su cui ricevere gli avvisi (oppure `Disabilitate`).
-   * **Comportamento dinamico:** quando selezioni un servizio diverso da `Disabilitate`, compare **immediatamente sotto** **`[SZH] Notifiche: Livello` (`select`)** (**Error**, **Warning**, **Debug**).
+   * Attiva con un solo clic il profilo **Fuori Casa** su tutte le zone; spegnendolo riporta tutte le zone alla fascia oraria corrente.
+4. **`[SZH] Programmazione Oraria` (`switch`)**
+   * Abilita o disabilita il cambio automatico di temperatura in base alle 4 fasce orarie (i nomi, l'attivazione delle singole fasce e gli orari si gestiscono dal menu ingranaggio **Configura**).
 
 ---
 
@@ -140,31 +247,47 @@ Aprendo **Impostazioni $\rightarrow$ Dispositivi e servizi $\rightarrow$ Smart Z
 | **`[SZH] Consumo Generatore`** | `sensor` | Potenza live in **`W`** letta dal sensore di consumo selezionato *(visibile quando il monitoraggio in Watt è attivo)*. |
 | **`[SZH] Temperatura <Zona>`** | `sensor` | Temperatura live in **`°C`** letta dal sensore associato a ciascuna zona. |
 | **`[SZH] Valvola <Zona>`** | `sensor` | Stato live dello switch valvola di ciascuna zona (**`ON`** / **`OFF`** / **`Indisponibile`**) + eventuale motivo di apertura forzata negli attributi. |
+| **`[SZH] Finestre <Zona>`** | `binary_sensor` | Stato aggregato del gruppo finestre del piano (`Aperta`/`Chiusa`, visibile quando associati sensori finestra) + timer residuo e stato inibizione. |
 
 ---
 
-## ⚙️ 6. Impostazioni Avanzate (Menu Ingranaggio `Configura`)
+## ⚙️ 6. Configurazione Impianto (Menu Ingranaggio `Configura` — 6 Sezioni)
 
-Cliccando sull'icona dell'**ingranaggio (`Configura`)** nella pagina del dispositivo si apre il flusso guidato **Impostazioni Avanzate**:
+Cliccando sull'icona dell'**ingranaggio (`Configura`)** nella pagina del dispositivo si apre un menu diretto a **6 sezioni indipendenti** (accesso in un clic senza percorsi a cascata):
 
-### 📄 Pagina 1 — `1. Generatore e Smaltimento`
+### 1. Generale, Tolleranze e Controllo Esclusivo
+* **Nome dell'impianto** (`system_name`): rinomina dispositivo e titolo dell'integrazione in Home Assistant.
+* **Tolleranza freddo (°C)** (`cold_tolerance`, `0.0`–`2.0 °C`, passo `0.1`, default `0.3 °C`): scarto sotto il target prima di avviare la richiesta di calore.
+* **Tolleranza caldo (°C)** (`hot_tolerance`, `0.0`–`2.0 °C`, passo `0.1`, default `0.3 °C`): scarto sopra il target oltre il quale fermare la richiesta di calore.
+* **Controllo esclusivo degli switch** (`exclusive_control`): se attivo, nasconde gli switch fisici gestiti e annulla istantaneamente eventuali modifiche manuali non conformi.
+
+### 2. Generatore di Calore e Smaltimento Residuo
 * **Generatore di calore comune** (`heater_entity`): seleziona lo switch (contatto pulito / relè) che comanda il generatore di calore.
-* **Controllo esclusivo degli switch** (`exclusive_control` Sì/No): se attivo, nasconde gli switch fisici in Home Assistant e annulla qualsiasi modifica manuale non conforme.
-* **Gestisci smaltimento calore** (`cooldown_enabled` Sì/No): se attivo, mantiene aperta una valvola di zona dopo lo spegnimento del generatore per dissipare il calore residuo.
+* **Gestisci smaltimento calore residuo** (`cooldown_enabled`): se attivo, mantiene aperta la valvola selezionata dopo lo spegnimento del generatore.
+* **Valvola di smaltimento calore** (`cooldown_zone_id`): quale valvola di zona aprire durante lo smaltimento calore.
+* **Timer chiusura / paracadute (minuti)** (`cooldown_minutes`, default `60 min`): durata massima apertura valvola (o paracadute di sicurezza quando è attivo il sensore Watt).
 
-### 📄 Pagina 2 *(se `Gestisci smaltimento calore` = Sì)* — `2. Stima Ciclo Vita Generatore`
-* **Valvola di smaltimento calore** (`cooldown_zone_id`): quale valvola di zona mantenere aperta dopo lo spegnimento del generatore.
-* **Stima il ciclo vita del generatore tramite sensore di potenza (Watt)** (`use_power_sensor` Sì/No): se attivo, stima quando il generatore è in avvio, in funzione o in arresto leggendo l'assorbimento in Watt.
-* **Temporizzazione chiusura paracadute (minuti)** (`cooldown_minutes`): durata apertura valvola in minuti (usata come paracadute automatico se il sensore Watt non è attivo o non risponde).
+### 3. Sensore Watt, Ciclo Vita e Accensione Manuale
+* **Abilita monitoraggio generatore via Watt** (`use_power_sensor`): attiva/disattiva la stima del ciclo vita (`Spento`, `In avvio`, `In funzione`, `Smaltimento calore`, `Acceso manualmente`).
+* **Sensore potenza generatore (Watt)** (`power_sensor`): presa smart / sensore elettrico in Watt associato al generatore.
+* **Soglia funzionamento in Watt** (`power_threshold_watt`, default `10 W`): soglia sopra la quale il generatore è considerato attivo.
+* **Attesa stabilizzazione lettura (secondi)** (`power_grace_seconds`, default `15 s`): attesa iniziale allo spegnimento prima di controllare i Watt.
+* **Attiva rilevamento accensione manuale** (`manual_safety_enabled`): apre automaticamente una valvola di sicurezza e invia un `Warning` se rileva consumo oltre soglia a termostati spenti.
+* **Valvola di sicurezza accensione manuale** (`manual_safety_zone_id`): valvola da aprire in caso di accensione manuale (può coincidere o differire da quella di smaltimento).
 
-### 📄 Pagina 2.1 *(se `Stima ciclo vita via Watt` = Sì)* — `2.1 Parametri Ciclo Vita Generatore (Watt)`
-* **Sensore potenza generatore (Watt)** (`power_sensor`): il sensore in Watt che misura il consumo elettrico del generatore.
-* **Soglia generatore in funzione (Watt)** (`power_threshold_watt`, default `10 W`): sopra questa soglia il generatore è considerato in funzione; sotto questa soglia è considerato spento.
-* **Attesa stabilizzazione lettura (secondi)** (`power_grace_seconds`, default `15 s`): secondi di attesa iniziale dopo lo spegnimento prima di verificare i Watt.
+### 4. Fasce Orarie (Abilitazione, Nomi e Orari)
+* **Abilita programmazione oraria globale** (`schedule_enabled`).
+* Per ciascuna delle 4 fasce (**Fascia 1..4**): interruttore di abilitazione (usabili anche solo in parte), **nome personalizzato** (mostrato come preset sui termostati) e **ora di inizio**.
 
-### 📄 Pagina 3 *(disponibile solo con Sensore Watt impostato)* — `3. Rilevamento Accensione Manuale`
-* **Attiva rilevamento accensione manuale** (`manual_safety_enabled` Sì/No): se il consumo supera la soglia in Watt mentre i termostati sono spenti, apre automaticamente una valvola di sicurezza.
-* **Usa una valvola diversa per l'accensione manuale** (`use_separate_manual_zone` Sì/No): se **Sì**, apre la **Pagina 3.1 (`Valvola Accensione Manuale`)** per scegliere la valvola dedicata.
+### 5. Zone e Piani (Sensori, Preset Fissi e Finestre)
+Seleziona la zona/piano da modificare:
+* **Hardware zona:** **Nome del piano/zona**, **Switch valvola di zona** e **Sensore di temperatura ambiente** (con filtro automatico che esclude i sensori diagnostici di SZH).
+* **Programmazione & Preset Fissi:** abilitazione programmazione sul piano, interruttori per singola fascia (`Fascia 1..4`) e temperature fisse di ciascuna fascia + `Fuori Casa`.
+* **Gruppo Finestre:** abilitazione controllo finestre, selezione multipla dei `binary_sensor` finestra/porta e **ritardo spegnimento a riscaldamento acceso** (default `30 min`).
+
+### 6. Notifiche e Livello Avvisi
+* **Servizio notifiche (`notify.*`)** (`notify_service`): seleziona il destinatario delle notifiche (es. app mobile o `notify.persistent_notification`) oppure `Off / None`.
+* **Livello minimo notifiche** (`notify_level`): scegli tra **Disabilitate (`Off`)**, **Solo Errori (`Error`)**, **Warning + Errori**, **Info + Warning + Errori** (accensioni/spegnimenti/cambi fascia/ripristino finestre) e **Tutti gli eventi (`Debug`)**.
 
 ---
 
@@ -188,7 +311,7 @@ Ogni evento usa il **Friendly Name** dell'entità (mai l'`entity_id` grezzo) sia
   * `SZH: Valvola Zona Piano 2 -> off, nessuna richiesta (21.5>=19.5)`
   * `SZH: Valvola Zona Piano 1 -> on, smaltimento calore (85W>=10W)`
   * `SZH: Stufa (Contatto Pulito) -> off, ripristino stato (controllo esclusivo)`
-* **Nelle Notifiche (`Error` / `Warning` / `Debug`):**
+* **Nelle Notifiche (`Error` / `Warning` / `Info` / `Debug`):**
   Ogni notifica è strutturata su 3 righe chiare (`Status`, `Reason`, `Value`):
   ```text
   ℹ️[SZH] - nessuna richiesta
@@ -212,7 +335,7 @@ Ogni evento usa il **Friendly Name** dell'entità (mai l'`entity_id` grezzo) sia
 
 ## 💻 9. Sviluppo, Modifica e Test in Locale
 
-Nella cartella [`.dev-tools/`](../.dev-tools/README.md) del repository *(non installata da HACS sulle istanze degli utenti finali, poiché HACS scarica solo `custom_components/smart_zone_heating`)* è disponibile l'intero ambiente di test containerizzato su **Home Assistant 2026.11.0** (Python 3.14).
+Nella cartella [`.dev-tools/`](../.dev-tools/README.md) del repository *(non installata da HACS sulle istanze degli utenti finali, poiché HACS scarica solo `custom_components/smart_zone_heating`)* è disponibile l'intero ambiente di test containerizzato su **Home Assistant 2026.12.2** (Python 3.14).
 
 ### A. Lanciare tutti i test automatici e il controllo codice (`pytest` + `ruff`)
 ```powershell
