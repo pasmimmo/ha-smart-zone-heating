@@ -10,8 +10,8 @@
 2. [How the Internal State Machine & Generator Lifecycle Work](#-2-how-the-internal-state-machine--generator-lifecycle-work)
 3. [Installation (HACS / Marketplace & Manual)](#-3-installation-hacs--marketplace--manual)
 4. [Initial Setup Wizard](#-4-initial-setup-wizard)
-5. [Device Page Guide (Controls, Configuration, Diagnostics)](#-5-device-page-guide-controls-configuration-diagnostics)
-6. [Advanced Settings (Gear Menu `Configure`)](#-6-advanced-settings-gear-menu-configure)
+5. [Device Page Guide (`Controls` & `Diagnostics`)](#-5-device-page-guide-controls--diagnostics)
+6. [System Configuration (Gear Menu `Configure` — 6 Sections)](#-6-system-configuration-gear-menu-configure--6-sections)
 7. [Exclusive Switch Control](#-7-exclusive-switch-control)
 8. [Activity Logbook & Notification System](#-8-activity-logbook--notification-system)
 9. [Local Development, Editing & Testing](#-9-local-development-editing--testing)
@@ -34,16 +34,127 @@ When using a heat generator with **thermal inertia** (such as a hydro-stove or b
 
 ## ⚙️ 2. How the Internal State Machine & Generator Lifecycle Work
 
-![System Architecture](assets/architecture.svg)
+The integration continuously evaluates all zones, window groups, and the heat generator across the operating phases displayed in **`[SZH] Stato Sistema`** and estimates the generator lifecycle in [`generator_lifecycle.py`](../custom_components/smart_zone_heating/generator_lifecycle.py) (`OFF`, `STARTING`, `RUNNING`, `STOPPING_COOLDOWN`, `MANUAL_OVERRIDE`).
 
-The integration continuously evaluates all zones and the heat generator across **4 operating phases** (displayed in the **`[SZH] Stato Sistema`** diagnostic sensor) and estimates the generator lifecycle in [`generator_lifecycle.py`](../custom_components/smart_zone_heating/generator_lifecycle.py) (`OFF`, `STARTING`, `RUNNING`, `STOPPING_COOLDOWN`, `MANUAL_OVERRIDE`):
+### System Architecture (Mermaid)
 
-![State Machine](assets/state_machine.svg)
+```mermaid
+flowchart LR
+    subgraph IN["1. Inputs & Sensors"]
+        T["Zone Temperature Sensors 1..N"]
+        W["Per-Floor Window Sensor Groups"]
+        P["Generator Power Sensor (W)"]
+        S["Schedule Slots 1..4 / Away / Card Target"]
+    end
+
+    subgraph CORE["2. Smart Zone Heating Coordinator"]
+        TH["Cold / Hot Tolerance Control"]
+        WIN["Immediate Inhibition or Window Timer"]
+        FS["Sensor & Valve Fail-Safe (5s debounce)"]
+        LC["Generator Lifecycle & Hydraulic Ordering"]
+    end
+
+    subgraph OUT["3. Actuators, UI & Alerts"]
+        VZ["Zone Valve Switches 1..N"]
+        HG["Common Heat Generator Switch"]
+        UI["Thermostat Controls & SZH Diagnostics"]
+        LOG["SZH Logbook & Notifications (Error/Warn/Info/Debug)"]
+    end
+
+    T --> TH
+    S --> TH
+    W --> WIN
+    T --> FS
+    P --> LC
+    TH --> LC
+    WIN --> TH
+    FS --> LC
+    LC --> VZ
+    LC --> HG
+    CORE --> UI
+    CORE --> LOG
+```
+
+### State Machine (Lifecycle & Windows)
+
+```mermaid
+stateDiagram-v2
+    [*] --> OFF
+
+    state "OFF - Idle / Shutdown" as OFF
+    state "WINDOW_PAUSE - Window Inhibited" as WINDOW_PAUSE
+    state "STARTING - Heating Requested (waiting Watt)" as STARTING
+    state "RUNNING - Active Heating" as RUNNING
+    state "STOPPING_COOLDOWN - Heat Dissipation" as COOLDOWN
+    state "MANUAL_OVERRIDE - Manual Ignition (Warning)" as MANUAL
+
+    OFF --> STARTING: Heat demand (T <= Target - Cold tolerance) with Watt monitoring
+    OFF --> RUNNING: Heat demand without Watt sensor or Watt >= threshold
+    STARTING --> RUNNING: Power >= Watt threshold
+    OFF --> MANUAL: Thermostats idle and Watt >= threshold (opens safety valve)
+    MANUAL --> RUNNING: Zone thermostat requests heat
+    MANUAL --> OFF: Power < Watt threshold
+
+    OFF --> WINDOW_PAUSE: Window opens while idle (HVAC -> OFF)
+    WINDOW_PAUSE --> OFF: All windows closed (auto-restore HEAT)
+
+    RUNNING --> COOLDOWN: All zones >= Target + Hot tolerance (Heater OFF before valves)
+    STARTING --> COOLDOWN: Zones satisfied or stopped
+    RUNNING --> OFF: Zones satisfied with cooldown disabled
+
+    COOLDOWN --> OFF: Power < threshold after grace or fallback timer expired
+    COOLDOWN --> RUNNING: New heat demand resumes heating
+```
+
+### Runtime Sequence (Hydraulic Priority, Windows & Dissipation)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Sensors as Temp & Window Sensors
+    participant SZH as SZH Coordinator
+    participant Valves as Zone Valve Switches
+    participant Gen as Heater & Watt Sensor
+    participant Notif as Logbook & Notifications
+
+    Note over Sensors,Notif: 1. Heating Startup (Hydraulic Priority)
+    Sensors->>SZH: Temp <= Target - Cold Tolerance
+    SZH->>Valves: turn_on Zone Valve (BEFORE heater)
+    Valves-->>SZH: Valve confirmed ON & available
+    SZH->>Gen: turn_on Common Heat Generator
+    SZH->>Notif: SZH Logbook + INFO notification
+    Gen-->>SZH: Power >= Watt threshold (RUNNING phase)
+
+    Note over Sensors,Notif: 2. Window Opened During Active Heating
+    Sensors->>SZH: Window binary_sensor -> ON
+    SZH->>Notif: WARNING alert + start delay timer (default 30 min)
+    alt All windows closed before expiry
+        Sensors->>SZH: All floor windows -> OFF
+        SZH->>Notif: Cancel shutdown timer (INFO)
+    else Timer expires with window still open
+        SZH->>Notif: Thermostat OFF + WARNING notification
+        SZH->>Gen: turn_off Heat Generator
+        SZH->>Valves: turn_off Zone Valve
+    end
+
+    Note over Sensors,Notif: 3. Target Reached & Heat Dissipation
+    Sensors->>SZH: Temp >= Target + Hot Tolerance
+    SZH->>Gen: turn_off Heat Generator (BEFORE closing valves)
+    SZH->>Valves: Keep or open Cooldown Zone Valve
+    SZH->>Notif: Cooldown started (INFO)
+    alt Power < Watt threshold after stabilization grace
+        Gen-->>SZH: Power below threshold (shutdown complete)
+    else Watt sensor unavailable or fallback timer expires
+        SZH->>SZH: Cooldown fallback timer expired
+    end
+    SZH->>Valves: turn_off Cooldown Zone Valve
+    SZH->>Notif: Cooldown finished (INFO)
+```
 
 ### Phase A — Active Heating
-* Each zone compares its room temperature sensor against its target temperature ($\pm$ **Hysteresis**):
-  * **Heat demand ON:** when $T_{\text{current}} \le T_{\text{target}} - \text{Hysteresis}$.
-  * **Heat demand OFF:** when $T_{\text{current}} \ge T_{\text{target}} + \text{Hysteresis}$.
+* Each zone compares its room temperature sensor against its target temperature using separate **Cold tolerance** and **Hot tolerance** thresholds:
+  * **Heat demand ON:** when $T_{\text{current}} \le T_{\text{target}} - \text{Cold tolerance}$ (or strictly $< T_{\text{target}}$ when both tolerances are `0.0 °C`).
+  * **Heat demand OFF:** when $T_{\text{current}} \ge T_{\text{target}} + \text{Hot tolerance}$.
 * When **at least one zone** demands heat:
   1. Required zone valves are opened **first**.
   2. Only if at least one demanding zone valve is available does the integration turn `ON` the common **Heat Generator** switch.
@@ -84,48 +195,44 @@ The integration continuously evaluates all zones and the heat generator across *
 
 Go to **Settings $\rightarrow$ Devices & Services $\rightarrow$ Add Integration** and search for **Smart Zone Heating**:
 
-1. **Step 1 — Thermostats and Zones Setup:**
-   * **System name** (e.g., *Home Heating*).
-   * **Number of thermal zones** ($1 \dots 10$).
-   * **Thermostat hysteresis (°C)** (default `0.3 °C`).
-   * **Enable automatic Day / Night schedule** (if enabled, opens **Step 1b** to choose Day and Night start times).
-2. **Step 2 — Zone Thermostat $1 \dots N$ (repeated for each zone):**
-   * **Zone name** (e.g., *Floor 1*, *Floor 2*, *Living Area*).
-   * **Zone valve switch** (`switch.*` controlling the motorized valve).
-   * **Room temperature sensor** (`sensor.*` or `input_number.*` reading room temperature).
-   * **Preset temperatures (°C)** for **Day**, **Night**, and **Away**.
-3. **Step 3 — Advanced Settings (Heat Generator, Dissipation & Lifecycle Estimation):**
-   * Follows the multi-page flow described in [Section 6](#-6-advanced-settings-gear-menu-configure).
+### Wizard Step 1: Thermostats and Zones Setup
+* **System name** (e.g., *Home Heating*).
+* **Number of thermal zones** ($1 \dots 10$).
+* **Cold tolerance (°C)** and **Hot tolerance (°C)** (`0.0 °C`–`2.0 °C`, step `0.1 °C`, default `0.3 °C`).
+* **Enable automatic 4-slot schedule** (if enabled, opens **Step 1b**).
+
+### Wizard Step 1b: Customizable Schedule Slots
+* Customize enable toggles (supports partial subsets), **custom preset names**, and **start times** for **Slot 1..4**.
+
+### Wizard Step 2: Zone Thermostat and Windows
+Repeated for each zone ($1 \dots N$):
+* **Zone name** (e.g., *Floor 1*, *Floor 2*, *Living Area*).
+* **Zone valve switch** (`switch.*` controlling the motorized valve).
+* **Room temperature sensor** (`sensor.*` or `input_number.*` reading room temperature).
+* **Fixed preset temperatures (°C)** for **Slot 1..4** and **Away**.
+* **Floor window sensors group** (optional multi-select `binary_sensor`) and **Open window shutdown delay** (default `30 min`).
+
+### Wizard Step 3: Heat Generator, Dissipation and Lifecycle
+* Configure the common heat generator switch, exclusive switch control, heat dissipation zone & fallback timer, optional Watt power sensor, and manual ignition safety.
+
+### Wizard Step 4: Optional Notifications
+* Optionally choose a `notify.*` service and minimum severity level (or submit right away with *Off* and configure later via the Gear menu).
 
 ---
 
-## 📱 5. Device Page Guide (Controls, Configuration, Diagnostics)
+## 📱 5. Device Page Guide (`Controls` & `Diagnostics`)
 
-Under **Settings $\rightarrow$ Devices & Services $\rightarrow$ Smart Zone Heating**, all entities are prefixed with **`[SZH]`** and organized into **3 clean sections**:
+Under **Settings $\rightarrow$ Devices & Services $\rightarrow$ Smart Zone Heating**, the Device page stays intentionally clean: all entities use the **`[SZH]`** prefix and appear only under **`Controls`** (daily operation) and **`Diagnostics`** (live read-only status), while **all configuration settings live inside the `Configure` gear menu**.
 
 ### 🎛️ `Controls` (Daily Use)
 1. **`[SZH] Termostato <Zone>` (`climate`)** *(top items)*
-   * Native Home Assistant thermostat for each zone with `Heat` / `Off` modes and **Day**, **Night**, **Away** presets.
+   * Native Home Assistant thermostat for each zone with `Heat` / `Off` modes, 4 customizable named schedule presets (**Slot 1..4**) + **Away**, and temporary manual override (**None** / `none`) until the next schedule transition.
 2. **`[SZH] Attiva Termostati` (`switch`)** *(Enable Thermostats)*
    * Master switch bidirectionally synced with zone thermostats.
 3. **`[SZH] Fuori Casa` (`switch`)** *(Away Mode)*
    * One-click global **Away** mode across all zones.
-4. **`[SZH] Giorno/Notte` (`switch`)** *(Day/Night Schedule)*
-   * Enables or disables automatic hourly switching between **Day** and **Night** presets.
-   * **Dynamic behavior:** when **`[SZH] Giorno/Notte`** is turned ON, two time pickers dynamically appear **immediately below it**:
-     * **`[SZH] Giorno/Notte: Ora Giorno` (`time`)**
-     * **`[SZH] Giorno/Notte: Ora Notte` (`time`)**
-
----
-
-### 🔧 `Configuration` (Quick Tuning)
-1. **`[SZH] Isteresi` (`number`)** *(Hysteresis)*
-   * Temperature tolerance in `°C` (`0.1 °C` to `2.0 °C`, default `0.3 °C`).
-2. **`[SZH] Sensore <Zone>` (`select`)** *(Zone Temperature Sensor)*
-   * Dropdown to switch on the fly which room temperature sensor drives each zone.
-3. **`[SZH] Notifiche` (`select`)** *(Notifications)*
-   * Selects the `notify.*` service for alerts (or `Disabilitate` / Disabled).
-   * **Dynamic behavior:** when a notification service is selected, **`[SZH] Notifiche: Livello` (`select`)** (`Error`, `Warning`, `Debug`) dynamically appears **immediately below it**.
+4. **`[SZH] Programmazione Oraria` (`switch`)** *(4-Slot Schedule)*
+   * Enables or disables automatic hourly switching across the 4 customizable slots (slot names, individual toggles, and start times are configured inside the **Configure** gear menu).
 
 ---
 
@@ -140,28 +247,50 @@ Under **Settings $\rightarrow$ Devices & Services $\rightarrow$ Smart Zone Heati
 | **`[SZH] Consumo Generatore`** | `sensor` | Live power draw in **`W`** from the selected power sensor *(shown when Watt monitoring is enabled)*. |
 | **`[SZH] Temperatura <Zone>`** | `sensor` | Live room temperature in **`°C`** from the sensor currently selected for each zone. |
 | **`[SZH] Valvola <Zone>`** | `sensor` | Live state of each zone's valve switch (**`ON`** / **`OFF`** / **`Indisponibile`**) + forced-open reason in attributes. |
+| **`[SZH] Finestre <Zone>`** | `binary_sensor` | Aggregated window group state per floor (`Open`/`Closed`, visible when window sensors are configured) + inhibition and remaining countdown attributes. |
 
 ---
 
-## ⚙️ 6. Advanced Settings (Gear Menu `Configure`)
+## ⚙️ 6. System Configuration (Gear Menu `Configure` — 6 Sections)
 
-Clicking the **gear icon (`Configure`)** on the Device page launches the **Advanced Settings** multi-page wizard:
+Clicking the **gear icon (`Configure`)** on the Device page opens a direct **6-section menu** with one-click access to every setting:
 
-1. **Page 1 — `Advanced Settings — 1. Heat Generator & Dissipation`**
-   * **Common heat generator switch** (`heater_entity`): selects the dry-contact / relay switch controlling the main heat generator.
-   * **Exclusive switch control** (`exclusive_control` Yes/No): hides physical switches in Home Assistant and immediately reverts manual state changes.
-   * **Enable residual heat dissipation** (`cooldown_enabled` Yes/No): keeps a zone valve open after generator shutdown to dissipate residual heat.
-2. **Page 2 *(if `Enable residual heat dissipation` = Yes)* — `Advanced Settings — 2. Generator Lifecycle Estimation`**
-   * **Heat dissipation zone valve** (`cooldown_zone_id`): which zone valve to keep open after shutdown.
-   * **Estimate generator lifecycle via power sensor (Watts)** (`use_power_sensor` Yes/No): estimates when the generator is starting, running, or shutting down based on electrical power draw.
-   * **Fallback closing timer (minutes)** (`cooldown_minutes`): valve opening duration in minutes (used as a safety fallback if Watt monitoring is enabled).
-3. **Page 2.1 *(if `Estimate generator lifecycle via Watts` = Yes)* — `Advanced Settings — 2.1 Generator Lifecycle Parameters (Watts)`**
-   * **Generator power sensor (Watts)** (`power_sensor`): smart plug / Watt sensor measuring the electrical power draw of the heat generator.
-   * **Generator running threshold (Watts)** (`power_threshold_watt`, default `10 W`): above this threshold the generator is considered running; below it, off.
-   * **Reading stabilization delay (seconds)** (`power_grace_seconds`, default `15 s`): initial wait time in seconds after shutdown before checking Watts.
-4. **Page 3 *(only available when a Watt sensor is configured)* — `Advanced Settings — 3. Manual Ignition Detection`**
-   * **Enable manual ignition detection** (`manual_safety_enabled` Yes/No): opens a safety valve automatically if power draw exceeds the Watt threshold while thermostats are idle.
-   * **Use a different zone valve for manual ignition** (`use_separate_manual_zone` Yes/No): if **Yes**, opens **Page 3.1 (`Manual Ignition Safety Valve`)** to select the dedicated zone valve.
+### 1. General, Tolerances and Exclusive Control
+* **System name** (`system_name`): updates the Device and ConfigEntry title in Home Assistant.
+* **Cold tolerance (°C)** (`cold_tolerance`, `0.0`–`2.0 °C`, step `0.1`, default `0.3 °C`): margin below target before starting heat demand.
+* **Hot tolerance (°C)** (`hot_tolerance`, `0.0`–`2.0 °C`, step `0.1`, default `0.3 °C`): margin above target before stopping heat demand.
+* **Exclusive switch control** (`exclusive_control`): hides managed physical switches and immediately reverts unauthorized manual toggles.
+
+### 2. Heat Generator and Residual Heat Dissipation
+* **Common heat generator switch** (`heater_entity`): selects the dry-contact / relay switch controlling the heat generator.
+* **Enable residual heat dissipation** (`cooldown_enabled`): keeps a zone valve open after generator shutdown to dissipate residual heat.
+* **Heat dissipation zone valve** (`cooldown_zone_id`): zone valve to keep open during cooldown.
+* **Closing / fallback timer (minutes)** (`cooldown_minutes`, default `60 min`): maximum valve duration (acts as a safety fallback when Watt monitoring is enabled).
+
+### 3. Watt Sensor, Lifecycle and Manual Ignition Safety
+* **Enable generator monitoring via Watts** (`use_power_sensor`): toggles generator lifecycle estimation (`OFF`, `STARTING`, `RUNNING`, `STOPPING_COOLDOWN`, `MANUAL_OVERRIDE`).
+* **Generator power sensor (Watts)** (`power_sensor`): smart plug or electrical power sensor in Watts.
+* **Operating threshold in Watts** (`power_threshold_watt`, default `10 W`): threshold above which the generator is considered active.
+* **Reading stabilization delay (seconds)** (`power_grace_seconds`, default `15 s`): stabilization delay after shutdown before evaluating Watts.
+* **Enable manual ignition detection** (`manual_safety_enabled`): opens a safety valve and sends a `Warning` when Watts exceed the threshold while thermostats are idle.
+* **Manual ignition safety valve** (`manual_safety_zone_id`): zone valve to open when manual ignition is detected (can match or differ from the cooldown valve).
+
+### 4. Schedule Slots (Enable, Custom Names and Start Times)
+* **Enable global schedule** (`schedule_enabled`).
+* For each of the 4 slots (**Slot 1..4**): enable/disable toggle (supports partial subsets), **custom preset name**, and **start time**.
+
+### 5. Zones and Floors (Sensors, Fixed Presets and Windows)
+Pick the floor/zone to edit:
+* **Zone Hardware:** **Floor / zone name**, **Zone valve switch**, and **Room temperature sensor** (automatically excludes SZH's own diagnostic mirror sensors).
+* **Schedule & Fixed Presets:** per-floor schedule toggle, individual `Slot 1..4` toggles, and fixed preset temperatures (`Slot 1..4` + `Away`).
+* **Window Sensor Group:** window monitoring toggle, multi-select `binary_sensor` entities, and **open-window shutdown delay while heating** (default `30 min`).
+
+### 6. Notifications and Alert Level
+* **Notification service (`notify.*`)** (`notify_service`): selects target service (e.g. mobile app or `notify.persistent_notification`), or `Off / None`.
+* **Minimum notification level** (`notify_level`): **Disabled (`Off`)**, **Errors Only (`Error`)**, **Warnings + Errors**, **Info + Warnings + Errors** (heater/valve/mode/slot/window events), or **All Events (`Debug`)**.
+* **Repeat alerts until resolved** (`notify_repeat_enabled`, enabled by default): periodically re-sends active critical notifications until resolved.
+  * **Error / Problem repeat interval (minutes)** (`notify_error_repeat_minutes`, default `10 min`, `0` = off): repeats `🚨 [ERROR]` notifications while sensors/valves remain unavailable (`[SZH] Problema Sensori` active).
+  * **Warning repeat interval (minutes)** (`notify_warning_repeat_minutes`, default `30 min`, `0` = off): repeats `⚠️ [WARN]` notifications while manual ignition safety, fallback cooldown, or window-paused heating stays active.
 
 ---
 
@@ -181,7 +310,7 @@ Every event uses the entity's **Friendly Name** across both the **Home Assistant
   * `SZH: Valvola Zona Piano 2 -> off, nessuna richiesta (21.5>=19.5)`
   * `SZH: Valvola Zona Piano 1 -> on, smaltimento calore (85W>=10W)`
   * `SZH: Stufa (Contatto Pulito) -> off, ripristino stato (controllo esclusivo)`
-* **Notifications (`Error` / `Warning` / `Debug`):**
+* **Notifications (`Error` / `Warning` / `Info` / `Debug`):**
   Structured with clear `Status:`, `Reason:`, and `Value:` lines:
   ```text
   ℹ️[SZH] - nessuna richiesta
@@ -194,7 +323,7 @@ Every event uses the entity's **Friendly Name** across both the **Home Assistant
 
 ## 💻 9. Local Development, Editing & Testing
 
-The isolated [`.dev-tools/`](../.dev-tools/README.md) directory in the repository *(ignored by HACS during end-user installation, as HACS only downloads `custom_components/smart_zone_heating`)* provides a full Dockerized test and sandbox environment running **Home Assistant 2026.11.0** (Python 3.14).
+The isolated [`.dev-tools/`](../.dev-tools/README.md) directory in the repository *(ignored by HACS during end-user installation, as HACS only downloads `custom_components/smart_zone_heating`)* provides a full Dockerized test and sandbox environment running **Home Assistant 2026.12.2** (Python 3.14).
 
 ### A. Run Automated Tests & Linter (`pytest` + `ruff`)
 ```powershell

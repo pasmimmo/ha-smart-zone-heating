@@ -6,7 +6,7 @@ from datetime import datetime, time, timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import Context, Event, HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.event import (
@@ -17,18 +17,22 @@ from homeassistant.helpers.event import (
 from homeassistant.util import dt as dt_util
 
 from .const import (
+    CONF_COLD_TOLERANCE,
     CONF_COOLDOWN_ENABLED,
     CONF_COOLDOWN_MINUTES,
     CONF_COOLDOWN_ZONE_ID,
-    CONF_DAY_START_TIME,
     CONF_EXCLUSIVE_CONTROL,
     CONF_HEATER_ENTITY,
+    CONF_HOT_TOLERANCE,
+    CONF_HYSTERESIS,
     CONF_MANUAL_SAFETY_ENABLED,
     CONF_MANUAL_SAFETY_ZONE_ID,
     CONF_MASTER_ENABLED,
-    CONF_NIGHT_START_TIME,
+    CONF_NOTIFY_ERROR_REPEAT_MINUTES,
     CONF_NOTIFY_LEVEL,
+    CONF_NOTIFY_REPEAT_ENABLED,
     CONF_NOTIFY_SERVICE,
+    CONF_NOTIFY_WARNING_REPEAT_MINUTES,
     CONF_POWER_GRACE_SECONDS,
     CONF_POWER_SENSOR,
     CONF_POWER_THRESHOLD_WATT,
@@ -37,29 +41,42 @@ from .const import (
     CONF_USE_POWER_SENSOR,
     CONF_USE_SEPARATE_MANUAL_ZONE,
     CONF_ZONES,
+    DEFAULT_COLD_TOLERANCE,
     DEFAULT_COOLDOWN_MINUTES,
-    DEFAULT_DAY_START_TIME,
+    DEFAULT_HOT_TOLERANCE,
     DEFAULT_HYSTERESIS,
-    DEFAULT_NIGHT_START_TIME,
+    DEFAULT_NOTIFY_ERROR_REPEAT_MINUTES,
     DEFAULT_NOTIFY_LEVEL,
+    DEFAULT_NOTIFY_REPEAT_ENABLED,
+    DEFAULT_NOTIFY_WARNING_REPEAT_MINUTES,
     DEFAULT_POWER_GRACE_SECONDS,
     DEFAULT_POWER_THRESHOLD_WATT,
+    DEFAULT_SLOT_NAMES,
+    DEFAULT_SLOT_TIMES,
     DOMAIN,
+    INTEGRATION_VERSION,
+    LEGACY_SLOT_MAP,
+    NOTIFY_LEVEL_INFO,
+    NOTIFY_LEVEL_WARNING,
     PRESET_AWAY,
-    PRESET_DAY,
-    PRESET_NIGHT,
+    SCHEDULE_SLOTS,
+    SLOT_1,
+    SLOT_LEGACY_TIME_KEYS,
+    SLOT_NAME_KEYS,
+    SLOT_TIME_KEYS,
     STATE_DISABLED,
     STATE_IDLE,
     GeneratorPhase,
 )
 from .generator_lifecycle import CoordinatorGeneratorLifecycleMixin
 from .models import (
-    CONF_HYSTERESIS,
     LOGBOOK_NAME,
     NOTIFY_PREFIX,
+    PRESET_NONE,
     ZoneRuntimeState,
     fmt_temp,
     parse_time,
+    read_slot_enabled_from_cfg,
 )
 from .notifier import CoordinatorNotificationMixin
 from .switch_controller import CoordinatorSwitchMixin
@@ -86,32 +103,43 @@ class SmartZoneHeatingCoordinator(
         self._ignore_update_listener_count: int = 0
         data = {**entry.data, **entry.options}
 
-        self.system_name: str = data.get(CONF_SYSTEM_NAME, "Riscaldamento")
+        self.system_name: str = str(
+            data.get(CONF_SYSTEM_NAME, "Riscaldamento Casa") or "Riscaldamento Casa"
+        )
         self.heater_entity: str = data[CONF_HEATER_ENTITY]
         self.master_enabled: bool = bool(data.get(CONF_MASTER_ENABLED, True))
         self.exclusive_control: bool = bool(data.get(CONF_EXCLUSIVE_CONTROL, False))
-        self.hysteresis: float = float(data.get(CONF_HYSTERESIS, DEFAULT_HYSTERESIS))
+        self.cold_tolerance: float = DEFAULT_COLD_TOLERANCE
+        self.hot_tolerance: float = DEFAULT_HOT_TOLERANCE
+        self.notify_service: str | None = None
+        self.notify_level: str = DEFAULT_NOTIFY_LEVEL
+        self.notify_repeat_enabled: bool = DEFAULT_NOTIFY_REPEAT_ENABLED
+        self.notify_error_repeat_minutes: int = DEFAULT_NOTIFY_ERROR_REPEAT_MINUTES
+        self.notify_warning_repeat_minutes: int = DEFAULT_NOTIFY_WARNING_REPEAT_MINUTES
+        self._active_alert_last_sent: dict[str, datetime] = {}
+        self._unsub_repeat_timer: Callable[[], None] | None = None
+        self._load_general_and_notification_settings(data)
         self.system_state: str = STATE_IDLE
 
-        # Schedule settings (Day / Night / Away)
+        # Schedule settings (4 customizable named slots)
         self.schedule_enabled: bool = bool(data.get(CONF_SCHEDULE_ENABLED, True))
-        self.day_start_time: time = parse_time(
-            data.get(CONF_DAY_START_TIME), DEFAULT_DAY_START_TIME
-        )
-        self.night_start_time: time = parse_time(
-            data.get(CONF_NIGHT_START_TIME), DEFAULT_NIGHT_START_TIME
-        )
+        self.slots_enabled: dict[str, bool] = {}
+        self.slot_names: dict[str, str] = {}
+        self.slot_start_times: dict[str, time] = {}
+        self._load_schedule_settings(data)
         self.global_away_mode: bool = False
-        initial_period = self.get_current_schedule_preset()
-        self._last_scheduled_period: str | None = (
-            initial_period if self.schedule_enabled else None
-        )
 
         self.zones: dict[str, ZoneRuntimeState] = {}
         for z_cfg in data.get(CONF_ZONES, []):
             z = ZoneRuntimeState(z_cfg, initial_enabled=self.master_enabled)
-            if self.schedule_enabled:
-                z.apply_preset(initial_period)
+            initial_slot = self.get_current_schedule_preset_for_zone(z)
+            if (
+                self.schedule_enabled
+                and z.zone_schedule_enabled
+                and initial_slot is not None
+            ):
+                z.apply_preset(initial_slot)
+                z.last_scheduled_period = initial_slot
             self.zones[z.zone_id] = z
 
         # Cooldown / heat dissipation & Generator lifecycle / Manual ignition settings
@@ -137,12 +165,6 @@ class SmartZoneHeatingCoordinator(
         self.manual_safety_active: bool = False
         self._was_manual_safety_active: bool = False
         self.generator_phase: GeneratorPhase = GeneratorPhase.OFF
-
-        # Notification settings
-        self.notify_service: str | None = data.get(CONF_NOTIFY_SERVICE) or None
-        if self.notify_service == "none":
-            self.notify_service = None
-        self.notify_level: str = data.get(CONF_NOTIFY_LEVEL, DEFAULT_NOTIFY_LEVEL)
 
         # Problem / unavailability tracking
         self.unavailable_entities: list[str] = []
@@ -171,8 +193,70 @@ class SmartZoneHeatingCoordinator(
         self._unsub_startup_grace: Callable[[], None] | None = None
         self._unsub_unavail_confirm: Callable[[], None] | None = None
         self._unsub_periodic_tick: Callable[[], None] | None = None
+        self._unsub_window_timers: dict[str, Callable[[], None]] = {}
         self._evaluating: bool = False
         self._eval_pending: bool = False
+
+    def _load_general_and_notification_settings(self, data: Mapping[str, Any]) -> None:
+        """Load system name, cold/hot tolerances, and notification settings from configuration."""
+        if raw_name := str(data.get(CONF_SYSTEM_NAME, "") or "").strip():
+            self.system_name = raw_name
+        legacy_hyst = float(data.get(CONF_HYSTERESIS, DEFAULT_HYSTERESIS))
+        hyst_present = CONF_HYSTERESIS in data
+        self.cold_tolerance = float(
+            data.get(
+                CONF_COLD_TOLERANCE,
+                legacy_hyst if hyst_present else DEFAULT_COLD_TOLERANCE,
+            )
+        )
+        self.hot_tolerance = float(
+            data.get(
+                CONF_HOT_TOLERANCE,
+                legacy_hyst if hyst_present else DEFAULT_HOT_TOLERANCE,
+            )
+        )
+        raw_notify = data.get(CONF_NOTIFY_SERVICE) or None
+        if raw_notify and raw_notify != "none":
+            self.notify_service = str(raw_notify)
+        else:
+            self.notify_service = None
+        self.notify_level = str(data.get(CONF_NOTIFY_LEVEL, DEFAULT_NOTIFY_LEVEL))
+        self.notify_repeat_enabled = bool(
+            data.get(CONF_NOTIFY_REPEAT_ENABLED, DEFAULT_NOTIFY_REPEAT_ENABLED)
+        )
+        self.notify_error_repeat_minutes = max(
+            0,
+            int(
+                data.get(
+                    CONF_NOTIFY_ERROR_REPEAT_MINUTES,
+                    DEFAULT_NOTIFY_ERROR_REPEAT_MINUTES,
+                )
+            ),
+        )
+        self.notify_warning_repeat_minutes = max(
+            0,
+            int(
+                data.get(
+                    CONF_NOTIFY_WARNING_REPEAT_MINUTES,
+                    DEFAULT_NOTIFY_WARNING_REPEAT_MINUTES,
+                )
+            ),
+        )
+
+    def _load_schedule_settings(self, data: Mapping[str, Any]) -> None:
+        """Load global 4-slot schedule flags, custom names, and start times from configuration."""
+        self.schedule_enabled = bool(data.get(CONF_SCHEDULE_ENABLED, True))
+        for slot in SCHEDULE_SLOTS:
+            self.slots_enabled[slot] = read_slot_enabled_from_cfg(data, slot)
+            raw_name = str(data.get(SLOT_NAME_KEYS[slot], "") or "").strip()
+            self.slot_names[slot] = raw_name or DEFAULT_SLOT_NAMES[slot]
+            raw_val = data.get(SLOT_TIME_KEYS[slot])
+            if raw_val is None:
+                for legacy_key in SLOT_LEGACY_TIME_KEYS[slot]:
+                    if (legacy_val := data.get(legacy_key)) is not None:
+                        raw_val = legacy_val
+                        break
+            self.slot_start_times[slot] = parse_time(raw_val, DEFAULT_SLOT_TIMES[slot])
 
     def _load_advanced_settings(self, data: Mapping[str, Any]) -> None:
         """Load heater, exclusive control, cooldown, power threshold, and manual safety settings from config."""
@@ -199,24 +283,51 @@ class SmartZoneHeatingCoordinator(
         self.manual_safety_enabled = bool(
             data.get(CONF_MANUAL_SAFETY_ENABLED, bool(self.power_sensor))
         )
-        self.use_separate_manual_zone = bool(
-            data.get(CONF_USE_SEPARATE_MANUAL_ZONE, False)
+        manual_zone = data.get(CONF_MANUAL_SAFETY_ZONE_ID)
+        use_sep_raw = data.get(CONF_USE_SEPARATE_MANUAL_ZONE)
+        self.use_separate_manual_zone = (
+            bool(use_sep_raw)
+            if use_sep_raw is not None
+            else bool(manual_zone and manual_zone != self.cooldown_zone_id)
         )
         if self.use_separate_manual_zone:
             self.manual_safety_zone_id = (
-                data.get(CONF_MANUAL_SAFETY_ZONE_ID)
-                or self.cooldown_zone_id
-                or first_zone_id
+                manual_zone or self.cooldown_zone_id or first_zone_id
             )
         else:
-            self.manual_safety_zone_id = self.cooldown_zone_id or first_zone_id
+            self.manual_safety_zone_id = (
+                manual_zone
+                if manual_zone and use_sep_raw is None
+                else (self.cooldown_zone_id or first_zone_id)
+            )
 
     @callback
     def apply_options_in_place(self, data: Mapping[str, Any]) -> None:
         """Immediately apply updated OptionsFlow settings to the running coordinator."""
+        self._load_general_and_notification_settings(data)
+        self._load_schedule_settings(data)
         self._load_advanced_settings(data)
+        if not self.cooldown_enabled and self.in_cooldown:
+            self._cancel_cooldown()
+        if not self.use_power_sensor:
+            self.current_power_watt = None
+            self.manual_safety_active = False
+            self._was_manual_safety_active = False
+        zones_cfg_by_id = {
+            z_cfg["zone_id"]: z_cfg
+            for z_cfg in data.get(CONF_ZONES, [])
+            if isinstance(z_cfg, Mapping) and "zone_id" in z_cfg
+        }
+        for zone_id, zone in self.zones.items():
+            if zone_id in zones_cfg_by_id:
+                zone.update_from_config(dict(zones_cfg_by_id[zone_id]))
+                if zone.last_scheduled_period and not self.is_slot_enabled_for_zone(
+                    zone.last_scheduled_period, zone
+                ):
+                    zone.last_scheduled_period = None
         if not self._is_stopping and not self.hass.is_stopping:
             self.apply_exclusive_control_visibility()
+            self.apply_dynamic_config_visibility()
             self._resubscribe_listeners()
             self.hass.async_create_task(self.async_evaluate())
 
@@ -228,7 +339,7 @@ class SmartZoneHeatingCoordinator(
             name=self.system_name,
             manufacturer="Smart Zone Heating",
             model="Multi-Zone Heating Controller",
-            sw_version="1.1.1",
+            sw_version=INTEGRATION_VERSION,
         )
 
     @callback
@@ -267,7 +378,17 @@ class SmartZoneHeatingCoordinator(
         self.persist_config_option(CONF_MASTER_ENABLED, enabled)
         self._last_trigger_context = context
         for zone in self.zones.values():
-            zone.hvac_mode_enabled = enabled
+            if not enabled:
+                self._cancel_window_timer(zone)
+                zone.hvac_mode_enabled = False
+                zone.window_paused_hvac = False
+            elif self.has_open_window(zone):
+                zone.hvac_mode_enabled = False
+                zone.window_paused_hvac = True
+                zone.window_inhibited = True
+            else:
+                zone.hvac_mode_enabled = True
+        self._sync_master_and_away_flags()
         self.current_eval_context = context
         self._notify_listeners()
         self.current_eval_context = None
@@ -278,19 +399,113 @@ class SmartZoneHeatingCoordinator(
             entity_id=entity_id,
             action_desc=f"-> {state_str}, tutti i termostati -> {hvac_str}",
             context=context,
+            level=NOTIFY_LEVEL_INFO,
         )
         await self.async_evaluate()
 
-    def get_current_schedule_preset(self) -> str:
-        """Return PRESET_DAY or PRESET_NIGHT based on current local time."""
+    def is_slot_enabled(self, slot: str) -> bool:
+        """Return True if a schedule slot is globally enabled."""
+        return self.slots_enabled.get(slot, True)
+
+    def is_slot_enabled_for_zone(self, slot: str, zone: ZoneRuntimeState) -> bool:
+        """Return True if a schedule slot is active for a specific zone."""
+        return (
+            self.schedule_enabled
+            and self.is_slot_enabled(slot)
+            and zone.zone_schedule_enabled
+            and zone.is_slot_enabled(slot)
+        )
+
+    def get_slot_name(self, slot: str) -> str:
+        """Return custom display name for a schedule slot."""
+        return self.slot_names.get(slot, DEFAULT_SLOT_NAMES.get(slot, slot))
+
+    def get_preset_label(self, preset: str) -> str:
+        """Return human-readable label for a canonical preset key."""
+        if preset == PRESET_NONE:
+            return "Nessuno"
+        if preset == PRESET_AWAY:
+            return "Fuori Casa"
+        return self.get_slot_name(preset)
+
+    def resolve_preset_key(self, raw_preset: str | None) -> str | None:
+        """Resolve a display name, legacy name, or canonical slot key into its canonical preset key."""
+        if not raw_preset:
+            return None
+        clean = raw_preset.strip()
+        lowered = clean.lower()
+        if lowered in (PRESET_NONE, "nessuno", "none"):
+            return PRESET_NONE
+        if lowered in (PRESET_AWAY, "fuori casa"):
+            return PRESET_AWAY
+        if lowered in SCHEDULE_SLOTS:
+            return lowered
+        if lowered in LEGACY_SLOT_MAP:
+            return LEGACY_SLOT_MAP[lowered]
+        for slot in SCHEDULE_SLOTS:
+            if self.get_slot_name(slot).strip().lower() == lowered:
+                return slot
+        return None
+
+    def get_slot_start_time(self, slot: str) -> time:
+        """Return configured start time for a schedule slot."""
+        return self.slot_start_times.get(slot, parse_time(None, DEFAULT_SLOT_TIMES[slot]))
+
+    def get_active_slots_for_zone(self, zone: ZoneRuntimeState) -> list[str]:
+        """Return ordered list of schedule slots enabled for this zone."""
+        return [
+            slot
+            for slot in SCHEDULE_SLOTS
+            if self.is_slot_enabled(slot) and zone.is_slot_enabled(slot)
+        ]
+
+    def get_current_schedule_preset_for_zone(
+        self, zone: ZoneRuntimeState | None = None
+    ) -> str | None:
+        """Return the active schedule slot based on current local time and enabled slots."""
         now_time = dt_util.now().time()
-        if self.day_start_time <= self.night_start_time:
-            is_day = self.day_start_time <= now_time < self.night_start_time
-        else:
-            is_day = (
-                now_time >= self.day_start_time or now_time < self.night_start_time
-            )
-        return PRESET_DAY if is_day else PRESET_NIGHT
+        candidates: list[tuple[time, str]] = []
+        for slot in SCHEDULE_SLOTS:
+            if not self.is_slot_enabled(slot):
+                continue
+            if zone is not None and not zone.is_slot_enabled(slot):
+                continue
+            candidates.append((self.get_slot_start_time(slot), slot))
+        if not candidates:
+            return None
+        candidates.sort(key=lambda item: item[0])
+        passed = [slot for start_t, slot in candidates if start_t <= now_time]
+        return passed[-1] if passed else candidates[-1][1]
+
+    def get_current_schedule_preset(self) -> str:
+        """Return current global schedule slot preset."""
+        return self.get_current_schedule_preset_for_zone(None) or SLOT_1
+
+    async def async_set_schedule_enabled(
+        self, enabled: bool, entity_id: str | None = None, context: Context | None = None
+    ) -> None:
+        """Enable or disable the automatic 4-slot schedule."""
+        self.schedule_enabled = enabled
+        self.persist_config_option(CONF_SCHEDULE_ENABLED, enabled)
+        if enabled:
+            for zone in self.zones.values():
+                zone.last_scheduled_period = None
+        self._last_trigger_context = context
+        self.apply_dynamic_config_visibility()
+        self._notify_listeners()
+        state_str = "on" if enabled else "off"
+        detail = (
+            "programmazione fasce orarie attiva"
+            if enabled
+            else "programmazione fasce orarie disattivata"
+        )
+        await self.async_record_action(
+            entity_id=entity_id,
+            action_desc=f"-> {state_str}, {detail}",
+            context=context,
+            level=NOTIFY_LEVEL_INFO,
+        )
+        await self.async_evaluate()
 
     def get_zone_id_by_name(self, zone_name: str) -> str | None:
         """Find a zone_id from its friendly name."""
@@ -363,12 +578,15 @@ class SmartZoneHeatingCoordinator(
             self._unsub_state_listener = None
 
         tracked_entities: set[str] = {self.heater_entity}
-        if self.power_sensor:
+        if self.use_power_sensor and self.power_sensor:
             tracked_entities.add(self.power_sensor)
         for zone in self.zones.values():
             tracked_entities.add(zone.valve_entity)
             if zone.temp_sensor:
                 tracked_entities.add(zone.temp_sensor)
+            for window_eid in zone.window_sensors:
+                if window_eid:
+                    tracked_entities.add(window_eid)
 
         self._unsub_state_listener = async_track_state_change_event(
             self.hass,
@@ -386,10 +604,14 @@ class SmartZoneHeatingCoordinator(
             "_unsub_startup_grace",
             "_unsub_unavail_confirm",
             "_unsub_periodic_tick",
+            "_unsub_repeat_timer",
         ):
             if unsub := getattr(self, unsub_attr, None):
                 unsub()
                 setattr(self, unsub_attr, None)
+        for unsub in self._unsub_window_timers.values():
+            unsub()
+        self._unsub_window_timers.clear()
 
     def _read_sensor_float(self, entity_id: str | None) -> tuple[float | None, bool]:
         """Read float value from sensor/input_number. Returns (value, is_available)."""
@@ -402,6 +624,41 @@ class SmartZoneHeatingCoordinator(
             return float(state.state), True
         except (ValueError, TypeError):
             return None, False
+
+    def _is_entity_on(self, entity_id: str | None) -> bool:
+        """Return True if entity exists and its state is STATE_ON."""
+        if not entity_id:
+            return False
+        state = self.hass.states.get(entity_id)
+        return state is not None and state.state == STATE_ON
+
+    def has_open_window(self, zone: ZoneRuntimeState) -> bool:
+        """Return True if window control is enabled for zone and at least one window is open."""
+        if not zone.window_enabled or not zone.window_sensors:
+            return False
+        return any(self._is_entity_on(eid) for eid in zone.window_sensors)
+
+    def _cancel_window_timer(self, zone: ZoneRuntimeState) -> None:
+        """Cancel any active window-open countdown timer for zone."""
+        if unsub := self._unsub_window_timers.pop(zone.zone_id, None):
+            unsub()
+        zone.window_timer_until = None
+
+    def _start_window_timer(self, zone: ZoneRuntimeState, now: datetime) -> None:
+        """Start configurable countdown timer before turning off a heating zone with an open window."""
+        self._cancel_window_timer(zone)
+        delay_seconds = max(1, zone.window_delay_minutes) * 60
+        zone.window_timer_until = now + timedelta(seconds=delay_seconds)
+
+        @callback
+        def _on_window_timer_expired(_now: datetime) -> None:
+            self._unsub_window_timers.pop(zone.zone_id, None)
+            if not self._is_stopping and not self.hass.is_stopping:
+                self.hass.async_create_task(self.async_evaluate())
+
+        self._unsub_window_timers[zone.zone_id] = async_call_later(
+            self.hass, delay_seconds, _on_window_timer_expired
+        )
 
     def _is_entity_available(self, entity_id: str | None) -> bool:
         """Check if a switch/sensor entity exists and is not unavailable."""
@@ -449,38 +706,10 @@ class SmartZoneHeatingCoordinator(
 
     @callback
     def _async_periodic_tick(self, _now: datetime) -> None:
-        """Periodic check to update Day/Night schedule transitions and cooldown timer."""
+        """Periodic check to update 4-slot schedule transitions and cooldown timer."""
         if self._is_stopping or self.hass.is_stopping:
             return
         self.hass.async_create_task(self.async_evaluate())
-
-    async def async_set_zone_temp_sensor(
-        self,
-        zone_id: str,
-        sensor_entity_id: str,
-        select_entity_id: str | None = None,
-        context: Context | None = None,
-    ) -> None:
-        """Change the active temperature sensor for a zone on the fly."""
-        zone = self.zones.get(zone_id)
-        if not zone:
-            return
-        old_sensor = zone.temp_sensor
-        zone.temp_sensor = sensor_entity_id
-        self.persist_zones_config()
-        self._last_trigger_context = context
-        self._resubscribe_listeners()
-        self.current_eval_context = context
-        self._notify_listeners()
-        self.current_eval_context = None
-        new_label = self.friendly_entity_label(sensor_entity_id)
-        old_label = self.friendly_entity_label(old_sensor)
-        await self.async_record_action(
-            entity_id=select_entity_id,
-            action_desc=f"-> {new_label}, cambio sensore {zone.name} ({old_label} -> {new_label})",
-            context=context,
-        )
-        await self.async_evaluate()
 
     async def async_set_global_away(
         self, away: bool, entity_id: str | None = None, context: Context | None = None
@@ -488,17 +717,30 @@ class SmartZoneHeatingCoordinator(
         """Set or clear Away mode across all zones."""
         self.global_away_mode = away
         self._last_trigger_context = context
-        target_preset = PRESET_AWAY if away else self.get_current_schedule_preset()
         for zone in self.zones.values():
+            target_preset = (
+                PRESET_AWAY
+                if away
+                else (
+                    self.get_current_schedule_preset_for_zone(zone)
+                    or self.get_current_schedule_preset()
+                )
+            )
             zone.apply_preset(target_preset)
         self.current_eval_context = context
         self._notify_listeners()
         self.current_eval_context = None
         state_str = "on" if away else "off"
+        desc = (
+            "preset tutte le zone -> Fuori Casa"
+            if away
+            else "ripristino fasce orarie su tutte le zone"
+        )
         await self.async_record_action(
             entity_id=entity_id,
-            action_desc=f"-> {state_str}, preset tutte le zone -> {target_preset}",
+            action_desc=f"-> {state_str}, {desc}",
             context=context,
+            level=NOTIFY_LEVEL_INFO,
         )
         await self.async_evaluate()
 
@@ -534,32 +776,64 @@ class SmartZoneHeatingCoordinator(
         if not self.use_separate_manual_zone:
             self.manual_safety_zone_id = self.cooldown_zone_id
 
+    def _apply_zone_schedule_transition(self, zone: ZoneRuntimeState) -> str | None:
+        """Advance a single zone's scheduled slot; return new slot if notified."""
+        if not zone.zone_schedule_enabled:
+            return None
+        current_period = self.get_current_schedule_preset_for_zone(zone)
+        if current_period is None or current_period == zone.last_scheduled_period:
+            return None
+        prev_period = zone.last_scheduled_period
+        zone.last_scheduled_period = current_period
+        if zone.preset_mode == PRESET_AWAY or self.global_away_mode:
+            return None
+        zone.apply_preset(current_period)
+        return current_period if prev_period is not None else None
+
+    async def _async_record_schedule_transitions(
+        self,
+        transitioned: list[tuple[ZoneRuntimeState, str]],
+        eval_ctx: Context,
+    ) -> None:
+        """Notify listeners and log an info entry when schedule slots change."""
+        self.current_eval_context = eval_ctx
+        self._notify_listeners()
+        self.current_eval_context = None
+        slots_unique = {slot for _, slot in transitioned}
+        main_slot = (
+            self.get_slot_name(next(iter(slots_unique)))
+            if len(slots_unique) == 1
+            else "cambio fascia"
+        )
+        details = ", ".join(
+            f"{z.name}: {self.get_slot_name(slot)} ({fmt_temp(z.target_temp)}°C)"
+            for z, slot in transitioned
+        )
+        await self.async_record_action(
+            entity_id=None,
+            action_desc=f"fascia oraria -> {main_slot} ({details})",
+            context=eval_ctx,
+            level=NOTIFY_LEVEL_INFO,
+        )
+
     async def _async_check_schedule_transition(self, eval_ctx: Context) -> None:
-        """Apply Day/Night preset transition when schedule_enabled is active."""
-        current_period = self.get_current_schedule_preset()
-        if not self.schedule_enabled or current_period == self._last_scheduled_period:
+        """Apply 4-slot preset transition when schedule_enabled is active."""
+        if not self.schedule_enabled:
             return
-        prev_period = self._last_scheduled_period
-        self._last_scheduled_period = current_period
-        for zone in self.zones.values():
-            if zone.preset_mode != PRESET_AWAY and not self.global_away_mode:
-                zone.apply_preset(current_period)
-        if prev_period is not None:
-            self.current_eval_context = eval_ctx
-            self._notify_listeners()
-            self.current_eval_context = None
-            await self.async_record_action(
-                entity_id=None,
-                action_desc=f"fascia oraria -> {current_period}",
-                context=eval_ctx,
-            )
+        transitioned = [
+            (zone, new_slot)
+            for zone in self.zones.values()
+            if (new_slot := self._apply_zone_schedule_transition(zone)) is not None
+        ]
+        if transitioned:
+            await self._async_record_schedule_transitions(transitioned, eval_ctx)
 
     def _check_heater_and_power(self, unavailable: list[str]) -> tuple[bool, bool]:
         """Check heater switch and optional power sensor availability."""
         if not self._is_entity_available(self.heater_entity):
             unavailable.append(self.heater_entity)
 
-        power_sensor_configured = bool(self.power_sensor)
+        power_sensor_configured = bool(self.use_power_sensor and self.power_sensor)
         if not power_sensor_configured:
             self.current_power_watt = None
             return False, False
@@ -570,9 +844,8 @@ class SmartZoneHeatingCoordinator(
             unavailable.append(self.power_sensor)
         return True, power_ok
 
-    def _evaluate_zone_heat_requests(self, unavailable: list[str]) -> bool:
-        """Update current_temp and hysteresis heat request for all zones."""
-        any_heating = False
+    def _evaluate_zone_heat_requests(self, unavailable: list[str]) -> None:
+        """Update current_temp and cold/hot tolerance heat requests for all zones."""
         for zone in self.zones.values():
             valve_ok = self._is_entity_available(zone.valve_entity)
             if not valve_ok:
@@ -584,15 +857,20 @@ class SmartZoneHeatingCoordinator(
                 unavailable.append(zone.temp_sensor)
 
             zone.forced_open_reason = None
-            self._update_single_zone_request(zone, valve_available=valve_ok)
-            if zone.requesting_heat:
-                any_heating = True
-        return any_heating
+            open_block = self.has_open_window(zone) and not zone.requesting_heat
+            self._update_single_zone_request(
+                zone,
+                valve_available=valve_ok,
+                allow_start=not (zone.window_inhibited or open_block),
+            )
 
     def _update_single_zone_request(
-        self, zone: ZoneRuntimeState, valve_available: bool = True
+        self,
+        zone: ZoneRuntimeState,
+        valve_available: bool = True,
+        allow_start: bool = True,
     ) -> None:
-        """Apply hysteresis threshold to a single zone's heat request (requires available valve)."""
+        """Apply cold/hot tolerance thresholds to a single zone's heat request (requires available valve)."""
         if (
             not zone.hvac_mode_enabled
             or zone.current_temp is None
@@ -601,10 +879,128 @@ class SmartZoneHeatingCoordinator(
             zone.requesting_heat = False
             return
         if zone.requesting_heat:
-            if zone.current_temp >= zone.target_temp + self.hysteresis:
+            if zone.current_temp >= zone.target_temp + self.hot_tolerance:
                 zone.requesting_heat = False
-        elif zone.current_temp <= zone.target_temp - self.hysteresis:
-            zone.requesting_heat = True
+        elif allow_start:
+            should_start = (
+                zone.current_temp < zone.target_temp
+                if self.cold_tolerance <= 0.0 and self.hot_tolerance <= 0.0
+                else zone.current_temp <= zone.target_temp - self.cold_tolerance
+            )
+            if should_start:
+                zone.requesting_heat = True
+
+    async def _async_evaluate_single_zone_window(
+        self, zone: ZoneRuntimeState, now: datetime, eval_ctx: Context
+    ) -> None:
+        """Evaluate window sensor group and immediate/timed thermostat inhibition for one zone."""
+        zone.open_window_entities = [
+            eid for eid in zone.window_sensors if self._is_entity_on(eid)
+        ]
+        zone.any_window_open = zone.window_enabled and len(zone.open_window_entities) > 0
+        open_labels = ", ".join(
+            self.friendly_entity_label(eid) for eid in zone.open_window_entities
+        )
+
+        if zone.any_window_open:
+            await self._async_handle_open_window(zone, now, eval_ctx, open_labels)
+        else:
+            await self._async_handle_closed_windows(zone, eval_ctx)
+
+    async def _async_handle_open_window(
+        self,
+        zone: ZoneRuntimeState,
+        now: datetime,
+        eval_ctx: Context,
+        open_labels: str,
+    ) -> None:
+        """Inhibit idle zone immediately, or start/check countdown timer if zone is heating."""
+        if not zone.requesting_heat:
+            was_timer_active = zone.window_timer_until is not None
+            self._cancel_window_timer(zone)
+            zone.window_inhibited = True
+            if zone.hvac_mode_enabled:
+                zone.window_paused_hvac = True
+                zone.hvac_mode_enabled = False
+                reason = (
+                    f"finestra aperta e riscaldamento terminato: spegnimento termostato {zone.name}"
+                    if was_timer_active
+                    else f"finestra aperta con riscaldamento spento: spegnimento termostato {zone.name}"
+                )
+                await self.async_record_action(
+                    entity_id=zone.climate_entity_id,
+                    action_desc=f"-> off, {reason} ({open_labels})",
+                    context=eval_ctx,
+                    level=NOTIFY_LEVEL_WARNING,
+                )
+                self.mark_alert_sent(f"window:{zone.zone_id}", now)
+            return
+
+        if zone.window_timer_until is None:
+            self._start_window_timer(zone, now)
+            await self.async_record_action(
+                entity_id=zone.climate_entity_id,
+                action_desc=(
+                    f"-> finestra aperta, {zone.name} in riscaldamento: "
+                    f"spegnimento tra {zone.window_delay_minutes} min ({open_labels})"
+                ),
+                context=eval_ctx,
+                level=NOTIFY_LEVEL_WARNING,
+            )
+            self.mark_alert_sent(f"window:{zone.zone_id}", now)
+            return
+
+        if now >= zone.window_timer_until:
+            self._cancel_window_timer(zone)
+            if zone.hvac_mode_enabled:
+                zone.window_paused_hvac = True
+            zone.hvac_mode_enabled = False
+            zone.requesting_heat = False
+            zone.window_inhibited = True
+            await self.async_record_action(
+                entity_id=zone.climate_entity_id,
+                action_desc=(
+                    f"-> off, finestra aperta da {zone.window_delay_minutes} min: "
+                    f"spegnimento termostato {zone.name} ({open_labels})"
+                ),
+                context=eval_ctx,
+                level=NOTIFY_LEVEL_WARNING,
+            )
+            self.mark_alert_sent(f"window:{zone.zone_id}", now)
+
+    async def _async_handle_closed_windows(
+        self, zone: ZoneRuntimeState, eval_ctx: Context
+    ) -> None:
+        """Cancel pending window timer and restore thermostat HEAT if paused by open window."""
+        self.clear_alert(f"window:{zone.zone_id}")
+        if zone.window_timer_until is not None:
+            self._cancel_window_timer(zone)
+            await self.async_record_action(
+                entity_id=zone.climate_entity_id,
+                action_desc=f"-> finestre chiuse, annullato spegnimento programmato ({zone.name})",
+                context=eval_ctx,
+                level=NOTIFY_LEVEL_INFO,
+            )
+        if zone.window_inhibited:
+            zone.window_inhibited = False
+            if zone.window_paused_hvac:
+                zone.window_paused_hvac = False
+                zone.hvac_mode_enabled = True
+                valve_ok = self._is_entity_available(zone.valve_entity)
+                self._update_single_zone_request(zone, valve_available=valve_ok)
+                await self.async_record_action(
+                    entity_id=zone.climate_entity_id,
+                    action_desc=f"-> heat, finestre chiuse: riaccensione termostato {zone.name}",
+                    context=eval_ctx,
+                    level=NOTIFY_LEVEL_INFO,
+                )
+
+    async def _async_evaluate_windows(self, now: datetime, eval_ctx: Context) -> bool:
+        """Evaluate window states across all zones and return updated any_heating flag."""
+        for zone in self.zones.values():
+            await self._async_evaluate_single_zone_window(zone, now, eval_ctx)
+        self._sync_master_and_away_flags()
+        return any(z.requesting_heat for z in self.zones.values())
 
     @callback
     def _schedule_unavail_confirm(self, delay: float = 5.5) -> None:
@@ -716,6 +1112,36 @@ class SmartZoneHeatingCoordinator(
             detail = f"{self.cooldown_remaining_minutes} min"
         return f"Smaltimento: {cd_zone} ({detail})"
 
+    def _window_paused_zone_names(self) -> str:
+        """Return comma-separated names of zones currently paused by windows."""
+        return ", ".join(
+            z.name for z in self.zones.values() if z.window_paused_hvac
+        )
+
+    def _compute_idle_or_disabled_state(self, prob_labels: str) -> str:
+        """Format non-heating, non-cooldown system status."""
+        if self.manual_safety_active:
+            saf_zone = self.get_zone_name(self.manual_safety_zone_id) or ""
+            w_val = (
+                f"{self.current_power_watt:.0f}W"
+                if self.current_power_watt is not None
+                else ""
+            )
+            return f"Accensione manuale: {saf_zone} ({w_val})"
+
+        window_paused_names = self._window_paused_zone_names()
+        if not self.master_enabled:
+            return (
+                f"Inibito (Finestra: {window_paused_names})"
+                if window_paused_names
+                else STATE_DISABLED
+            )
+        if self.problem_detected:
+            return f"Problema: {prob_labels}"
+        if window_paused_names:
+            return f"Inattivo (Finestra: {window_paused_names})"
+        return "Inattivo (Fuori Casa)" if self.global_away_mode else STATE_IDLE
+
     def _compute_system_state_string(
         self, any_heating: bool, cooldown_mode: str | None
     ) -> str:
@@ -732,22 +1158,8 @@ class SmartZoneHeatingCoordinator(
                 state_str = f"{state_str} (⚠️ Problema: {prob_labels})"
         elif cooldown_mode in ("power", "timer"):
             state_str = self._format_cooldown_state(cooldown_mode)
-        elif self.manual_safety_active:
-            saf_zone = self.get_zone_name(self.manual_safety_zone_id) or ""
-            w_val = (
-                f"{self.current_power_watt:.0f}W"
-                if self.current_power_watt is not None
-                else ""
-            )
-            state_str = f"Accensione manuale: {saf_zone} ({w_val})"
-        elif not self.master_enabled:
-            state_str = STATE_DISABLED
-        elif self.problem_detected:
-            state_str = f"Problema: {prob_labels}"
         else:
-            state_str = (
-                "Inattivo (Fuori Casa)" if self.global_away_mode else STATE_IDLE
-            )
+            state_str = self._compute_idle_or_disabled_state(prob_labels)
 
         return state_str[:247] + "..." if len(state_str) > 250 else state_str
 
@@ -793,6 +1205,8 @@ class SmartZoneHeatingCoordinator(
             return True, zone.forced_open_reason
 
         if not zone.hvac_mode_enabled:
+            if zone.window_inhibited:
+                return False, f"Termostato {zone.name} off (finestra aperta)"
             return False, f"Termostato {zone.name} off"
         if zone.current_temp is None:
             return False, f"sensore {self.friendly_entity_label(zone.temp_sensor)} indisponibile"
@@ -891,9 +1305,10 @@ class SmartZoneHeatingCoordinator(
         power_sensor_configured, power_sensor_available = self._check_heater_and_power(
             unavailable
         )
-        any_heating = self._evaluate_zone_heat_requests(unavailable)
+        self._evaluate_zone_heat_requests(unavailable)
 
         now = dt_util.utcnow()
+        any_heating = await self._async_evaluate_windows(now, eval_ctx)
         use_watt_for_cooldown = self.use_power_sensor and power_sensor_configured
         cooldown_mode = await self._async_evaluate_cooldown(
             any_heating, use_watt_for_cooldown, power_sensor_available, now, trigger_ctx
@@ -904,6 +1319,7 @@ class SmartZoneHeatingCoordinator(
             cooldown_mode,
             power_sensor_configured,
             power_sensor_available,
+            now,
             trigger_ctx,
         )
 
@@ -930,8 +1346,9 @@ class SmartZoneHeatingCoordinator(
         self.current_eval_context = None
 
         await self._async_emit_problem_logbook_entries(
-            newly_unavailable, newly_restored, eval_ctx
+            newly_unavailable, newly_restored, eval_ctx, now=now
         )
+        await self._async_process_repeat_notifications(now)
 
         await self._async_actuate_valves_and_heater(
             any_heating, valve_commands, trigger_ctx, eval_ctx

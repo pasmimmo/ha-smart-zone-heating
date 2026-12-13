@@ -11,6 +11,7 @@ from homeassistant.util import dt as dt_util
 from .const import (
     GENERATOR_PHASE_LABELS,
     NOTIFY_LEVEL_DEBUG,
+    NOTIFY_LEVEL_INFO,
     NOTIFY_LEVEL_WARNING,
     GeneratorPhase,
 )
@@ -46,6 +47,14 @@ class CoordinatorGeneratorLifecycleMixin:
 
     def get_zone_name(self, zone_id: str | None) -> str | None:
         """Implemented by Coordinator."""
+        raise NotImplementedError
+
+    def mark_alert_sent(self, alert_key: str, when: datetime) -> None:
+        """Implemented by CoordinatorNotificationMixin."""
+        raise NotImplementedError
+
+    def clear_alert(self, alert_key: str) -> None:
+        """Implemented by CoordinatorNotificationMixin."""
         raise NotImplementedError
 
     async def async_record_action(
@@ -145,6 +154,7 @@ class CoordinatorGeneratorLifecycleMixin:
                 entity_id=self.heater_entity,
                 action_desc=f"-> smaltimento calore, avvio smaltimento su {cooldown_zone_name} ({self.cooldown_minutes} min)",
                 context=trigger_ctx,
+                level=NOTIFY_LEVEL_INFO,
             )
 
         if not self.in_cooldown or self.cooldown_zone_id not in self.zones:
@@ -180,6 +190,7 @@ class CoordinatorGeneratorLifecycleMixin:
                 f"< {fmt_temp(self.power_threshold_watt)}W)"
             ),
             context=trigger_ctx,
+            level=NOTIFY_LEVEL_INFO,
         )
         return None
 
@@ -203,6 +214,7 @@ class CoordinatorGeneratorLifecycleMixin:
                 context=trigger_ctx,
                 level=NOTIFY_LEVEL_WARNING,
             )
+            self.mark_alert_sent("cooldown_fallback", now)
 
         if self.cooldown_until is not None and now < self.cooldown_until:
             return "timer"
@@ -212,6 +224,7 @@ class CoordinatorGeneratorLifecycleMixin:
             entity_id=self.heater_entity,
             action_desc=f"-> spento, fine smaltimento calore (scaduto timer {self.cooldown_minutes} min)",
             context=trigger_ctx,
+            level=NOTIFY_LEVEL_INFO,
         )
         return None
 
@@ -221,6 +234,7 @@ class CoordinatorGeneratorLifecycleMixin:
         cooldown_mode: str | None,
         power_sensor_configured: bool,
         power_sensor_available: bool,
+        now: datetime,
         trigger_ctx: Context | None,
     ) -> None:
         """Evaluate Manual Ignition Detection (> threshold W while thermostats are idle)."""
@@ -249,11 +263,13 @@ class CoordinatorGeneratorLifecycleMixin:
                 context=trigger_ctx,
                 level=NOTIFY_LEVEL_WARNING,
             )
+            self.mark_alert_sent("manual_safety", now)
         elif (
             not self.manual_safety_active
             and self._was_manual_safety_active
             and not any_heating
         ):
+            self.clear_alert("manual_safety")
             await self.async_record_action(
                 entity_id=self.power_sensor,
                 action_desc=(
@@ -261,7 +277,10 @@ class CoordinatorGeneratorLifecycleMixin:
                     f"< {fmt_temp(self.power_threshold_watt)}W)"
                 ),
                 context=trigger_ctx,
+                level=NOTIFY_LEVEL_INFO,
             )
+        elif not self.manual_safety_active:
+            self.clear_alert("manual_safety")
         self._was_manual_safety_active = self.manual_safety_active
 
     def _update_generator_phase(

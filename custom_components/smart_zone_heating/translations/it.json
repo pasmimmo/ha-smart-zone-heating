@@ -1,57 +1,92 @@
 {
   "config": {
+    "error": {
+      "empty_slot_name": "Il nome della fascia non può essere vuoto.",
+      "reserved_slot_name": "Questo nome è riservato dal sistema (usa un nome diverso da 'Nessuno' o 'Fuori Casa').",
+      "duplicate_slot_name": "Ogni fascia deve avere un nome univoco."
+    },
     "step": {
       "user": {
         "title": "Passo 1: Configurazione Termostati e Zone",
-        "description": "Imposta il nome dell'impianto, il numero di zone termiche, l'isteresi e il ciclo automatico Giorno/Notte.",
+        "description": "Imposta il nome dell'impianto, il numero di zone termiche, le tolleranze caldo/freddo e la programmazione automatica a 4 fasce personalizzabili.\n\n[📖 Guida Passo 1]({doc_url})",
         "data": {
           "system_name": "Nome dell'impianto",
           "zone_count": "Numero di zone termiche",
-          "hysteresis": "Isteresi termostati (°C)",
-          "schedule_enabled": "Abilita ciclo orario Giorno / Notte"
+          "cold_tolerance": "Tolleranza freddo (°C)",
+          "hot_tolerance": "Tolleranza caldo (°C)",
+          "schedule_enabled": "Abilita programmazione oraria a 4 fasce"
         },
         "data_description": {
           "system_name": "Nome identificativo del dispositivo in Home Assistant.",
           "zone_count": "Quante zone o piani (valvole indipendenti) vuoi gestire.",
-          "hysteresis": "Tolleranza in °C prima di accendere o spegnere il riscaldamento (default 0.3 °C).",
-          "schedule_enabled": "Se attivo, nel passo successivo potrai impostare gli orari di cambio Giorno e Notte."
+          "cold_tolerance": "Scarto in °C sotto il target prima di accendere il riscaldamento (default 0.3 °C).",
+          "hot_tolerance": "Scarto in °C sopra il target prima di spegnere il riscaldamento (default 0.3 °C).",
+          "schedule_enabled": "Se attivo, nel passo successivo potrai personalizzare nome, attivazione e orario delle 4 fasce."
         }
       },
       "schedule_hours": {
-        "title": "Passo 1b: Orari Ciclo Giorno / Notte",
-        "description": "Imposta gli orari di inizio per la fascia Giorno e la fascia Notte.",
+        "title": "Passo 1b: Fasce Orarie (Fascia 1..4 Personalizzabili)",
+        "description": "Scegli quali fasce usare (anche solo in parte), assegna un nome personalizzato (es. Mattina, Pomeriggio, Sera, Notte) e imposta l'orario di inizio.\n\n[📖 Guida Fasce Orarie]({doc_url})",
         "data": {
-          "day_start_time": "Ora inizio Giorno",
-          "night_start_time": "Ora inizio Notte"
+          "slot_1_enabled": "Abilita Fascia 1",
+          "slot_1_name": "Nome Fascia 1",
+          "slot_1_start_time": "Ora inizio Fascia 1",
+          "slot_2_enabled": "Abilita Fascia 2",
+          "slot_2_name": "Nome Fascia 2",
+          "slot_2_start_time": "Ora inizio Fascia 2",
+          "slot_3_enabled": "Abilita Fascia 3",
+          "slot_3_name": "Nome Fascia 3",
+          "slot_3_start_time": "Ora inizio Fascia 3",
+          "slot_4_enabled": "Abilita Fascia 4",
+          "slot_4_name": "Nome Fascia 4",
+          "slot_4_start_time": "Ora inizio Fascia 4"
         },
         "data_description": {
-          "day_start_time": "Orario in cui i termostati passano automaticamente al profilo Giorno.",
-          "night_start_time": "Orario in cui i termostati passano automaticamente al profilo Notte."
+          "slot_1_enabled": "Attiva o disattiva la Fascia 1 nella programmazione automatica.",
+          "slot_1_name": "Nome visualizzato sul termostato per la Fascia 1.",
+          "slot_1_start_time": "Orario di inizio della Fascia 1.",
+          "slot_2_enabled": "Attiva o disattiva la Fascia 2 nella programmazione automatica.",
+          "slot_2_name": "Nome visualizzato sul termostato per la Fascia 2.",
+          "slot_2_start_time": "Orario di inizio della Fascia 2.",
+          "slot_3_enabled": "Attiva o disattiva la Fascia 3 nella programmazione automatica.",
+          "slot_3_name": "Nome visualizzato sul termostato per la Fascia 3.",
+          "slot_3_start_time": "Orario di inizio della Fascia 3.",
+          "slot_4_enabled": "Attiva o disattiva la Fascia 4 nella programmazione automatica.",
+          "slot_4_name": "Nome visualizzato sul termostato per la Fascia 4.",
+          "slot_4_start_time": "Orario di inizio della Fascia 4."
         }
       },
       "zone": {
-        "title": "Passo 2: Termostato Zona {zone_num} di {zone_total}",
-        "description": "Configura la valvola di zona, il sensore di temperatura e le temperature target dei 3 profili.",
+        "title": "Passo 2: Termostato e Finestre Zona {zone_num} di {zone_total}",
+        "description": "Fasce: 1) {slot_1_info} · 2) {slot_2_info} · 3) {slot_3_info} · 4) {slot_4_info}.\nConfigura valvola, sensore di temperatura, temperature fisse e sensori finestre.\n\n[📖 Guida Configurazione Zona]({doc_url})",
         "data": {
           "zone_name": "Nome della zona",
           "valve_entity": "Switch valvola di zona",
           "temp_sensor": "Sensore di temperatura",
-          "temp_day": "Temperatura Giorno (°C)",
-          "temp_night": "Temperatura Notte (°C)",
-          "temp_away": "Temperatura Fuori Casa (°C)"
+          "temp_slot_1": "Temperatura Fascia 1 (°C)",
+          "temp_slot_2": "Temperatura Fascia 2 (°C)",
+          "temp_slot_3": "Temperatura Fascia 3 (°C)",
+          "temp_slot_4": "Temperatura Fascia 4 (°C)",
+          "temp_away": "Temperatura Fuori Casa (°C)",
+          "window_sensors": "Gruppo sensori finestre del piano (opzionale)",
+          "window_delay_minutes": "Ritardo spegnimento finestra aperta (minuti)"
         },
         "data_description": {
           "zone_name": "Es. Piano 1, Piano 2, Zona Giorno o Zona Notte.",
           "valve_entity": "Lo switch che apre e chiude l'elettrovalvola di questa zona.",
           "temp_sensor": "Il termometro che rileva la temperatura ambiente di questa zona.",
-          "temp_day": "Temperatura target quando è attivo il profilo Giorno.",
-          "temp_night": "Temperatura target quando è attivo il profilo Notte.",
-          "temp_away": "Temperatura target ridotta quando è attiva la modalità Fuori Casa."
+          "temp_slot_1": "Temperatura fissa per la Fascia 1.",
+          "temp_slot_2": "Temperatura fissa per la Fascia 2.",
+          "temp_slot_3": "Temperatura fissa per la Fascia 3.",
+          "temp_slot_4": "Temperatura fissa per la Fascia 4.",
+          "temp_away": "Temperatura fissa ridotta quando è attiva la modalità Fuori Casa.",
+          "window_sensors": "Seleziona uno o più sensori finestra/porta (o un gruppo binary_sensor) per questo piano.",
+          "window_delay_minutes": "Se il riscaldamento è acceso quando apri la finestra, attende questi minuti prima di spegnere il termostato (default 30 min)."
         }
       },
       "heater_and_safety": {
-        "title": "Impostazioni Avanzate — 1. Generatore e Smaltimento",
-        "description": "Configura il generatore di calore comune, il controllo esclusivo sugli switch e lo smaltimento del calore residuo.",
+        "title": "Passo 3: Generatore di Calore e Smaltimento",
+        "description": "Configura il generatore di calore comune, il controllo esclusivo sugli switch e lo smaltimento del calore residuo.\n\n[📖 Guida Generatore e Sicurezza]({doc_url})",
         "data": {
           "heater_entity": "Generatore di calore comune",
           "exclusive_control": "Controllo esclusivo degli switch",
@@ -64,8 +99,8 @@
         }
       },
       "cooldown": {
-        "title": "Impostazioni Avanzate — 2. Smaltimento Calore e Stima Ciclo Vita",
-        "description": "Scegli la valvola da aprire in fase di smaltimento e se attivare la stima del ciclo vita del generatore tramite Watt.",
+        "title": "Passo 3.1: Smaltimento Calore e Stima Ciclo Vita",
+        "description": "Scegli la valvola da aprire in fase di smaltimento e se attivare la stima del ciclo vita del generatore tramite Watt.\n\n[📖 Guida Smaltimento Calore]({doc_url})",
         "data": {
           "cooldown_zone_id": "Valvola di smaltimento calore",
           "use_power_sensor": "Attiva stima ciclo vita generatore tramite Watt",
@@ -78,8 +113,8 @@
         }
       },
       "power_sensor": {
-        "title": "Impostazioni Avanzate — 2.1 Stima Ciclo Vita Generatore (Watt)",
-        "description": "Configura il sensore di potenza e la soglia per stimare il ciclo di funzionamento del generatore.",
+        "title": "Passo 3.2: Stima Ciclo Vita Generatore (Watt)",
+        "description": "Configura il sensore di potenza e la soglia per stimare il ciclo di funzionamento del generatore.\n\n[📖 Guida Sensore Watt]({doc_url})",
         "data": {
           "power_sensor": "Selettore sensore potenza (Watt)",
           "power_threshold_watt": "Soglia funzionamento in Watt",
@@ -92,8 +127,8 @@
         }
       },
       "manual_safety": {
-        "title": "Impostazioni Avanzate — 3. Rilevamento Accensione Manuale",
-        "description": "Rileva tramite il sensore Watt se il generatore viene acceso manualmente mentre i termostati sono spenti.",
+        "title": "Passo 3.3: Rilevamento Accensione Manuale",
+        "description": "Rileva tramite il sensore Watt se il generatore viene acceso manualmente mentre i termostati sono spenti.\n\n[📖 Guida Accensione Manuale]({doc_url})",
         "data": {
           "manual_safety_enabled": "Attiva rilevamento accensione manuale",
           "use_separate_manual_zone": "Usa una valvola diversa per l'accensione manuale"
@@ -103,131 +138,222 @@
           "use_separate_manual_zone": "Se disattivato usa la stessa valvola dello smaltimento calore; se attivo potrai scegliere una valvola dedicata."
         }
       },
-      "manual_safety_no_watt": {
-        "title": "Impostazioni Avanzate — 3. Rilevamento Accensione Manuale",
-        "description": "⚠️ **Sensore Watt richiesto:** Non avendo attivato un sensore di potenza in Watt nello smaltimento calore, per rilevare l'accensione manuale è necessario configurare un sensore in Watt.",
-        "data": {
-          "manual_safety_enabled": "Attiva rilevamento accensione manuale (configura sensore Watt)"
-        },
-        "data_description": {
-          "manual_safety_enabled": "Attiva se vuoi selezionare nel passo successivo il sensore in Watt e la valvola di sicurezza; lascia disattivato per terminare."
-        }
-      },
-      "manual_watt_setup": {
-        "title": "Impostazioni Avanzate — 3.1 Sensore Watt e Valvola Accensione Manuale",
-        "description": "Seleziona il sensore in Watt richiesto per rilevare l'accensione manuale e la valvola di sicurezza da aprire.",
-        "data": {
-          "power_sensor": "Selettore sensore potenza (Watt)",
-          "power_threshold_watt": "Soglia funzionamento in Watt",
-          "manual_safety_zone_id": "Valvola di sicurezza accensione manuale"
-        },
-        "data_description": {
-          "power_sensor": "Sensore in Watt che misura l'assorbimento elettrico del generatore di calore.",
-          "power_threshold_watt": "Superiore a questa soglia in Watt a termostati spenti, l'impianto viene considerato acceso manualmente.",
-          "manual_safety_zone_id": "Quale valvola di zona aprire automaticamente quando viene rilevata un'accensione manuale."
-        }
-      },
       "manual_zone": {
-        "title": "Impostazioni Avanzate — 3.1 Valvola Accensione Manuale",
-        "description": "Scegli quale valvola aprire quando viene rilevata un'accensione manuale del generatore.",
+        "title": "Passo 3.4: Valvola Accensione Manuale",
+        "description": "Scegli quale valvola aprire quando viene rilevata un'accensione manuale del generatore.\n\n[📖 Guida Valvola Sicurezza]({doc_url})",
         "data": {
           "manual_safety_zone_id": "Valvola di sicurezza accensione manuale"
         },
         "data_description": {
           "manual_safety_zone_id": "Quale valvola di zona aprire quando l'assorbimento supera la soglia in Watt a termostati spenti."
+        }
+      },
+      "notifications": {
+        "title": "Passo 4: Notifiche (Opzionale)",
+        "description": "Scegli opzionalmente il servizio di notifica, il livello minimo e l'eventuale ripetizione finché Errori o Warning restano attivi. Potrai modificarli in qualsiasi momento dall'ingranaggio Configura.\n\n[📖 Guida Notifiche]({doc_url})",
+        "data": {
+          "notify_service": "Servizio notifiche (notify.*)",
+          "notify_level": "Livello minimo notifiche",
+          "notify_repeat_enabled": "Ripeti avvisi finché non risolti",
+          "notify_error_repeat_minutes": "Ripetizione Errori / Problemi (minuti)",
+          "notify_warning_repeat_minutes": "Ripetizione Warning (minuti)"
+        },
+        "data_description": {
+          "notify_service": "Seleziona un servizio notify.* (es. app mobile o persistent_notification) oppure lascia Off / None per disabilitarle.",
+          "notify_level": "Scegli la verbosità delle notifiche (solo Errori, Warning, Info operativi o Debug completo).",
+          "notify_repeat_enabled": "Se attivo, re-invia periodicamente gli avvisi di Errore e Warning finché la causa resta attiva.",
+          "notify_error_repeat_minutes": "Ogni quanti minuti ripetere una notifica di Errore / Problema non risolto (default 10 min; 0 = non ripetere).",
+          "notify_warning_repeat_minutes": "Ogni quanti minuti ripetere una notifica Warning ancora attiva (default 30 min; 0 = non ripetere)."
         }
       }
     }
   },
   "options": {
+    "error": {
+      "empty_slot_name": "Il nome della fascia non può essere vuoto.",
+      "reserved_slot_name": "Questo nome è riservato dal sistema (usa un nome diverso da 'Nessuno' o 'Fuori Casa').",
+      "duplicate_slot_name": "Ogni fascia deve avere un nome univoco.",
+      "power_sensor_required": "Seleziona un sensore di potenza in Watt oppure disattiva la stima via Watt."
+    },
     "step": {
       "init": {
-        "title": "Impostazioni Avanzate — 1. Generatore e Smaltimento",
-        "description": "Configura il generatore di calore comune, il controllo esclusivo sugli switch e lo smaltimento del calore residuo.",
+        "title": "Configurazione Impianto (Ingranaggio)",
+        "description": "Tutte le impostazioni dell'impianto sono raccolte qui in 6 sezioni dirette, per mantenere la pagina Dispositivo pulita con soli Controlli e Diagnostica.\n\n[📖 Manuale Completo (Sezioni 1–6)]({doc_url})",
+        "menu_options": {
+          "general_settings": "1. Generale, Tolleranze Caldo/Freddo e Controllo Esclusivo",
+          "generator_cooldown": "2. Generatore di Calore e Smaltimento Residuo",
+          "power_and_safety": "3. Sensore Watt, Ciclo Vita e Accensione Manuale",
+          "schedule_slots": "4. Fasce Orarie (Abilitazione, Nomi e Orari)",
+          "zones_select": "5. Zone / Piani (Sensori, Preset Fissi e Finestre)",
+          "notifications": "6. Notifiche e Livello Avvisi"
+        }
+      },
+      "general_settings": {
+        "title": "1. Generale, Tolleranze e Controllo Esclusivo",
+        "description": "Configura il nome del dispositivo, le soglie di tolleranza termica dei termostati e la protezione esclusiva degli switch fisici.\n\n[📖 Documentazione Sezione 1 — Generale e Tolleranze]({doc_url})",
+        "data": {
+          "system_name": "Nome dell'impianto",
+          "cold_tolerance": "Tolleranza freddo (°C)",
+          "hot_tolerance": "Tolleranza caldo (°C)",
+          "exclusive_control": "Controllo esclusivo degli switch"
+        },
+        "data_description": {
+          "system_name": "Nome visualizzato per dispositivo e integrazione in Home Assistant.",
+          "cold_tolerance": "Margine sotto il target in °C prima di avviare la richiesta di calore (default 0.3 °C).",
+          "hot_tolerance": "Margine sopra il target in °C oltre il quale fermare la richiesta di calore (default 0.3 °C).",
+          "exclusive_control": "Se attivo, nasconde gli switch fisici gestiti e annulla eventuali accensioni/spegnimenti manuali non conformi."
+        }
+      },
+      "generator_cooldown": {
+        "title": "2. Generatore di Calore e Smaltimento Residuo",
+        "description": "Configura lo switch del generatore comune e lo smaltimento del calore residuo post-spegnimento.\n\n[📖 Documentazione Sezione 2 — Generatore e Smaltimento]({doc_url})",
         "data": {
           "heater_entity": "Generatore di calore comune",
-          "exclusive_control": "Controllo esclusivo degli switch",
-          "cooldown_enabled": "Gestisci smaltimento calore"
-        },
-        "data_description": {
-          "heater_entity": "Seleziona lo switch (contatto pulito / relè) che comanda l'accensione del generatore di calore.",
-          "exclusive_control": "Se attivo, nasconde gli switch fisici in Home Assistant e annulla eventuali modifiche manuali non conformi.",
-          "cooldown_enabled": "Se attivo, mantiene aperta una valvola di zona dopo lo spegnimento del generatore per dissipare il calore residuo."
-        }
-      },
-      "cooldown": {
-        "title": "Impostazioni Avanzate — 2. Smaltimento Calore e Stima Ciclo Vita",
-        "description": "Scegli la valvola da aprire in fase di smaltimento e se attivare la stima del ciclo vita del generatore tramite Watt.",
-        "data": {
+          "cooldown_enabled": "Gestisci smaltimento calore residuo",
           "cooldown_zone_id": "Valvola di smaltimento calore",
-          "use_power_sensor": "Attiva stima ciclo vita generatore tramite Watt",
-          "cooldown_minutes": "Temporizzazione chiusura / fallback (minuti)"
+          "cooldown_minutes": "Timer chiusura / paracadute (minuti)"
         },
         "data_description": {
-          "cooldown_zone_id": "Quale valvola di zona mantenere aperta per far circolare l'acqua calda residua dopo lo spegnimento.",
-          "use_power_sensor": "Se attivo, stima le fasi del ciclo vita del generatore (Spento, In avvio, In funzione, Smaltimento calore) tramite un sensore in Watt.",
-          "cooldown_minutes": "Durata apertura valvola in minuti (se la stima via Watt è attiva, viene usato come fallback di sicurezza)."
+          "heater_entity": "Switch (relè / contatto pulito) che comanda l'accensione del generatore.",
+          "cooldown_enabled": "Se attivo, mantiene aperta una valvola di zona dopo lo spegnimento del generatore per dissipare il calore residuo.",
+          "cooldown_zone_id": "Quale valvola mantenere aperta durante la fase di smaltimento calore.",
+          "cooldown_minutes": "Durata massima di apertura valvola in minuti (usata come fallback di sicurezza se la stima via Watt è attiva)."
         }
       },
-      "power_sensor": {
-        "title": "Impostazioni Avanzate — 2.1 Stima Ciclo Vita Generatore (Watt)",
-        "description": "Configura il sensore di potenza e la soglia per stimare il ciclo di funzionamento del generatore.",
+      "power_and_safety": {
+        "title": "3. Sensore Watt, Ciclo Vita e Accensione Manuale",
+        "description": "Configura in un'unica schermata la stima del ciclo vita via Watt e la protezione automatica in caso di accensione manuale dal pannello fisico.\n\n[📖 Documentazione Sezione 3 — Sensore Watt e Sicurezza]({doc_url})",
         "data": {
-          "power_sensor": "Selettore sensore potenza (Watt)",
+          "use_power_sensor": "Abilita monitoraggio generatore via Watt",
+          "power_sensor": "Sensore potenza generatore (Watt)",
           "power_threshold_watt": "Soglia funzionamento in Watt",
-          "power_grace_seconds": "Attesa stabilizzazione lettura (secondi)"
-        },
-        "data_description": {
-          "power_sensor": "Seleziona il sensore in Watt (es. presa smart) che misura l'assorbimento elettrico del generatore.",
-          "power_threshold_watt": "Superiore a questa soglia in Watt il generatore è stimato in funzione; sotto questa soglia è considerato spento.",
-          "power_grace_seconds": "Secondi di attesa iniziale dopo lo spegnimento prima di controllare i Watt, per ignorare ritardi del sensore."
-        }
-      },
-      "manual_safety": {
-        "title": "Impostazioni Avanzate — 3. Rilevamento Accensione Manuale",
-        "description": "Rileva tramite il sensore Watt se il generatore viene acceso manualmente mentre i termostati sono spenti.",
-        "data": {
+          "power_grace_seconds": "Attesa stabilizzazione lettura (secondi)",
           "manual_safety_enabled": "Attiva rilevamento accensione manuale",
-          "use_separate_manual_zone": "Usa una valvola diversa per l'accensione manuale"
-        },
-        "data_description": {
-          "manual_safety_enabled": "Se il consumo supera la soglia in Watt a termostati spenti, apre automaticamente una valvola di sicurezza.",
-          "use_separate_manual_zone": "Se disattivato usa la stessa valvola dello smaltimento calore; se attivo potrai scegliere una valvola dedicata."
-        }
-      },
-      "manual_safety_no_watt": {
-        "title": "Impostazioni Avanzate — 3. Rilevamento Accensione Manuale",
-        "description": "⚠️ **Sensore Watt richiesto:** Non avendo attivato un sensore di potenza in Watt nello smaltimento calore, per rilevare l'accensione manuale è necessario configurare un sensore in Watt.",
-        "data": {
-          "manual_safety_enabled": "Attiva rilevamento accensione manuale (configura sensore Watt)"
-        },
-        "data_description": {
-          "manual_safety_enabled": "Attiva se vuoi selezionare nel passo successivo il sensore in Watt e la valvola di sicurezza; lascia disattivato per terminare."
-        }
-      },
-      "manual_watt_setup": {
-        "title": "Impostazioni Avanzate — 3.1 Sensore Watt e Valvola Accensione Manuale",
-        "description": "Seleziona il sensore in Watt richiesto per rilevare l'accensione manuale e la valvola di sicurezza da aprire.",
-        "data": {
-          "power_sensor": "Selettore sensore potenza (Watt)",
-          "power_threshold_watt": "Soglia funzionamento in Watt",
           "manual_safety_zone_id": "Valvola di sicurezza accensione manuale"
         },
         "data_description": {
-          "power_sensor": "Sensore in Watt che misura l'assorbimento elettrico del generatore di calore.",
-          "power_threshold_watt": "Superiore a questa soglia in Watt a termostati spenti, l'impianto viene considerato acceso manualmente.",
-          "manual_safety_zone_id": "Quale valvola di zona aprire automaticamente quando viene rilevata un'accensione manuale."
+          "use_power_sensor": "Stima le fasi del generatore (Spento, In avvio, In funzione, Smaltimento calore, Acceso manualmente) tramite consumo in Watt.",
+          "power_sensor": "Sensore elettrico in Watt associato al generatore (richiesto se il monitoraggio via Watt è attivo).",
+          "power_threshold_watt": "Soglia in Watt sopra cui il generatore è considerato acceso/attivo (default 10 W).",
+          "power_grace_seconds": "Secondi di attesa iniziale allo spegnimento prima di valutare i Watt (default 15 s).",
+          "manual_safety_enabled": "Se il consumo supera la soglia a termostati spenti, apre subito una valvola di sfogo e avvisa.",
+          "manual_safety_zone_id": "Valvola di zona da aprire automaticamente in caso di accensione manuale."
         }
       },
-      "manual_zone": {
-        "title": "Impostazioni Avanzate — 3.1 Valvola Accensione Manuale",
-        "description": "Scegli quale valvola aprire quando viene rilevata un'accensione manuale del generatore.",
+      "schedule_slots": {
+        "title": "4. Fasce Orarie (Fascia 1..4 Personalizzabili)",
+        "description": "Abilita globalmente la programmazione oraria, scegli quali fasce usare (anche solo in parte), personalizza i nomi e imposta gli orari di inizio.\n\n[📖 Documentazione Sezione 4 — Fasce Orarie]({doc_url})",
         "data": {
-          "manual_safety_zone_id": "Valvola di sicurezza accensione manuale"
+          "schedule_enabled": "Abilita programmazione oraria globale",
+          "slot_1_enabled": "Abilita Fascia 1",
+          "slot_1_name": "Nome Fascia 1",
+          "slot_1_start_time": "Ora inizio Fascia 1",
+          "slot_2_enabled": "Abilita Fascia 2",
+          "slot_2_name": "Nome Fascia 2",
+          "slot_2_start_time": "Ora inizio Fascia 2",
+          "slot_3_enabled": "Abilita Fascia 3",
+          "slot_3_name": "Nome Fascia 3",
+          "slot_3_start_time": "Ora inizio Fascia 3",
+          "slot_4_enabled": "Abilita Fascia 4",
+          "slot_4_name": "Nome Fascia 4",
+          "slot_4_start_time": "Ora inizio Fascia 4"
         },
         "data_description": {
-          "manual_safety_zone_id": "Quale valvola di zona aprire quando l'assorbimento supera la soglia in Watt a termostati spenti."
+          "schedule_enabled": "Attiva o disattiva il cambio automatico delle fasce orarie.",
+          "slot_1_enabled": "Se disattivata, la Fascia 1 viene saltata.",
+          "slot_1_name": "Nome visualizzato sul termostato per la Fascia 1.",
+          "slot_1_start_time": "Orario di inizio della Fascia 1.",
+          "slot_2_enabled": "Se disattivata, la Fascia 2 viene saltata.",
+          "slot_2_name": "Nome visualizzato sul termostato per la Fascia 2.",
+          "slot_2_start_time": "Orario di inizio della Fascia 2.",
+          "slot_3_enabled": "Se disattivata, la Fascia 3 viene saltata.",
+          "slot_3_name": "Nome visualizzato sul termostato per la Fascia 3.",
+          "slot_3_start_time": "Orario di inizio della Fascia 3.",
+          "slot_4_enabled": "Se disattivata, la Fascia 4 viene saltata.",
+          "slot_4_name": "Nome visualizzato sul termostato per la Fascia 4.",
+          "slot_4_start_time": "Orario di inizio della Fascia 4."
         }
+      },
+      "zones_select": {
+        "title": "5. Configurazione Zone / Piani",
+        "description": "Scegli il piano o la zona di cui vuoi modificare nome, valvola, sensore di temperatura, fasce, preset e finestre.\n\n[📖 Documentazione Sezione 5 — Zone e Piani]({doc_url})",
+        "data": {
+          "selected_zone_id": "Seleziona zona / piano"
+        },
+        "data_description": {
+          "selected_zone_id": "Scegli la zona da personalizzare."
+        }
+      },
+      "zone_config": {
+        "title": "5.1 Impostazioni Zona: {zone_name}",
+        "description": "Fasce configurate — 1) {slot_1_info} · 2) {slot_2_info} · 3) {slot_3_info} · 4) {slot_4_info}.\nConfigura hardware della zona, fasce attive, temperature fisse e gruppo sensori finestre.\n\n[📖 Documentazione Sezione 5 — Zone, Preset e Finestre]({doc_url})",
+        "data": {
+          "zone_name": "Nome del piano / zona",
+          "valve_entity": "Switch valvola di zona",
+          "temp_sensor": "Sensore di temperatura ambiente",
+          "zone_schedule_enabled": "Abilita programmazione oraria su questo piano",
+          "slot_1_enabled": "Usa Fascia 1 su questo piano",
+          "slot_2_enabled": "Usa Fascia 2 su questo piano",
+          "slot_3_enabled": "Usa Fascia 3 su questo piano",
+          "slot_4_enabled": "Usa Fascia 4 su questo piano",
+          "temp_slot_1": "Temperatura fissa Fascia 1 (°C)",
+          "temp_slot_2": "Temperatura fissa Fascia 2 (°C)",
+          "temp_slot_3": "Temperatura fissa Fascia 3 (°C)",
+          "temp_slot_4": "Temperatura fissa Fascia 4 (°C)",
+          "temp_away": "Temperatura fissa Fuori Casa (°C)",
+          "window_enabled": "Abilita controllo finestre su questo piano",
+          "window_sensors": "Sensori finestre del piano",
+          "window_delay_minutes": "Ritardo spegnimento con riscaldamento acceso (minuti)",
+          "edit_another_zone": "Configura un altro piano dopo il salvataggio"
+        },
+        "data_description": {
+          "zone_name": "Nome visualizzato per questa zona / piano.",
+          "valve_entity": "Switch dell'elettrovalvola di questa zona.",
+          "temp_sensor": "Sensore di temperatura reale che guida il termostato di questo piano.",
+          "zone_schedule_enabled": "Se attivo, questo piano segue automaticamente le fasce orarie abilitate.",
+          "slot_1_enabled": "Abilita la Fascia 1 per questo piano.",
+          "slot_2_enabled": "Abilita la Fascia 2 per questo piano.",
+          "slot_3_enabled": "Abilita la Fascia 3 per questo piano.",
+          "slot_4_enabled": "Abilita la Fascia 4 per questo piano.",
+          "temp_slot_1": "Temperatura preimpostata per la Fascia 1 (non viene sovrascritta da cambi temporanei sul termostato).",
+          "temp_slot_2": "Temperatura preimpostata per la Fascia 2.",
+          "temp_slot_3": "Temperatura preimpostata per la Fascia 3.",
+          "temp_slot_4": "Temperatura preimpostata per la Fascia 4.",
+          "temp_away": "Temperatura preimpostata per Fuori Casa.",
+          "window_enabled": "Se attivo e una finestra si apre: spegne/inibisce subito a riscaldamento spento; se acceso avvisa e spegne dopo il ritardo impostato.",
+          "window_sensors": "Seleziona i sensori finestra/porta (o gruppo) associati a questo piano.",
+          "window_delay_minutes": "Minuti di tolleranza prima di spegnere il termostato quando si apre una finestra a riscaldamento acceso.",
+          "edit_another_zone": "Attiva per passare subito alla configurazione di un altro piano."
+        }
+      },
+      "notifications": {
+        "title": "6. Notifiche e Livello Avvisi",
+        "description": "Scegli su quale servizio Home Assistant inviare le notifiche [SZH], il livello minimo e la ripetizione automatica finché un Errore o Warning non viene risolto.\n\n[📖 Documentazione Sezione 6 — Notifiche e Livello]({doc_url})",
+        "data": {
+          "notify_service": "Servizio notifiche (notify.*)",
+          "notify_level": "Livello minimo notifiche",
+          "notify_repeat_enabled": "Ripeti notifiche finché non risolte",
+          "notify_error_repeat_minutes": "Ripetizione Errori / Problemi (minuti)",
+          "notify_warning_repeat_minutes": "Ripetizione Warning (minuti)"
+        },
+        "data_description": {
+          "notify_service": "Servizio di destinazione per gli avvisi (es. notify.mobile_app_* o notify.persistent_notification), oppure Off / None per disattivarle.",
+          "notify_level": "Soglia minima di evento: Errori, Warning, Info (accensioni/spegnimenti/fasce) o Debug completo.",
+          "notify_repeat_enabled": "Abilita l'invio periodico di promemoria finché un Errore o un Warning resta aperto.",
+          "notify_error_repeat_minutes": "Intervallo in minuti per ripetere le notifiche Error / Problema (default 10 min; imposta 0 per disattivare solo gli Errori).",
+          "notify_warning_repeat_minutes": "Intervallo in minuti per ripetere le notifiche Warning (default 30 min; imposta 0 per disattivare solo i Warning)."
+        }
+      }
+    }
+  },
+  "selector": {
+    "notify_level": {
+      "options": {
+        "off": "Disabilitate (Off)",
+        "error": "Solo Errori (Error)",
+        "warning": "Warning + Errori",
+        "info": "Info + Warning + Errori",
+        "debug": "Tutti gli eventi (Debug)"
       }
     }
   },
@@ -237,21 +363,10 @@
         "state_attributes": {
           "preset_mode": {
             "state": {
-              "day": "Giorno",
-              "night": "Notte",
+              "none": "Nessuno",
               "away": "Fuori Casa"
             }
           }
-        }
-      }
-    },
-    "select": {
-      "notify_level": {
-        "state": {
-          "off": "Disabilitate (Off)",
-          "error": "Solo Errori (Error)",
-          "warning": "Warning + Errori",
-          "debug": "Tutti gli eventi (Debug)"
         }
       }
     }

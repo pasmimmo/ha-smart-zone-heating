@@ -5,24 +5,84 @@ logger:
   logs:
     custom_components.smart_zone_heating: debug
 
-# Simulazione hardware fisico (3 switch + 3 slider per variare temperature e Watt)
+# Simulazione hardware fisico (3 switch con stato iniziale OFF + 3 slider + 3 finestre)
+input_boolean:
+  simula_stufa_pellet:
+    name: "Simula Stufa (Contatto Pulito)"
+    initial: false
+    icon: mdi:fire
+  simula_valvola_piano_1:
+    name: "Simula Valvola Piano 1"
+    initial: false
+    icon: mdi:pipe-valve
+  simula_valvola_piano_2:
+    name: "Simula Valvola Piano 2"
+    initial: false
+    icon: mdi:pipe-valve
+  simula_finestra_cucina_p1:
+    name: "Simula Finestra Cucina P1"
+    initial: false
+    icon: mdi:window-open-variant
+  simula_finestra_salone_p1:
+    name: "Simula Finestra Salone P1"
+    initial: false
+    icon: mdi:window-open-variant
+  simula_finestra_camera_p2:
+    name: "Simula Finestra Camera P2"
+    initial: false
+    icon: mdi:window-open-variant
+
 template:
   - switch:
       - name: "Stufa (Contatto Pulito)"
         unique_id: hw_switch_stufa_pellet
         icon: mdi:fire
-        turn_on: []
-        turn_off: []
+        state: "{{ is_state('input_boolean.simula_stufa_pellet', 'on') }}"
+        turn_on:
+          - action: input_boolean.turn_on
+            target:
+              entity_id: input_boolean.simula_stufa_pellet
+        turn_off:
+          - action: input_boolean.turn_off
+            target:
+              entity_id: input_boolean.simula_stufa_pellet
       - name: "Valvola Zona Piano 1"
         unique_id: hw_switch_valvola_piano_1
         icon: mdi:pipe-valve
-        turn_on: []
-        turn_off: []
+        state: "{{ is_state('input_boolean.simula_valvola_piano_1', 'on') }}"
+        turn_on:
+          - action: input_boolean.turn_on
+            target:
+              entity_id: input_boolean.simula_valvola_piano_1
+        turn_off:
+          - action: input_boolean.turn_off
+            target:
+              entity_id: input_boolean.simula_valvola_piano_1
       - name: "Valvola Zona Piano 2"
         unique_id: hw_switch_valvola_piano_2
         icon: mdi:pipe-valve
-        turn_on: []
-        turn_off: []
+        state: "{{ is_state('input_boolean.simula_valvola_piano_2', 'on') }}"
+        turn_on:
+          - action: input_boolean.turn_on
+            target:
+              entity_id: input_boolean.simula_valvola_piano_2
+        turn_off:
+          - action: input_boolean.turn_off
+            target:
+              entity_id: input_boolean.simula_valvola_piano_2
+  - binary_sensor:
+      - name: "Finestra Cucina (Piano 1)"
+        unique_id: hw_window_cucina_p1
+        device_class: window
+        state: "{{ is_state('input_boolean.simula_finestra_cucina_p1', 'on') }}"
+      - name: "Finestra Salone (Piano 1)"
+        unique_id: hw_window_salone_p1
+        device_class: window
+        state: "{{ is_state('input_boolean.simula_finestra_salone_p1', 'on') }}"
+      - name: "Finestra Camera (Piano 2)"
+        unique_id: hw_window_camera_p2
+        device_class: window
+        state: "{{ is_state('input_boolean.simula_finestra_camera_p2', 'on') }}"
 
 input_number:
   temperatura_piano_1:

@@ -20,7 +20,12 @@ from homeassistant.const import (
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.smart_zone_heating.const import CONF_COOLDOWN_ENABLED, DOMAIN
+from custom_components.smart_zone_heating.const import (
+    CONF_COLD_TOLERANCE,
+    CONF_COOLDOWN_ENABLED,
+    CONF_HOT_TOLERANCE,
+    DOMAIN,
+)
 
 
 async def test_hysteresis_heating_cycle_and_hydraulic_order(
@@ -239,3 +244,64 @@ async def test_both_floors_simultaneous_and_handover_without_stopping_heater(
     assert coordinator.in_cooldown is True
     assert hass.states.get(VALVE_ZONE_1).state == STATE_ON
     assert hass.states.get(VALVE_ZONE_2).state == STATE_OFF
+
+
+async def test_asymmetric_cold_hot_tolerances_and_zero_boundary(
+    hass: HomeAssistant,
+    mock_hardware: MockHardwareTracker,
+) -> None:
+    """Verify separate cold_tolerance and hot_tolerance thresholds plus zero-tolerance stability."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Riscaldamento Test",
+        data=build_default_entry_data(
+            **{
+                CONF_COOLDOWN_ENABLED: False,
+                CONF_COLD_TOLERANCE: 0.5,
+                CONF_HOT_TOLERANCE: 0.2,
+            }
+        ),
+        entry_id="test_asym_tolerances",
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator.zones["zone_1_piano_1"].target_temp = 20.5
+
+    # 20.1°C > 20.5 - 0.5 = 20.0°C -> does NOT turn ON yet
+    mock_hardware.set_temp(TEMP_ZONE_1, 20.1)
+    await hass.async_block_till_done()
+    assert hass.states.get(HEATER_SWITCH).state == STATE_OFF
+
+    # 20.0°C <= 20.5 - 0.5 -> turns ON
+    mock_hardware.set_temp(TEMP_ZONE_1, 20.0)
+    await hass.async_block_till_done()
+    assert hass.states.get(HEATER_SWITCH).state == STATE_ON
+
+    # 20.6°C < 20.5 + 0.2 = 20.7°C -> stays ON
+    mock_hardware.set_temp(TEMP_ZONE_1, 20.6)
+    await hass.async_block_till_done()
+    assert hass.states.get(HEATER_SWITCH).state == STATE_ON
+
+    # 20.7°C >= 20.5 + 0.2 -> turns OFF
+    mock_hardware.set_temp(TEMP_ZONE_1, 20.7)
+    await hass.async_block_till_done()
+    assert hass.states.get(HEATER_SWITCH).state == STATE_OFF
+
+    # Zero tolerance edge case (0.0 / 0.0): at exact target 20.5°C must NOT oscillate ON
+    coordinator.cold_tolerance = 0.0
+    coordinator.hot_tolerance = 0.0
+    mock_hardware.set_temp(TEMP_ZONE_1, 20.5)
+    await coordinator.async_evaluate()
+    await hass.async_block_till_done()
+    assert hass.states.get(HEATER_SWITCH).state == STATE_OFF
+
+    # 20.4°C (< 20.5°C) turns ON, then 20.5°C turns OFF cleanly
+    mock_hardware.set_temp(TEMP_ZONE_1, 20.4)
+    await hass.async_block_till_done()
+    assert hass.states.get(HEATER_SWITCH).state == STATE_ON
+    mock_hardware.set_temp(TEMP_ZONE_1, 20.5)
+    await hass.async_block_till_done()
+    assert hass.states.get(HEATER_SWITCH).state == STATE_OFF

@@ -6,7 +6,7 @@
 
 ## 1. Eseguire i Test Automatici e i Controlli di Qualità (`pytest` + `ruff`)
 
-Tutti i test automatici girano in un container isolato con **Python 3.14.10** e **Home Assistant 2026.11.0** (`pytest-homeassistant==2026.11.0` + `ruff==0.17.4`), senza sporcare il sistema operativo host:
+Tutti i test automatici girano in un container isolato con **Python 3.14.10** e **Home Assistant 2026.12.2** (`pytest-homeassistant==2026.12.2` + `ruff==0.17.4`), senza sporcare il sistema operativo host:
 
 ```powershell
 docker compose -f .dev-tools/docker-compose.test.yml run --rm test-runner
@@ -15,11 +15,12 @@ docker compose -f .dev-tools/docker-compose.test.yml run --rm test-runner
 Il comando esegue in sequenza:
 1. Verifica sintattica bytecode (`python3 -m py_compile custom_components/smart_zone_heating/*.py`).
 2. Analisi statica e linting con **Ruff** (`ruff check --select E,F,W --ignore E501`).
-3. **16 scenari di test end-to-end** (`pytest -c .dev-tools/pytest.ini .dev-tools/tests -v`):
-   - `test_config_flow.py`: Wizard di prima configurazione e `OptionsFlow` multi-step.
-   - `test_thermostat_and_hydraulics.py`: Isteresi Piano 1 / Piano 2, handover tra piani, priorità idraulica (*apri valvola $\rightarrow$ accendi generatore* e *spegni generatore $\rightarrow$ chiudi valvola*), blocco sicurezza su valvola `unavailable`.
+3. **26 scenari di test end-to-end** (`pytest -c .dev-tools/pytest.ini .dev-tools/tests -v`):
+   - `test_config_flow.py`: Wizard completo (incluse notifiche opzionali), tutte le **6 sezioni dirette del menu Ingranaggio** (`OptionsFlow`), pulizia automatica delle entità legacy (`number`, `select`, `time`) e migrazione da configurazioni `v1.1.x`.
+   - `test_thermostat_and_hydraulics.py`: Tolleranze caldo/freddo asimmetriche e `0.0 °C`, handover tra piani, priorità idraulica (*apri valvola $\rightarrow$ accendi generatore* e *spegni generatore $\rightarrow$ chiudi valvola*), blocco sicurezza su valvola `unavailable`.
    - `test_generator_lifecycle_and_safety.py`: Macchina a stati **Stima ciclo vita generatore** (`OFF` $\rightarrow$ `STARTING` $\rightarrow$ `RUNNING` $\rightarrow$ `STOPPING_COOLDOWN` $\rightarrow$ `OFF`), fallback a timer se il sensore Watt cade, accensione manuale (`MANUAL_OVERRIDE`).
-   - `test_schedule_away_and_restore.py`: Ciclo Giorno/Notte, Fuori Casa, persistenza stati al riavvio (`RestoreEntity`), Controllo Esclusivo e formato notifiche `[SZH]`.
+   - `test_schedule_away_and_restore.py`: 4 fasce orarie personalizzabili/parziali, preset fissi vs override temporaneo (`PRESET_NONE`), Fuori Casa, persistenza stati al riavvio (`RestoreEntity`), Controllo Esclusivo, formato notifiche `[SZH]` (`Info`) e ripetizione periodica Error/Warning finché non risolti.
+   - `test_window_groups.py`: Gruppi dinamici sensori finestre per piano, inibizione immediata a riscaldamento spento, notifica `Warning` + spegnimento temporizzato (`30 min`) a riscaldamento acceso, annullamento timer alla chiusura e mancata riaccensione automatica dopo `OFF` manuale.
 
 Per eseguire un singolo file o test specifico:
 ```powershell
@@ -33,7 +34,7 @@ docker compose -f .dev-tools/docker-compose.test.yml run --rm test-runner pytest
 Per provare manualmente l'integrazione da Chrome con dispositivi finti già pronti (3 switch + 2 sensori temperatura + 1 sensore Watt definiti in [`sandbox/config/configuration.yaml`](sandbox/config/configuration.yaml)):
 
 ```powershell
-# Avvia Home Assistant 2026.11.0 in background su http://localhost:8123
+# Avvia Home Assistant 2026.12.2 in background su http://localhost:8123
 docker compose -f .dev-tools/docker-compose.test.yml --profile sandbox up -d ha-sandbox
 ```
 

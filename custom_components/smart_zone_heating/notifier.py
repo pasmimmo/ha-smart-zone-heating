@@ -2,19 +2,24 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
+from datetime import datetime, timedelta
 from typing import Any
 
-from homeassistant.core import Context, HomeAssistant
+from homeassistant.core import Context, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.event import async_call_later
+from homeassistant.util import dt as dt_util
 
 from .const import (
     DOMAIN,
     NOTIFY_LEVEL_DEBUG,
     NOTIFY_LEVEL_ERROR,
+    NOTIFY_LEVEL_INFO,
     NOTIFY_LEVEL_OFF,
     NOTIFY_LEVEL_WARNING,
 )
-from .models import LOGBOOK_NAME, NOTIFY_PREFIX
+from .models import LOGBOOK_NAME, NOTIFY_PREFIX, ZoneRuntimeState, fmt_temp
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -22,9 +27,10 @@ NOTIFY_LEVEL_RECOVERY = "recovery"
 
 _LEVEL_PRIORITY = {
     NOTIFY_LEVEL_OFF: 0,
-    NOTIFY_LEVEL_ERROR: 3,
-    NOTIFY_LEVEL_RECOVERY: 3,
-    NOTIFY_LEVEL_WARNING: 2,
+    NOTIFY_LEVEL_ERROR: 4,
+    NOTIFY_LEVEL_RECOVERY: 4,
+    NOTIFY_LEVEL_WARNING: 3,
+    NOTIFY_LEVEL_INFO: 2,
     NOTIFY_LEVEL_DEBUG: 1,
 }
 
@@ -32,26 +38,52 @@ _LEVEL_EMOJI = {
     NOTIFY_LEVEL_ERROR: "🚨",
     NOTIFY_LEVEL_RECOVERY: "✅",
     NOTIFY_LEVEL_WARNING: "⚠️",
-    NOTIFY_LEVEL_DEBUG: "ℹ️",
+    NOTIFY_LEVEL_INFO: "ℹ️",
+    NOTIFY_LEVEL_DEBUG: "🔧",
 }
 
 _LEVEL_TAG = {
     NOTIFY_LEVEL_ERROR: "ERROR",
     NOTIFY_LEVEL_RECOVERY: "OK",
     NOTIFY_LEVEL_WARNING: "WARN",
+    NOTIFY_LEVEL_INFO: "INFO",
     NOTIFY_LEVEL_DEBUG: "DEBUG",
 }
 
 
 class CoordinatorNotificationMixin:
-    """Mixin handling Home Assistant Logbook attribution and notify.* service calls."""
+    """Mixin handling Home Assistant Logbook attribution, notify.* calls, and alert repetition."""
 
     hass: HomeAssistant
     notify_service: str | None
     notify_level: str
+    notify_repeat_enabled: bool
+    notify_error_repeat_minutes: int
+    notify_warning_repeat_minutes: int
     problem_binary_sensor_entity_id: str | None
+    problem_detected: bool
+    unavailable_entities: list[str]
+    zones: dict[str, ZoneRuntimeState]
+    power_sensor: str | None
+    current_power_watt: float | None
+    power_threshold_watt: float
+    in_cooldown: bool
+    _cooldown_fallback_warned: bool
+    manual_safety_active: bool
+    manual_safety_zone_id: str | None
     _is_stopping: bool
     _unavail_cause_contexts: dict[str, Context]
+    _active_alert_last_sent: dict[str, datetime]
+    _unsub_repeat_timer: Callable[[], None] | None
+    cooldown_remaining_minutes: int
+
+    def get_zone_name(self, zone_id: str | None) -> str | None:
+        """Implemented by Coordinator."""
+        raise NotImplementedError
+
+    async def async_evaluate(self) -> None:
+        """Implemented by Coordinator."""
+        raise NotImplementedError
 
     def friendly_entity_label(self, entity_id: str | None) -> str:
         """Return a human-friendly name for an entity_id (stripping leading non-breaking space)."""
@@ -218,13 +250,181 @@ class CoordinatorNotificationMixin:
         await self._async_notify(level, entity_id, action_desc)
         return ctx
 
+    def mark_alert_sent(self, alert_key: str, when: datetime) -> None:
+        """Record the timestamp of the latest notification for an active condition."""
+        self._active_alert_last_sent[alert_key] = when
+
+    def clear_alert(self, alert_key: str) -> None:
+        """Clear repeat notification tracking once a condition is resolved."""
+        self._active_alert_last_sent.pop(alert_key, None)
+
+    def _build_problem_alert(
+        self,
+    ) -> tuple[str, str, str | None, str, int] | None:
+        """Return repeat alert tuple for unavailable entities, or clear state."""
+        if not (self.problem_detected and self.unavailable_entities):
+            self.clear_alert("problem")
+            return None
+        unavail_names = ", ".join(
+            self.friendly_entity_label(eid) for eid in self.unavailable_entities
+        )
+        unavail_ids = ", ".join(self.unavailable_entities)
+        return (
+            "problem",
+            NOTIFY_LEVEL_ERROR,
+            self.problem_binary_sensor_entity_id,
+            f"-> on, promemoria dispositivo ancora indisponibile: {unavail_names} ({unavail_ids})",
+            self.notify_error_repeat_minutes,
+        )
+
+    def _build_manual_safety_alert(
+        self,
+    ) -> tuple[str, str, str | None, str, int] | None:
+        """Return repeat alert tuple for active manual power safety, or clear."""
+        if not self.manual_safety_active:
+            self.clear_alert("manual_safety")
+            return None
+        saf_zone = self.get_zone_name(self.manual_safety_zone_id) or ""
+        return (
+            "manual_safety",
+            NOTIFY_LEVEL_WARNING,
+            self.power_sensor,
+            (
+                f"-> acceso manualmente, promemoria sicurezza {saf_zone} ancora attiva "
+                f"({fmt_temp(self.current_power_watt)}W >= {fmt_temp(self.power_threshold_watt)}W)"
+            ),
+            self.notify_warning_repeat_minutes,
+        )
+
+    def _build_cooldown_fallback_alert(
+        self,
+    ) -> tuple[str, str, str | None, str, int] | None:
+        """Return repeat alert tuple for cooldown timer fallback, or clear."""
+        if not (self.in_cooldown and self._cooldown_fallback_warned):
+            self.clear_alert("cooldown_fallback")
+            return None
+        return (
+            "cooldown_fallback",
+            NOTIFY_LEVEL_WARNING,
+            self.power_sensor,
+            (
+                "-> indisponibile, promemoria smaltimento su timer fallback "
+                f"({self.cooldown_remaining_minutes} min residui)"
+            ),
+            self.notify_warning_repeat_minutes,
+        )
+
+    def _collect_window_alerts(
+        self,
+    ) -> list[tuple[str, str, str | None, str, int]]:
+        """Collect active repeat alert tuples for open zone windows."""
+        alerts: list[tuple[str, str, str | None, str, int]] = []
+        for zone_id, zone in self.zones.items():
+            key = f"window:{zone_id}"
+            if not (
+                zone.any_window_open
+                and (zone.window_paused_hvac or zone.window_timer_until is not None)
+            ):
+                self.clear_alert(key)
+                continue
+            open_labels = ", ".join(
+                self.friendly_entity_label(eid) for eid in zone.open_window_entities
+            )
+            msg = (
+                f"-> finestra ancora aperta, {zone.name} in riscaldamento ({open_labels})"
+                if zone.window_timer_until is not None
+                else f"-> off, promemoria finestra ancora aperta su {zone.name} ({open_labels})"
+            )
+            alerts.append(
+                (
+                    key,
+                    NOTIFY_LEVEL_WARNING,
+                    zone.climate_entity_id,
+                    msg,
+                    self.notify_warning_repeat_minutes,
+                )
+            )
+        return alerts
+
+    def _collect_active_repeat_alerts(
+        self,
+    ) -> list[tuple[str, str, str | None, str, int]]:
+        """Build active (key, level, entity_id, action_desc, interval_min) alert tuples."""
+        builders = (
+            self._build_problem_alert,
+            self._build_manual_safety_alert,
+            self._build_cooldown_fallback_alert,
+        )
+        active = [alert for build in builders if (alert := build()) is not None]
+        active.extend(self._collect_window_alerts())
+        return active
+
+    @callback
+    def _schedule_repeat_check(
+        self,
+        now: datetime,
+        active_alerts: list[tuple[str, str, str | None, str, int]],
+    ) -> None:
+        """Schedule timer for the next due repeat notification, or cancel if none apply."""
+        if self._unsub_repeat_timer:
+            self._unsub_repeat_timer()
+            self._unsub_repeat_timer = None
+
+        if (
+            self._is_stopping
+            or self.hass.is_stopping
+            or not self.notify_repeat_enabled
+            or not self.notify_service
+        ):
+            return
+
+        earliest_due: datetime | None = None
+        for key, level, _, _, interval_min in active_alerts:
+            if interval_min <= 0 or not self._should_notify(level):
+                continue
+            last_sent = self._active_alert_last_sent.get(key, now)
+            due = last_sent + timedelta(minutes=interval_min)
+            if earliest_due is None or due < earliest_due:
+                earliest_due = due
+
+        if earliest_due is None:
+            return
+
+        delay = max(1.0, (earliest_due - now).total_seconds())
+
+        @callback
+        def _on_repeat_due(_now: datetime) -> None:
+            self._unsub_repeat_timer = None
+            if not self._is_stopping and not self.hass.is_stopping:
+                self.hass.async_create_task(self.async_evaluate())
+
+        self._unsub_repeat_timer = async_call_later(self.hass, delay, _on_repeat_due)
+
+    async def _async_process_repeat_notifications(self, now: datetime) -> None:
+        """Re-send persistent Error/Warning alerts at configured intervals until resolved."""
+        active_alerts = self._collect_active_repeat_alerts()
+        for key, level, entity_id, action_desc, interval_min in active_alerts:
+            last_sent = self._active_alert_last_sent.setdefault(key, now)
+            if (
+                self.notify_repeat_enabled
+                and interval_min > 0
+                and self._should_notify(level)
+                and (now - last_sent) >= timedelta(minutes=interval_min)
+            ):
+                self._active_alert_last_sent[key] = now
+                await self._async_notify(level, entity_id, action_desc)
+
+        self._schedule_repeat_check(now, active_alerts)
+
     async def _async_emit_problem_logbook_entries(
         self,
         newly_unavailable: list[str],
         newly_restored: list[str],
         eval_ctx: Context,
+        now: datetime | None = None,
     ) -> None:
         """Record Logbook and notification entries when entities become unavailable or restored."""
+        ts = now or dt_util.utcnow()
         if newly_unavailable:
             unavail_names = ", ".join(
                 self.friendly_entity_label(eid) for eid in newly_unavailable
@@ -236,6 +436,7 @@ class CoordinatorNotificationMixin:
                 context=eval_ctx,
                 level=NOTIFY_LEVEL_ERROR,
             )
+            self.mark_alert_sent("problem", ts)
             for eid in newly_unavailable:
                 st = self.hass.states.get(eid)
                 cause_ctx = self._unavail_cause_contexts.get(eid) or (
@@ -265,3 +466,6 @@ class CoordinatorNotificationMixin:
                     message=f"entità ripristinata ({self.friendly_entity_label(eid)})",
                     context=st.context if st is not None else eval_ctx,
                 )
+
+        if not self.problem_detected:
+            self.clear_alert("problem")
