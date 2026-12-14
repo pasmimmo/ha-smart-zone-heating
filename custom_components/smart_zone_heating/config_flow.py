@@ -30,6 +30,7 @@ from .const import (
     CONF_POWER_SENSOR,
     CONF_POWER_THRESHOLD_WATT,
     CONF_SCHEDULE_ENABLED,
+    CONF_SMART_MANAGEMENT_ENABLED,
     CONF_SYSTEM_NAME,
     CONF_USE_POWER_SENSOR,
     CONF_USE_SEPARATE_MANUAL_ZONE,
@@ -48,6 +49,7 @@ from .const import (
     DEFAULT_POWER_THRESHOLD_WATT,
     DEFAULT_SLOT_NAMES,
     DEFAULT_SLOT_TIMES,
+    DEFAULT_SMART_MANAGEMENT_ENABLED,
     DOMAIN,
     SCHEDULE_SLOTS,
     SLOT_ENABLE_KEYS,
@@ -121,6 +123,11 @@ class SmartZoneHeatingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             self._data[CONF_HOT_TOLERANCE] = float(
                 user_input.get(CONF_HOT_TOLERANCE, DEFAULT_HOT_TOLERANCE)
             )
+            self._data[CONF_SMART_MANAGEMENT_ENABLED] = bool(
+                user_input.get(
+                    CONF_SMART_MANAGEMENT_ENABLED, DEFAULT_SMART_MANAGEMENT_ENABLED
+                )
+            )
             schedule_on = bool(user_input.get(CONF_SCHEDULE_ENABLED, True))
             self._data[CONF_SCHEDULE_ENABLED] = schedule_on
             self._zones = []
@@ -149,6 +156,10 @@ class SmartZoneHeatingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 vol.Required(
                     CONF_HOT_TOLERANCE, default=DEFAULT_HOT_TOLERANCE
                 ): tol_sel,
+                vol.Required(
+                    CONF_SMART_MANAGEMENT_ENABLED,
+                    default=DEFAULT_SMART_MANAGEMENT_ENABLED,
+                ): selector.BooleanSelector(),
                 vol.Required(
                     CONF_SCHEDULE_ENABLED, default=True
                 ): selector.BooleanSelector(),
@@ -425,6 +436,11 @@ class SmartZoneHeatingOptionsFlow(config_entries.OptionsFlow):
                 )
                 self._pending[CONF_HOT_TOLERANCE] = float(
                     user_input.get(CONF_HOT_TOLERANCE, DEFAULT_HOT_TOLERANCE)
+                )
+                self._pending[CONF_SMART_MANAGEMENT_ENABLED] = bool(
+                    user_input.get(
+                        CONF_SMART_MANAGEMENT_ENABLED, DEFAULT_SMART_MANAGEMENT_ENABLED
+                    )
                 )
                 self._pending[CONF_EXCLUSIVE_CONTROL] = bool(
                     user_input.get(CONF_EXCLUSIVE_CONTROL, False)

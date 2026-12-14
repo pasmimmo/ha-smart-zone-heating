@@ -37,6 +37,7 @@ from .const import (
     CONF_POWER_SENSOR,
     CONF_POWER_THRESHOLD_WATT,
     CONF_SCHEDULE_ENABLED,
+    CONF_SMART_MANAGEMENT_ENABLED,
     CONF_SYSTEM_NAME,
     CONF_USE_POWER_SENSOR,
     CONF_USE_SEPARATE_MANUAL_ZONE,
@@ -53,6 +54,7 @@ from .const import (
     DEFAULT_POWER_THRESHOLD_WATT,
     DEFAULT_SLOT_NAMES,
     DEFAULT_SLOT_TIMES,
+    DEFAULT_SMART_MANAGEMENT_ENABLED,
     DOMAIN,
     INTEGRATION_VERSION,
     LEGACY_SLOT_MAP,
@@ -67,9 +69,7 @@ from .const import (
     SLOT_TIME_KEYS,
     STATE_DISABLED,
     STATE_IDLE,
-    WEEKDAYS,
     WEEKLY_PRESET_OFF,
-    WEEKLY_SLOTS_PER_DAY,
     GeneratorPhase,
 )
 from .generator_lifecycle import GeneratorLifecycleManager
@@ -80,9 +80,13 @@ from .models import (
     ZoneRuntimeState,
     build_weekly_schedule_from_slots,
     fmt_temp,
+    has_imminent_slot_drop,
+    has_imminent_weekly_drop,
     normalize_weekly_schedule,
     parse_time,
     read_slot_enabled_from_cfg,
+    resolve_effective_weekly_cell,
+    should_trigger_smart_piggyback,
     slot_index_for_datetime,
 )
 from .notifier import NotificationManager
@@ -122,6 +126,7 @@ class SmartZoneHeatingCoordinator:
         self.exclusive_control: bool = bool(data.get(CONF_EXCLUSIVE_CONTROL, False))
         self.cold_tolerance: float = DEFAULT_COLD_TOLERANCE
         self.hot_tolerance: float = DEFAULT_HOT_TOLERANCE
+        self.smart_management_enabled: bool = DEFAULT_SMART_MANAGEMENT_ENABLED
         self.notify_service: str | None = None
         self.notify_level: str = DEFAULT_NOTIFY_LEVEL
         self.notify_repeat_enabled: bool = DEFAULT_NOTIFY_REPEAT_ENABLED
@@ -227,6 +232,9 @@ class SmartZoneHeatingCoordinator:
                 CONF_HOT_TOLERANCE,
                 legacy_hyst if hyst_present else DEFAULT_HOT_TOLERANCE,
             )
+        )
+        self.smart_management_enabled = bool(
+            data.get(CONF_SMART_MANAGEMENT_ENABLED, DEFAULT_SMART_MANAGEMENT_ENABLED)
         )
         raw_notify = data.get(CONF_NOTIFY_SERVICE) or None
         if raw_notify and raw_notify != "none":
@@ -540,23 +548,12 @@ class SmartZoneHeatingCoordinator:
         if weekly is None:
             return None
         day_key, slot_idx = slot_index_for_datetime(local_now)
-        day_pos = WEEKDAYS.index(day_key)
-        total_week_slots = len(WEEKDAYS) * WEEKLY_SLOTS_PER_DAY
-        current_flat = day_pos * WEEKLY_SLOTS_PER_DAY + slot_idx
-        for offset in range(total_week_slots):
-            pos = (current_flat - offset) % total_week_slots
-            d_key = WEEKDAYS[pos // WEEKLY_SLOTS_PER_DAY]
-            s_idx = pos % WEEKLY_SLOTS_PER_DAY
-            candidate = weekly[d_key][s_idx]
-            if candidate in (PRESET_AWAY, WEEKLY_PRESET_OFF):
-                return candidate
-            if (
-                candidate in SCHEDULE_SLOTS
-                and self.is_slot_enabled(candidate)
-                and zone.is_slot_enabled(candidate)
-            ):
-                return candidate
-        return None
+        return resolve_effective_weekly_cell(
+            weekly,
+            day_key,
+            slot_idx,
+            lambda slot: self.is_slot_enabled(slot) and zone.is_slot_enabled(slot),
+        )
 
     def get_effective_weekly_schedule(
         self, zone: ZoneRuntimeState
@@ -1069,25 +1066,92 @@ class SmartZoneHeatingCoordinator:
             unavailable.append(self.power_sensor)
         return True, power_ok
 
+    def _is_pre_setback_blocked(
+        self, zone: ZoneRuntimeState, now_local: datetime
+    ) -> bool:
+        """Return True when Smart Management blocks cold starts within 30 min of Off/colder slot."""
+        if (
+            not self.smart_management_enabled
+            or not self.schedule_enabled
+            or not zone.zone_schedule_enabled
+            or self.global_away_mode
+            or zone.preset_mode == PRESET_NONE
+        ):
+            return False
+        if zone.weekly_schedule is not None:
+            return has_imminent_weekly_drop(
+                zone,
+                now_local,
+                lambda slot: self.is_slot_enabled(slot) and zone.is_slot_enabled(slot),
+            )
+        enabled_slots = self.get_active_slots_for_zone(zone)
+        return has_imminent_slot_drop(
+            zone,
+            self.slot_start_times,
+            enabled_slots,
+            now_local,
+        )
+
+    def _read_zone_hardware_status(
+        self, zone: ZoneRuntimeState, unavailable: list[str]
+    ) -> bool:
+        """Read zone valve availability and current temperature, updating unavailable list."""
+        valve_ok = self._is_entity_available(zone.valve_entity)
+        if not valve_ok:
+            unavailable.append(zone.valve_entity)
+        temp_val, temp_ok = self._read_sensor_float(zone.temp_sensor)
+        zone.current_temp = temp_val
+        if not temp_ok:
+            unavailable.append(zone.temp_sensor)
+        return valve_ok
+
+    def _apply_smart_piggyback_pass(
+        self, candidates: list[ZoneRuntimeState]
+    ) -> None:
+        """Activate eligible idle zones within Smart Piggyback midpoint while generator is demanded."""
+        if not self.smart_management_enabled or not candidates:
+            return
+        for zone in candidates:
+            if zone.current_temp is None:
+                continue
+            if should_trigger_smart_piggyback(
+                zone.current_temp,
+                zone.target_temp,
+                self.cold_tolerance,
+                self.hot_tolerance,
+            ):
+                zone.requesting_heat = True
+                zone.piggyback_active = True
+
     def _evaluate_zone_heat_requests(self, unavailable: list[str]) -> None:
-        """Update current_temp and cold/hot tolerance heat requests for all zones."""
+        """Update current_temp, tolerance requests, Pre-Setback blocks, and Smart Piggyback."""
+        now_local = dt_util.now()
+        piggyback_candidates: list[ZoneRuntimeState] = []
+        any_base_demand = False
+
         for zone in self.zones.values():
-            valve_ok = self._is_entity_available(zone.valve_entity)
-            if not valve_ok:
-                unavailable.append(zone.valve_entity)
-
-            temp_val, temp_ok = self._read_sensor_float(zone.temp_sensor)
-            zone.current_temp = temp_val
-            if not temp_ok:
-                unavailable.append(zone.temp_sensor)
-
+            valve_ok = self._read_zone_hardware_status(zone, unavailable)
             zone.forced_open_reason = None
             open_block = self.has_open_window(zone) and not zone.requesting_heat
+            base_allow = not (zone.window_inhibited or open_block)
+            pre_blocked = (
+                not zone.requesting_heat
+                and base_allow
+                and self._is_pre_setback_blocked(zone, now_local)
+            )
+            zone.pre_setback_inhibited = pre_blocked
             self._update_single_zone_request(
                 zone,
                 valve_available=valve_ok,
-                allow_start=not (zone.window_inhibited or open_block),
+                allow_start=base_allow and not pre_blocked,
             )
+            if zone.requesting_heat:
+                any_base_demand = True
+            elif valve_ok and base_allow and not pre_blocked:
+                piggyback_candidates.append(zone)
+
+        if any_base_demand:
+            self._apply_smart_piggyback_pass(piggyback_candidates)
 
     def _update_single_zone_request(
         self,
@@ -1102,10 +1166,12 @@ class SmartZoneHeatingCoordinator:
             or not valve_available
         ):
             zone.requesting_heat = False
+            zone.piggyback_active = False
             return
         if zone.requesting_heat:
             if zone.current_temp >= zone.target_temp + self.hot_tolerance:
                 zone.requesting_heat = False
+                zone.piggyback_active = False
         elif allow_start:
             should_start = (
                 zone.current_temp < zone.target_temp
@@ -1114,6 +1180,7 @@ class SmartZoneHeatingCoordinator:
             )
             if should_start:
                 zone.requesting_heat = True
+                zone.piggyback_active = False
 
     async def _async_evaluate_single_zone_window(
         self, zone: ZoneRuntimeState, now: datetime, eval_ctx: Context
@@ -1419,6 +1486,8 @@ class SmartZoneHeatingCoordinator:
             return f"Termostato {zone.name} off"
         if zone.current_temp is None:
             return f"sensore {self.friendly_entity_label(zone.temp_sensor)} indisponibile"
+        if zone.pre_setback_inhibited:
+            return f"blocco smart pre-riduzione ({t_curr}, cambio fascia <=30m)"
         return f"nessuna richiesta ({t_curr}>={t_targ})"
 
     def _resolve_single_zone_valve(
@@ -1429,7 +1498,8 @@ class SmartZoneHeatingCoordinator:
         t_targ = fmt_temp(zone.target_temp)
 
         if zone.requesting_heat:
-            return True, f"Termostato {zone.name} ({t_curr}<{t_targ})"
+            suffix = " [Smart Piggyback]" if zone.piggyback_active else ""
+            return True, f"Termostato {zone.name}{suffix} ({t_curr}<{t_targ})"
 
         if cooldown_mode is not None and zone.zone_id == self.cooldown_zone_id:
             zone.forced_open_reason = self._format_cooldown_reason(cooldown_mode)

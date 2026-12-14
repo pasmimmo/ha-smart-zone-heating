@@ -9,6 +9,7 @@
           "zone_count": "Number of thermal zones",
           "cold_tolerance": "Cold tolerance (°C)",
           "hot_tolerance": "Hot tolerance (°C)",
+          "smart_management_enabled": "Enable Smart Management (anti-cycling)",
           "schedule_enabled": "Enable automatic schedule"
         },
         "data_description": {
@@ -16,6 +17,7 @@
           "zone_count": "How many independent zones or floors (zone valves) you want to control.",
           "cold_tolerance": "Degrees °C below target temperature before turning heating ON (default 0.3 °C).",
           "hot_tolerance": "Degrees °C above target temperature before turning heating OFF (default 0.3 °C).",
+          "smart_management_enabled": "Enables opinionated anti-cycling rules: opportunistic Piggyback co-heating at target - (cold_tolerance / 2) while another floor heats, and blocking cold starts in the last 30 min before an Off or colder slot.",
           "schedule_enabled": "Starts with a default 4-slot weekly schedule (07:00, 13:00, 18:00, 22:00) that you can customize visually in the Smart Zone Heating panel."
         }
       },
@@ -156,6 +158,7 @@
           "system_name": "System name",
           "cold_tolerance": "Cold tolerance (°C)",
           "hot_tolerance": "Hot tolerance (°C)",
+          "smart_management_enabled": "Enable Smart Management (anti-cycling)",
           "exclusive_control": "Exclusive switch control",
           "slot_1_name": "Slot 1 name (optional)",
           "slot_2_name": "Slot 2 name (optional)",
@@ -166,6 +169,7 @@
           "system_name": "Display name for the device and integration in Home Assistant.",
           "cold_tolerance": "Margin below target temperature in °C before turning heating ON (default 0.3 °C).",
           "hot_tolerance": "Margin above target temperature in °C before turning heating OFF (default 0.3 °C).",
+          "smart_management_enabled": "Activates formula-driven anti-cycling: opportunistic Piggyback co-heating at target - (cold_tolerance / 2) while another floor is heating, and blocking new cold starts within 30 min before Off or a colder slot.",
           "exclusive_control": "If enabled, hides managed physical switches and immediately reverts unauthorized manual toggles.",
           "slot_1_name": "Optional custom label for Slot 1 on thermostats and in the Weekly Schedule grid (default: Fascia 1).",
           "slot_2_name": "Optional custom label for Slot 2 on thermostats and in the Weekly Schedule grid (default: Fascia 2).",

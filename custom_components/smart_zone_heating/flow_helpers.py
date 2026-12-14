@@ -28,6 +28,7 @@ from .const import (
     CONF_POWER_GRACE_SECONDS,
     CONF_POWER_SENSOR,
     CONF_POWER_THRESHOLD_WATT,
+    CONF_SMART_MANAGEMENT_ENABLED,
     CONF_SYSTEM_NAME,
     CONF_TARGET_TEMP,
     CONF_TEMP_AWAY,
@@ -53,6 +54,7 @@ from .const import (
     DEFAULT_SLOT_NAMES,
     DEFAULT_SLOT_TEMPS,
     DEFAULT_SLOT_TIMES,
+    DEFAULT_SMART_MANAGEMENT_ENABLED,
     DEFAULT_TEMP_AWAY,
     DEFAULT_WINDOW_DELAY_MINUTES,
     DOMAIN,
@@ -360,6 +362,12 @@ def build_general_settings_schema(data: Mapping[str, Any]) -> vol.Schema:
             CONF_HOT_TOLERANCE,
             default=float(data.get(CONF_HOT_TOLERANCE, DEFAULT_HOT_TOLERANCE)),
         ): tol_sel,
+        vol.Required(
+            CONF_SMART_MANAGEMENT_ENABLED,
+            default=bool(
+                data.get(CONF_SMART_MANAGEMENT_ENABLED, DEFAULT_SMART_MANAGEMENT_ENABLED)
+            ),
+        ): selector.BooleanSelector(),
         vol.Required(
             CONF_EXCLUSIVE_CONTROL,
             default=bool(data.get(CONF_EXCLUSIVE_CONTROL, False)),

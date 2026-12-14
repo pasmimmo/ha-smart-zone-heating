@@ -75,6 +75,46 @@ flowchart LR
     CORE --> LOG
 ```
 
+### Smart Management Anti-Cycling (`Smart Piggyback` & `30-min Pre-Setback Cutoff`)
+
+Controlled by a single boolean toggle (`Enable Smart Management`, enabled by default) in **Wizard Step 1** and **Section 1** of the Gear Menu, with zero extra tuning knobs required. Two formula-driven rules minimize short-cycling on pellet hydro-stoves, biomass boilers, and multi-zone valves:
+
+1. **Smart Piggyback (`target − cold_tolerance / 2`):** while at least one other floor is actively demanding heat in the current cycle (never when idle or only in `Cooldown`), any eligible `HEAT` floor without open windows joins co-heating once its room temperature drops to the cold-band midpoint (e.g. with `target = 20.0 °C` and `cold_tolerance = 0.3 °C`, normal start is `19.7 °C` and Piggyback start becomes **`19.85 °C`**, so `19.8 °C` opens right away with Floor 1 and avoids cooling/re-igniting 30–40 min later). Once active, it warms smoothly up to `target + hot_tolerance`.
+2. **Pre-Setback Cutoff (`30 min` window):** when following the automatic schedule (not manual `PRESET_NONE` override) within the last **`30 minutes`** (one weekly block) before switching to **`Off`**, a colder **`Away`**, or a colder slot, new cold starts and Piggyback starts are inhibited so the generator never fires right before turning off (e.g. 30 min before waking up and leaving the bedroom floor).
+
+```mermaid
+flowchart TD
+    Start(["Zone evaluation pass"]) --> P1["Pass 1: Base demand & safety checks"]
+    P1 --> ActiveCheck{"Zone already heating?"}
+    ActiveCheck -- Yes --> StopCheck{"T >= target + hot_tol?"}
+    StopCheck -- Yes --> TurnOff["requesting_heat = False"]
+    StopCheck -- No --> KeepOn["Keep ON (handover)"]
+    ActiveCheck -- No --> WinCheck{"Window open or <=30m pre-Off/colder cutoff?"}
+    WinCheck -- Yes --> StayOff["requesting_heat = False"]
+    WinCheck -- No --> ColdCheck{"T <= target - cold_tol?"}
+    ColdCheck -- Yes --> BaseOn["requesting_heat = True (Real demand)"]
+    ColdCheck -- No --> Cand["Eligible for Pass 2"]
+    KeepOn --> AnyBase
+    BaseOn --> AnyBase
+    TurnOff --> AnyBase
+    StayOff --> AnyBase
+    Cand --> AnyBase
+    AnyBase{"Pass 2: Smart enabled & >=1 zone ON in Pass 1?"}
+    AnyBase -- No --> End(["Done"])
+    AnyBase -- Yes --> MidCheck{"T <= target - cold_tol / 2?"}
+    MidCheck -- Yes --> PiggyOn["Piggyback ON until target + hot_tol"]
+    MidCheck -- No --> End
+    PiggybackOn --> End
+```
+
+| Scenario (`target 20.0 °C`, `cold/hot 0.3 °C`, Piggyback `19.85 °C`) | Floor 1 | Floor 2 | Next Floor 2 slot | Floor 2 Outcome |
+| :--- | :--- | :--- | :--- | :--- |
+| **Opportunistic Co-Heating** | `19.7 °C` (**ON**) | `19.8 °C` (OFF) | Same slot | **ON (Piggyback)** |
+| **Generator OFF or Cooldown only** | `20.3 °C` (OFF) | `19.8 °C` (OFF) | Same slot | **OFF** (waits for `19.7 °C`) |
+| **Floor 2 above midpoint** | `19.7 °C` (**ON**) | `19.9 °C` (OFF) | Same slot | **OFF** (`19.9 > 19.85 °C`) |
+| **Pre-setback (`<= 30m` before Off/colder)** | `19.7 °C` (**ON** or OFF) | `19.6 °C` or `19.8 °C` | `Off` / `16 °C` within 30m | **OFF (Pre-setback 30m)** |
+| **Floor 1 finishes before Floor 2** | `20.3 °C` (OFF) | `20.0 °C` (was Piggyback) | Same slot | **Stays ON** until `20.3 °C` |
+
 ### State Machine (Lifecycle & Windows)
 
 ```mermaid
@@ -199,6 +239,7 @@ Go to **Settings $\rightarrow$ Devices & Services $\rightarrow$ Add Integration*
 * **System name** (e.g., *Home Heating*).
 * **Number of thermal zones** ($1 \dots 10$).
 * **Cold tolerance (°C)** and **Hot tolerance (°C)** (`0.0 °C`–`2.0 °C`, step `0.1 °C`, default `0.3 °C`).
+* **Enable Smart Management (`anti-cycling`)** (enabled by default): enables **Smart Piggyback** and `30-min` pre-setback cutoff.
 * **Enable automatic schedule** (initialized with default slots `07:00`, `13:00`, `18:00`, `22:00`, customizable visually later in the **Smart Zone Heating** sidebar panel).
 
 ### Wizard Step 2: Zone Thermostat and Windows
@@ -260,6 +301,7 @@ Clicking the **gear icon (`Configure`)** on the Device page opens a direct **5-s
 * **System name** (`system_name`): updates the Device and ConfigEntry title in Home Assistant.
 * **Cold tolerance (°C)** (`cold_tolerance`, `0.0`–`2.0 °C`, step `0.1`, default `0.3 °C`): margin below target before starting heat demand.
 * **Hot tolerance (°C)** (`hot_tolerance`, `0.0`–`2.0 °C`, step `0.1`, default `0.3 °C`): margin above target before stopping heat demand.
+* **Enable Smart Management (anti-cycling)** (`smart_management_enabled`, enabled by default): enables formula-driven **Smart Piggyback** (`target - cold_tolerance / 2` while another floor heats) and inhibits new cold starts within **`30 minutes`** before an `Off` or colder slot.
 * **Exclusive switch control** (`exclusive_control`): hides managed physical switches and immediately reverts unauthorized manual toggles.
 * **Slot 1..4 name (optional)** (`slot_1_name`..`slot_4_name`): optional custom preset labels shown on thermostats and in the Weekly Schedule grid (leave blank to restore default `Fascia 1..4`).
 

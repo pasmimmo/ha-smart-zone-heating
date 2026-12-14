@@ -1,8 +1,8 @@
 """Data models and formatting helpers for Smart Zone Heating."""
 from __future__ import annotations
 
-from collections.abc import Mapping
-from datetime import datetime, time
+from collections.abc import Callable, Mapping
+from datetime import datetime, time, timedelta
 from typing import Any
 
 from homeassistant.components.climate import PRESET_NONE
@@ -32,6 +32,7 @@ from .const import (
     SLOT_LEGACY_ENABLE_KEYS,
     SLOT_LEGACY_TEMP_KEYS,
     SLOT_TEMP_KEYS,
+    SMART_PRE_SETBACK_MINUTES,
     VALID_WEEKLY_VALUES,
     WEEKDAYS,
     WEEKLY_PRESET_OFF,
@@ -139,6 +140,100 @@ def build_weekly_schedule_from_slots(
     return {day: list(day_pattern) for day in WEEKDAYS}
 
 
+def should_trigger_smart_piggyback(
+    current_temp: float,
+    target_temp: float,
+    cold_tolerance: float,
+    hot_tolerance: float,
+) -> bool:
+    """Return True if an idle zone should piggyback on an already-active generator.
+
+    Opinionated midpoint formula: target_temp - (cold_tolerance / 2.0), never exceeding
+    target_temp (or strictly below target_temp when both tolerances are zero).
+    """
+    if cold_tolerance <= 0.0 and hot_tolerance <= 0.0:
+        return current_temp < target_temp
+    if cold_tolerance <= 0.0:
+        return round(current_temp, 4) <= round(target_temp, 4)
+    piggyback_threshold = round(target_temp - (cold_tolerance / 2.0), 4)
+    return round(current_temp, 4) <= piggyback_threshold
+
+
+def resolve_effective_weekly_cell(
+    weekly_schedule: Mapping[str, list[str]],
+    day_key: str,
+    slot_idx: int,
+    is_slot_enabled_fn: Callable[[str], bool],
+) -> str | None:
+    """Resolve effective slot/away/off value for (day_key, slot_idx) with backward lookup."""
+    day_pos = WEEKDAYS.index(day_key)
+    total_week_slots = len(WEEKDAYS) * WEEKLY_SLOTS_PER_DAY
+    current_flat = day_pos * WEEKLY_SLOTS_PER_DAY + slot_idx
+    for offset in range(total_week_slots):
+        pos = (current_flat - offset) % total_week_slots
+        d_key = WEEKDAYS[pos // WEEKLY_SLOTS_PER_DAY]
+        s_idx = pos % WEEKLY_SLOTS_PER_DAY
+        candidate = weekly_schedule[d_key][s_idx]
+        if candidate in (PRESET_AWAY, WEEKLY_PRESET_OFF):
+            return candidate
+        if candidate in SCHEDULE_SLOTS and is_slot_enabled_fn(candidate):
+            return candidate
+    return None
+
+
+def has_imminent_weekly_drop(
+    zone: ZoneRuntimeState,
+    now_local: datetime,
+    is_slot_enabled_fn: Callable[[str], bool],
+    cutoff_minutes: int = SMART_PRE_SETBACK_MINUTES,
+) -> bool:
+    """Return True if the 7x48 weekly matrix switches to Off or a colder temp within cutoff_minutes."""
+    if zone.weekly_schedule is None:
+        return False
+    _, cur_idx = slot_index_for_datetime(now_local)
+    day_start = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
+    next_boundary = day_start + timedelta(minutes=(cur_idx + 1) * 30)
+    if (next_boundary - now_local).total_seconds() > cutoff_minutes * 60:
+        return False
+    next_day, next_idx = slot_index_for_datetime(next_boundary)
+    next_key = resolve_effective_weekly_cell(
+        zone.weekly_schedule, next_day, next_idx, is_slot_enabled_fn
+    )
+    if next_key in (None, WEEKLY_PRESET_OFF):
+        return True
+    if next_key == PRESET_AWAY:
+        return zone.temp_away < zone.target_temp
+    return zone.slot_temps.get(next_key, zone.target_temp) < zone.target_temp
+
+
+def has_imminent_slot_drop(
+    zone: ZoneRuntimeState,
+    slot_times: Mapping[str, time],
+    enabled_slots: list[str],
+    now_local: datetime,
+    cutoff_minutes: int = SMART_PRE_SETBACK_MINUTES,
+) -> bool:
+    """Return True if a base 4-slot transition to a colder temperature occurs within cutoff_minutes."""
+    if not enabled_slots:
+        return False
+    cutoff = timedelta(minutes=cutoff_minutes)
+    today_date = now_local.date()
+    for slot in enabled_slots:
+        start_t = slot_times.get(slot)
+        if start_t is None:
+            continue
+        candidate = datetime.combine(today_date, start_t, tzinfo=now_local.tzinfo)
+        if candidate <= now_local:
+            candidate += timedelta(days=1)
+        delta = candidate - now_local
+        if (
+            timedelta(0) < delta <= cutoff
+            and zone.slot_temps.get(slot, zone.target_temp) < zone.target_temp
+        ):
+            return True
+    return False
+
+
 class ZoneRuntimeState:
     """Holds runtime state for a single heating zone."""
 
@@ -182,6 +277,8 @@ class ZoneRuntimeState:
         self.hvac_mode_enabled: bool = initial_enabled
         self.current_temp: float | None = None
         self.requesting_heat: bool = False
+        self.piggyback_active: bool = False
+        self.pre_setback_inhibited: bool = False
         self.forced_open_reason: str | None = None
         self.climate_entity_id: str | None = None
 
@@ -313,9 +410,13 @@ __all__ = [
     "ZoneRuntimeState",
     "build_weekly_schedule_from_slots",
     "fmt_temp",
+    "has_imminent_slot_drop",
+    "has_imminent_weekly_drop",
     "normalize_weekly_schedule",
     "parse_time",
     "read_slot_enabled_from_cfg",
     "read_slot_temp_from_cfg",
+    "resolve_effective_weekly_cell",
+    "should_trigger_smart_piggyback",
     "slot_index_for_datetime",
 ]

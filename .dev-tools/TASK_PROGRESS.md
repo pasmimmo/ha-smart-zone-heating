@@ -18,7 +18,10 @@
   - Static serving (`/smart_zone_heating_static`) via `StaticPathConfig`, `add_extra_js_url`, sidebar panel via `panel_custom.async_register_panel`, and guarded one-time listener unload cleanup (`_register_one_time_listener`).
 - [x] **1.4 Vanilla ES-Module UI (`frontend/szh-schedule-card.js`)**:
   - Dual-tab `<szh-schedule-panel>` (`Overview` default tab with live system banner, quick toggles, & interactive floor cards + `Schedule` tab with 7×48 click/drag grid) and `<szh-schedule-card>` (default schedule card or optional `view: overview`), EN/IT UI, HA dark/light theme support, and XSS-safe DOM construction.
-- [x] **1.5 Weekly Schedule, Overview & Reload Tests**:
+- [x] **1.5 Smart Management Anti-Cycling (`const.py`, `models.py`, `coordinator.py`, UI & Docs)**:
+  - Opinionated `smart_management_enabled` toggle (default `True`) in Wizard Step 1 & Gear Menu Section 1.
+  - 2-pass **Smart Piggyback** (`target - cold_tolerance / 2` while another floor actively heats) and **30-min Pre-Setback Cutoff** before `Off`/colder blocks, with Overview badges, `climate` attributes, Diagnostics, Mermaid diagram, and dedicated unit/integration tests.
+- [x] **1.6 Weekly Schedule, Overview & Reload Tests**:
   - `pytest` coverage (`test_weekly_schedule.py`, streamlined `test_config_flow.py`, `test_diagnostics_repairs_and_zones.py` including post-startup reload listener regression test).
   - Live HTTP & reload verification in `ha-smart-zone-test`.
 

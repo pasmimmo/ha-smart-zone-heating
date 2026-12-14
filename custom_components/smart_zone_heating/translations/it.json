@@ -9,6 +9,7 @@
           "zone_count": "Numero di zone termiche",
           "cold_tolerance": "Tolleranza freddo (°C)",
           "hot_tolerance": "Tolleranza caldo (°C)",
+          "smart_management_enabled": "Abilita Gestione Smart (anti-pendolamento)",
           "schedule_enabled": "Abilita programmazione oraria automatica"
         },
         "data_description": {
@@ -16,6 +17,7 @@
           "zone_count": "Quante zone o piani (valvole indipendenti) vuoi gestire.",
           "cold_tolerance": "Scarto in °C sotto il target prima di accendere il riscaldamento (default 0.3 °C).",
           "hot_tolerance": "Scarto in °C sopra il target prima di spegnere il riscaldamento (default 0.3 °C).",
+          "smart_management_enabled": "Applica regole automatiche anti-pendolamento: co-riscaldamento opportunistico Piggyback a target - (tolleranza_freddo / 2) mentre un altro piano scalda, e blocco di nuove accensioni negli ultimi 30 min prima di una fascia Spento o più fredda.",
           "schedule_enabled": "Parte con una programmazione predefinita a 4 fasce (07:00, 13:00, 18:00, 22:00) personalizzabile graficamente dal pannello Smart Zone Heating."
         }
       },
@@ -156,6 +158,7 @@
           "system_name": "Nome dell'impianto",
           "cold_tolerance": "Tolleranza freddo (°C)",
           "hot_tolerance": "Tolleranza caldo (°C)",
+          "smart_management_enabled": "Abilita Gestione Smart (anti-pendolamento)",
           "exclusive_control": "Controllo esclusivo degli switch",
           "slot_1_name": "Nome Fascia 1 (opzionale)",
           "slot_2_name": "Nome Fascia 2 (opzionale)",
@@ -166,6 +169,7 @@
           "system_name": "Nome visualizzato per dispositivo e integrazione in Home Assistant.",
           "cold_tolerance": "Margine sotto il target in °C prima di avviare la richiesta di calore (default 0.3 °C).",
           "hot_tolerance": "Margine sopra il target in °C oltre il quale fermare la richiesta di calore (default 0.3 °C).",
+          "smart_management_enabled": "Attiva regole automatiche anti-pendolamento: co-riscaldamento opportunistico Piggyback a target - (tolleranza_freddo / 2) mentre un altro piano è acceso, e blocco nuove accensioni negli ultimi 30 min prima di Spento o fascia più fredda.",
           "exclusive_control": "Se attivo, nasconde gli switch fisici gestiti e annulla eventuali accensioni/spegnimenti manuali non conformi.",
           "slot_1_name": "Etichetta opzionale per la Fascia 1 su termostati e griglia settimanale (default: Fascia 1).",
           "slot_2_name": "Etichetta opzionale per la Fascia 2 su termostati e griglia settimanale (default: Fascia 2).",

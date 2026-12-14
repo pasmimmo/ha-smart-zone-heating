@@ -173,6 +173,8 @@ class SmartZoneThermostat(SmartZoneEntity, ClimateEntity, RestoreEntity):
             "temp_slot_4": self.zone.slot_temps[SLOT_4],
             "temp_away": self.zone.temp_away,
             "requesting_heat": self.zone.requesting_heat,
+            "piggyback_active": self.zone.piggyback_active,
+            "pre_setback_inhibited": self.zone.pre_setback_inhibited,
             "forced_open_reason": self.zone.forced_open_reason,
             "window_sensors": self.zone.window_sensors,
             "window_inhibited": self.zone.window_inhibited,

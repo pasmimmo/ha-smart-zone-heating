@@ -14,6 +14,11 @@ All notable changes to **Smart Zone Heating** are documented in this file.
   - **Weekly Schedule Tab (`Hours × Days`, 30-min)**: supports painting 7×48 half-hour slots per floor with colored preset chips (`Slot 1..4`, `Away`, `Off`), mouse click/drag painting, Weekday/Weekend/All-day fill shortcuts, copying from/applying to other floors, resetting back to default 4-slot times, live current-slot highlighting, dark/light theme support, and EN/IT localization.
   - Added real-time WebSocket API (`smart_zone_heating/get_schedule`, `smart_zone_heating/set_schedule`, `smart_zone_heating/set_schedule_enabled`) persisting changes immediately via `entry.runtime_data` without entry reload and exporting live Overview telemetry.
   - Preserved contiguous `PRESET_NONE` temporary overrides across consecutive identical 30-min blocks and introduced `schedule_paused_hvac` for scheduled `Off` blocks alongside backward-compatible synthesis from v1.x 4-slot start times.
+- **Opinionated Smart Management Anti-Cycling (`Smart Piggyback` & `30-min Pre-Setback Cutoff`)**:
+  - Added single toggle `smart_management_enabled` (default `True`) in Wizard Step 1 and Gear Menu Section 1 (`general_settings`) with formula-driven rules (no manual tuning knobs required).
+  - **Smart Piggyback**: 2-pass demand evaluation activates idle eligible floors within `target - (cold_tolerance / 2)` while another floor is already actively heating (never from idle or cooldown), completing up to `target + hot_tolerance` in the same burn cycle.
+  - **Pre-Setback Cutoff**: inhibits cold starts and Piggyback within the last `30 minutes` before a scheduled `Off` (`Spento`), colder `Away`, or colder slot (honoring manual `PRESET_NONE` overrides).
+  - Surfaced `piggyback_active` and `pre_setback_inhibited` in valve reasons, `climate` entity attributes, Diagnostics, WebSocket telemetry, and Overview zone badges.
 - **Native Home Assistant `Diagnostics`, `Repairs`, & Dynamic Add/Remove Floors**:
   - Added `diagnostics.py` (`async_get_config_entry_diagnostics` + `async_redact_data`) exporting sanitized config, generator phase/cooldown/Watt state, and per-zone runtime/weekly schedules.
   - Added `repairs.py` creating and auto-clearing translated `unavailable_entities` Repair issues when critical hardware remains unavailable past the 5s debounce window.

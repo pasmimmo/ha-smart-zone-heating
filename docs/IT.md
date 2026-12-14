@@ -75,6 +75,46 @@ flowchart LR
     CORE --> LOG
 ```
 
+### Gestione Smart Anti-Pendolamento (`Smart Piggyback` & `Pre-Setback Cutoff`)
+
+Attivabile o disattivabile con un solo interruttore (`Abilita Gestione Smart`, attivo di default) in **Wizard Passo 1** e in **Sezione 1** del menu Ingranaggio, senza parametri manuali da calibrare: usa due regole automatiche **basate su formula** pensate per stufe a pellet idro, caldaie a biomassa e impianti multi-zona:
+
+1. **Smart Piggyback (`target − tolleranza_freddo / 2`):** quando almeno un altro piano sta già richiedendo calore reale nel ciclo corrente (mai a generatore fermo o solo in `Smaltimento calore`), un piano in `HEAT` senza finestre aperte entra in co-riscaldamento appena scende entro la metà della banda fredda (es. con `target = 20.0 °C` e `tolleranza freddo = 0.3 °C`, la soglia normale è `19.7 °C` e la soglia Piggyback diventa **`19.85 °C`**, quindi `19.8 °C` aggancia subito la stufa già accesa ed evita spegnimento + riaccensione 30–40 minuti dopo). Una volta agganciato, il piano completa la salita fino a `target + tolleranza caldo` senza interruzioni.
+2. **Blocco Pre-Riduzione (`Pre-Setback Cutoff = 30 min`):** se il piano segue la programmazione oraria (non in override manuale `Nessuno`) e negli ultimi **`30 minuti`** (1 blocco della griglia settimanale) prima della transizione verso **`Spento`**, **`Fuori Casa`** più freddo o una fascia più fredda si trova sotto soglia, **non avvia una nuova accensione** e non aggancia via Piggyback, evitando riscaldamenti inutili poco prima dello spegnimento (es. `06:30` prima di uscire alle `07:00`).
+
+```mermaid
+flowchart TD
+    Start(["Ciclo valutazione zone"]) --> P1["Pass 1: Domanda base e limiti"]
+    P1 --> ActiveCheck{"Zona gia in richiesta?"}
+    ActiveCheck -- Si --> StopCheck{"T >= target + hot_tol?"}
+    StopCheck -- Si --> TurnOff["requesting_heat = False"]
+    StopCheck -- No --> KeepOn["Resta ON (handover)"]
+    ActiveCheck -- No --> WinCheck{"Finestra aperta o blocco <=30m pre-Spento/freddo?"}
+    WinCheck -- Si --> StayOff["requesting_heat = False"]
+    WinCheck -- No --> ColdCheck{"T <= target - cold_tol?"}
+    ColdCheck -- Si --> BaseOn["requesting_heat = True (Domanda reale)"]
+    ColdCheck -- No --> Cand["Idonea per Pass 2"]
+    KeepOn --> AnyBase
+    BaseOn --> AnyBase
+    TurnOff --> AnyBase
+    StayOff --> AnyBase
+    Cand --> AnyBase
+    AnyBase{"Pass 2: Gestione Smart ON e >=1 zona ON in Pass 1?"}
+    AnyBase -- No --> End(["Fine valutazione"])
+    AnyBase -- Si --> MidCheck{"T <= target - cold_tol / 2?"}
+    MidCheck -- Si --> PiggyOn["Piggyback ON fino a target + hot_tol"]
+    MidCheck -- No --> End
+    PiggyOn --> End
+```
+
+| Scenario (`target 20.0 °C`, `cold/hot 0.3 °C`, Piggyback `19.85 °C`) | Piano 1 | Piano 2 | Prossima fascia Piano 2 | Esito Piano 2 |
+| :--- | :--- | :--- | :--- | :--- |
+| **Co-riscaldamento opportunistico** | `19.7 °C` (**ON**) | `19.8 °C` (OFF) | Stessa fascia | **ON (Piggyback)** |
+| **Generatore fermo o solo Cooldown** | `20.3 °C` (OFF) | `19.8 °C` (OFF) | Stessa fascia | **OFF** (attende `19.7 °C`) |
+| **Piano 2 vicino al target** | `19.7 °C` (**ON**) | `19.9 °C` (OFF) | Stessa fascia | **OFF** (`19.9 > 19.85 °C`) |
+| **Pre-sveglia / pre-Spento (`<= 30m`)** | `19.7 °C` (**ON** o OFF) | `19.6 °C` o `19.8 °C` | `Spento` / `16 °C` entro 30m | **OFF (Pre-setback 30m)** |
+| **Piano 1 finisce prima di Piano 2** | `20.3 °C` (OFF) | `20.0 °C` (era Piggyback) | Stessa fascia | **Resta ON** fino a `20.3 °C` |
+
 ### Macchina a Stati (Ciclo Vita & Finestre)
 
 ```mermaid
@@ -199,6 +239,7 @@ Vai in **Impostazioni $\rightarrow$ Dispositivi e servizi $\rightarrow$ Aggiungi
 * **Nome dell'impianto** (es. *Riscaldamento Casa*).
 * **Numero di zone termiche** ($1 \dots 10$).
 * **Tolleranza al freddo (°C)** e **Tolleranza al caldo (°C)** (`0.0 °C`–`2.0 °C`, passo `0.1 °C`, default `0.3 °C`).
+* **Abilita Gestione Smart (`anti-pendolamento`)** (default attivo): abilita **Smart Piggyback** e blocco pre-riduzione (`30 min`).
 * **Abilita programmazione oraria automatica** (parte con i valori predefiniti `07:00`, `13:00`, `18:00`, `22:00` personalizzabili in seguito dal pannello laterale **Smart Zone Heating**).
 
 ### Wizard Passo 2: Termostato e Finestre di Zona
@@ -260,6 +301,7 @@ Cliccando sull'icona dell'**ingranaggio (`Configura`)** nella pagina del disposi
 * **Nome dell'impianto** (`system_name`): rinomina dispositivo e titolo dell'integrazione in Home Assistant.
 * **Tolleranza freddo (°C)** (`cold_tolerance`, `0.0`–`2.0 °C`, passo `0.1`, default `0.3 °C`): scarto sotto il target prima di avviare la richiesta di calore.
 * **Tolleranza caldo (°C)** (`hot_tolerance`, `0.0`–`2.0 °C`, passo `0.1`, default `0.3 °C`): scarto sopra il target oltre il quale fermare la richiesta di calore.
+* **Abilita Gestione Smart (anti-pendolamento)** (`smart_management_enabled`, default attivo): attiva **Smart Piggyback** (`target - cold_tolerance / 2` mentre un altro piano scalda) e il blocco di nuove accensioni negli ultimi **`30 minuti`** prima di una fascia `Spento` o più fredda.
 * **Controllo esclusivo degli switch** (`exclusive_control`): se attivo, nasconde gli switch fisici gestiti e annulla istantaneamente eventuali modifiche manuali non conformi.
 * **Nome Fascia 1..4 (opzionale)** (`slot_1_name`..`slot_4_name`): etichette opzionali mostrate sui termostati e nella griglia settimanale (lasciando vuoto ripristina il default `Fascia 1..4`).
 

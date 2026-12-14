@@ -15,8 +15,9 @@ docker compose -f .dev-tools/docker-compose.test.yml run --rm test-runner
 Il comando esegue in sequenza:
 1. Verifica sintattica bytecode (`python3 -m py_compile custom_components/smart_zone_heating/*.py`).
 2. Analisi statica e linting con **Ruff** (`ruff check --select E,F,W --ignore E501`).
-3. **32 scenari di test end-to-end** (`pytest -c .dev-tools/pytest.ini .dev-tools/tests -v`):
+3. **36 scenari di test end-to-end** (`pytest -c .dev-tools/pytest.ini .dev-tools/tests -v`):
    - `test_config_flow.py`: Wizard semplificato (fasce orarie default + notifiche opzionali), tutte le **5 sezioni dirette del menu Ingranaggio** (`OptionsFlow`, inclusi nomi fasce opzionali in Sezione 1), pulizia automatica delle entità legacy (`number`, `select`, `time`) e migrazione da configurazioni `v1.1.x`.
+   - `test_smart_management.py`: Regole anti-pendolamento opinionate (`Smart Piggyback` a `target − tolleranza_freddo / 2`, handover continuo senza spegnimento, esclusione finestre/cooldown, blocco pre-riduzione `30 min` su griglia settimanale/4-fasce, bypass `PRESET_NONE` e toggle ON/OFF da menu Ingranaggio).
    - `test_weekly_schedule.py`: Matrice settimanale 7×48 (`30 min`) per zona, blocchi `Spento`/`Fuori Casa`, continuità override `PRESET_NONE` nello stesso blocco, ripristino da fasce base ed endpoint WebSocket (`get_schedule`, `set_schedule`, `set_schedule_enabled`, inclusa telemetria live Overview).
    - `test_diagnostics_repairs_and_zones.py`: Export `diagnostics.py` (con redazione), issue `Repairs` su entità indisponibili e pulizia automatica al ripristino, aggiunta e rimozione dinamica zone/piani in Sezione 4 e regressione reload post-avvio (`EVENT_HOMEASSISTANT_STARTED`).
    - `test_thermostat_and_hydraulics.py`: Tolleranze caldo/freddo asimmetriche e `0.0 °C`, handover tra piani, priorità idraulica (*apri valvola $\rightarrow$ accendi generatore* e *spegni generatore $\rightarrow$ chiudi valvola*), blocco sicurezza su valvola `unavailable`.
