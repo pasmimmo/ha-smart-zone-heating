@@ -44,20 +44,20 @@ flowchart LR
         T["Sensori Temperatura Zone 1..N"]
         W["Gruppi Sensori Finestre per Piano"]
         P["Sensore Potenza Generatore (W)"]
-        S["Fasce Orarie 1..4 / Fuori Casa / Target Card"]
+        S["Programmazione Settimanale 7x48 / Target Card"]
     end
 
     subgraph CORE["2. Smart Zone Heating Coordinator"]
         TH["Regolazione Tolleranza Freddo / Caldo"]
         WIN["Inibizione Immediata o Timer Finestra"]
-        FS["Fail-Safe Sensori e Valvole (5s debounce)"]
+        FS["Fail-Safe Sensori & HA Repairs (5s)"]
         LC["Ciclo Vita Generatore & Priorita Idraulica"]
     end
 
     subgraph OUT["3. Attuatori, UI e Notifiche"]
         VZ["Switch Valvole di Zona 1..N"]
         HG["Switch Generatore Comune"]
-        UI["Controlli Termostati & Diagnostica SZH"]
+        UI["Pannello/Card Settimanale, Controlli & Diagnostica"]
         LOG["Logbook SZH & Notifiche (Error/Warn/Info/Debug)"]
     end
 
@@ -232,7 +232,7 @@ Aprendo **Impostazioni $\rightarrow$ Dispositivi e servizi $\rightarrow$ Smart Z
 3. **`[SZH] Fuori Casa` (`switch`)**
    * Attiva con un solo clic il profilo **Fuori Casa** su tutte le zone; spegnendolo riporta tutte le zone alla fascia oraria corrente.
 4. **`[SZH] Programmazione Oraria` (`switch`)**
-   * Abilita o disabilita il cambio automatico di temperatura in base alle 4 fasce orarie (i nomi, l'attivazione delle singole fasce e gli orari si gestiscono dal menu ingranaggio **Configura**).
+   * Abilita o disabilita il cambio automatico di temperatura. Per la vista settimanale visiva (`Ore × Giorni`, blocchi da `30 min` per piano con preset `Fascia 1..4`, `Fuori Casa` o `Spento`), apri il pannello laterale **Smart Zone Heating** oppure inserisci in dashboard la card **`custom:szh-schedule-card`** auto-registrata (i nomi delle fasce e gli orari base restano regolabili anche dal menu ingranaggio **Configura**).
 
 ---
 
@@ -243,11 +243,13 @@ Aprendo **Impostazioni $\rightarrow$ Dispositivi e servizi $\rightarrow$ Smart Z
 | **`[SZH] Stato Sistema`** | `sensor` | Fase corrente con le zone attive (*Inattivo*, *Riscaldamento: Piano 1*, *Smaltimento: Piano 1 (85W)*, *Accensione manuale: Piano 1 (120W)*, *Problema: ...*). |
 | **`[SZH] Problema Sensori`** | `binary_sensor` | `OK` se tutti i dispositivi rispondono; `Problema` se uno switch o sensore diventa `unavailable` (elencato negli attributi). |
 | **`[SZH] Timer Smaltimento`** | `sensor` | Minuti residui del timer di smaltimento calore *(visibile quando lo smaltimento calore è attivo)*. |
-| **`[SZH] Generatore`** | `sensor` | Stato live dello switch del generatore (**`ON`** / **`OFF`** / **`Indisponibile`**) + attributo `ciclo_vita_stimato` (`Spento`, `In avvio`, `In funzione`, `Smaltimento calore`, `Acceso manualmente`). |
+| **`[SZH] Generatore`** | `sensor` | Stato live dello switch del generatore (`SensorDeviceClass.ENUM` localizzato EN/IT: `Off`/`Spento`, `Starting`/`In avvio`, `Running`/`In funzione`, `Dissipating Heat`/`Smaltimento calore`, `Manual Override`/`Acceso manualmente`, `ON`, `Unavailable`/`Indisponibile`). |
 | **`[SZH] Consumo Generatore`** | `sensor` | Potenza live in **`W`** letta dal sensore di consumo selezionato *(visibile quando il monitoraggio in Watt è attivo)*. |
 | **`[SZH] Temperatura <Zona>`** | `sensor` | Temperatura live in **`°C`** letta dal sensore associato a ciascuna zona. |
-| **`[SZH] Valvola <Zona>`** | `sensor` | Stato live dello switch valvola di ciascuna zona (**`ON`** / **`OFF`** / **`Indisponibile`**) + eventuale motivo di apertura forzata negli attributi. |
+| **`[SZH] Valvola <Zona>`** | `sensor` | Stato live dello switch valvola (`SensorDeviceClass.ENUM` localizzato EN/IT: **`ON`** / **`OFF`** / **`Indisponibile`**) + eventuale motivo di apertura forzata negli attributi. |
 | **`[SZH] Finestre <Zona>`** | `binary_sensor` | Stato aggregato del gruppo finestre del piano (`Aperta`/`Chiusa`, visibile quando associati sensori finestra) + timer residuo e stato inibizione. |
+
+> 💡 **Diagnostica avanzata e Repairs:** dalla pagina Dispositivo puoi scaricare in qualsiasi momento lo snapshot JSON completo (*Scarica diagnostica*), mentre eventuali entità critiche non disponibili oltre i 5s generano automaticamente una segnalazione in **Impostazioni → Sistema → Riparazioni** che sparisce al ripristino.
 
 ---
 
@@ -280,9 +282,9 @@ Cliccando sull'icona dell'**ingranaggio (`Configura`)** nella pagina del disposi
 * Per ciascuna delle 4 fasce (**Fascia 1..4**): interruttore di abilitazione (usabili anche solo in parte), **nome personalizzato** (mostrato come preset sui termostati) e **ora di inizio**.
 
 ### 5. Zone e Piani (Sensori, Preset Fissi e Finestre)
-Seleziona la zona/piano da modificare:
+Seleziona la zona/piano da modificare oppure scegli **`➕ Aggiungi nuovo piano / zona`** / **`🗑️ Rimuovi un piano / zona`** (con pulizia automatica delle entità e riallineamento delle valvole di smaltimento/sicurezza):
 * **Hardware zona:** **Nome del piano/zona**, **Switch valvola di zona** e **Sensore di temperatura ambiente** (con filtro automatico che esclude i sensori diagnostici di SZH).
-* **Programmazione & Preset Fissi:** abilitazione programmazione sul piano, interruttori per singola fascia (`Fascia 1..4`) e temperature fisse di ciascuna fascia + `Fuori Casa`.
+* **Programmazione & Preset Fissi:** abilitazione programmazione sul piano, interruttori per singola fascia (`Fascia 1..4`) e temperature fisse di ciascuna fascia + `Fuori Casa` (usate sia dai preset termostato sia dal pannello settimanale **Smart Zone Heating**).
 * **Gruppo Finestre:** abilitazione controllo finestre, selezione multipla dei `binary_sensor` finestra/porta e **ritardo spegnimento a riscaldamento acceso** (default `30 min`).
 
 ### 6. Notifiche e Livello Avvisi

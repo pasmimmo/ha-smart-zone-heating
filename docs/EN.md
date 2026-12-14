@@ -44,20 +44,20 @@ flowchart LR
         T["Zone Temperature Sensors 1..N"]
         W["Per-Floor Window Sensor Groups"]
         P["Generator Power Sensor (W)"]
-        S["Schedule Slots 1..4 / Away / Card Target"]
+        S["Weekly 7x48 Schedule / Card Target"]
     end
 
     subgraph CORE["2. Smart Zone Heating Coordinator"]
         TH["Cold / Hot Tolerance Control"]
         WIN["Immediate Inhibition or Window Timer"]
-        FS["Sensor & Valve Fail-Safe (5s debounce)"]
+        FS["Sensor Fail-Safe & HA Repairs (5s)"]
         LC["Generator Lifecycle & Hydraulic Ordering"]
     end
 
     subgraph OUT["3. Actuators, UI & Alerts"]
         VZ["Zone Valve Switches 1..N"]
         HG["Common Heat Generator Switch"]
-        UI["Thermostat Controls & SZH Diagnostics"]
+        UI["Weekly Panel/Card, Thermostats & Diagnostics"]
         LOG["SZH Logbook & Notifications (Error/Warn/Info/Debug)"]
     end
 
@@ -231,8 +231,8 @@ Under **Settings $\rightarrow$ Devices & Services $\rightarrow$ Smart Zone Heati
    * Master switch bidirectionally synced with zone thermostats.
 3. **`[SZH] Fuori Casa` (`switch`)** *(Away Mode)*
    * One-click global **Away** mode across all zones.
-4. **`[SZH] Programmazione Oraria` (`switch`)** *(4-Slot Schedule)*
-   * Enables or disables automatic hourly switching across the 4 customizable slots (slot names, individual toggles, and start times are configured inside the **Configure** gear menu).
+4. **`[SZH] Weekly Schedule` / `[SZH] Programmazione Oraria` (`switch`)**
+   * Enables or disables automatic schedule switching. For the interactive visual **Hours × Days** timetable (`30-min` blocks per floor with `Slot 1..4`, `Away`, and `Off` brushes), open the **Smart Zone Heating** sidebar panel or add the auto-registered **`custom:szh-schedule-card`** to any dashboard (slot names, toggles, and fallback start times remain editable inside the **Configure** gear menu).
 
 ---
 
@@ -243,11 +243,13 @@ Under **Settings $\rightarrow$ Devices & Services $\rightarrow$ Smart Zone Heati
 | **`[SZH] Stato Sistema`** | `sensor` | Current operating phase (*Idle*, *Heating*, *Cooldown Watt/Timer*, *Manual Safety*). |
 | **`[SZH] Problema Sensori`** | `binary_sensor` | `OK` when all entities are healthy; `Problem` if any switch/sensor is `unavailable` (listed in attributes). |
 | **`[SZH] Timer Smaltimento`** | `sensor` | Remaining minutes of the cooldown timer *(shown when heat dissipation is enabled)*. |
-| **`[SZH] Generatore`** | `sensor` | Live state of the selected heat generator switch (**`ON`** / **`OFF`** / **`Indisponibile`**) + `generator_phase` attribute. |
-| **`[SZH] Consumo Generatore`** | `sensor` | Live power draw in **`W`** from the selected power sensor *(shown when Watt monitoring is enabled)*. |
-| **`[SZH] Temperatura <Zone>`** | `sensor` | Live room temperature in **`°C`** from the sensor currently selected for each zone. |
-| **`[SZH] Valvola <Zone>`** | `sensor` | Live state of each zone's valve switch (**`ON`** / **`OFF`** / **`Indisponibile`**) + forced-open reason in attributes. |
-| **`[SZH] Finestre <Zone>`** | `binary_sensor` | Aggregated window group state per floor (`Open`/`Closed`, visible when window sensors are configured) + inhibition and remaining countdown attributes. |
+| **`[SZH] Heat Generator`** | `sensor` | Live heat generator state (`SensorDeviceClass.ENUM` localized EN/IT: `Off`, `Starting`, `Running`, `Dissipating Heat`, `Manual Override`, `ON`, `Unavailable`). |
+| **`[SZH] Generator Power`** | `sensor` | Live power draw in **`W`** from the selected power sensor *(shown when Watt monitoring is enabled)*. |
+| **`[SZH] Temperature <Zone>`** | `sensor` | Live room temperature in **`°C`** from the sensor currently selected for each zone. |
+| **`[SZH] Valve <Zone>`** | `sensor` | Live zone valve state (`SensorDeviceClass.ENUM` localized EN/IT: **`ON`** / **`OFF`** / **`Unavailable`**) + forced-open reason in attributes. |
+| **`[SZH] Windows <Zone>`** | `binary_sensor` | Aggregated window group state per floor (`Open`/`Closed`, visible when window sensors are configured) + inhibition and remaining countdown attributes. |
+
+> 💡 **Diagnostics & Repairs:** You can download a redacted JSON snapshot anytime from the Device page (*Download diagnostics*), and critical unavailable entities past the 5s debounce window automatically surface an issue under **Settings → System → Repairs** until restored.
 
 ---
 
@@ -280,9 +282,9 @@ Clicking the **gear icon (`Configure`)** on the Device page opens a direct **6-s
 * For each of the 4 slots (**Slot 1..4**): enable/disable toggle (supports partial subsets), **custom preset name**, and **start time**.
 
 ### 5. Zones and Floors (Sensors, Fixed Presets and Windows)
-Pick the floor/zone to edit:
+Pick the floor/zone to edit, or select **`➕ Add new floor / zone`** / **`🗑️ Remove a floor / zone`** (with automatic Entity Registry cleanup and cooldown/safety valve rebinding):
 * **Zone Hardware:** **Floor / zone name**, **Zone valve switch**, and **Room temperature sensor** (automatically excludes SZH's own diagnostic mirror sensors).
-* **Schedule & Fixed Presets:** per-floor schedule toggle, individual `Slot 1..4` toggles, and fixed preset temperatures (`Slot 1..4` + `Away`).
+* **Schedule & Fixed Presets:** per-floor schedule toggle, individual `Slot 1..4` toggles, and fixed preset temperatures (`Slot 1..4` + `Away`) shared with both thermostat presets and the visual Weekly Schedule panel/card.
 * **Window Sensor Group:** window monitoring toggle, multi-select `binary_sensor` entities, and **open-window shutdown delay while heating** (default `30 min`).
 
 ### 6. Notifications and Alert Level

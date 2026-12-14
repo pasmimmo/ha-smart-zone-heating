@@ -45,7 +45,7 @@ async def test_generator_lifecycle_watt_cooldown_and_completion(
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
 
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     coordinator.zones["zone_1_piano_1"].target_temp = 20.5
     assert coordinator.generator_phase == GeneratorPhase.OFF
 
@@ -106,7 +106,7 @@ async def test_cooldown_falls_back_to_timer_when_power_sensor_unavailable(
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
 
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     coordinator.zones["zone_1_piano_1"].target_temp = 20.5
 
     # Heat then stop heating to enter cooldown
@@ -160,7 +160,7 @@ async def test_manual_ignition_detection_and_dedicated_valve(
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
 
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
 
     # All zones are warm (21.0°C >= 20.5°C), heater switch is OFF
     assert hass.states.get(HEATER_SWITCH).state == STATE_OFF
@@ -201,7 +201,7 @@ async def test_manual_ignition_seamless_transition_when_thermostat_requests_heat
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
 
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     coordinator.zones["zone_1_piano_1"].target_temp = 20.5
 
     # 1. Stove turned on manually at 150W while thermostats are idle

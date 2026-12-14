@@ -1,10 +1,10 @@
-"""Logbook event recording and notification dispatching mixin for Smart Zone Heating."""
+"""Logbook event recording and notification dispatching manager for Smart Zone Heating."""
 from __future__ import annotations
 
 import logging
 from collections.abc import Callable
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, Protocol
 
 from homeassistant.core import Context, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
@@ -51,8 +51,8 @@ _LEVEL_TAG = {
 }
 
 
-class CoordinatorNotificationMixin:
-    """Mixin handling Home Assistant Logbook attribution, notify.* calls, and alert repetition."""
+class NotificationHostProtocol(Protocol):
+    """Typed coordinator contract required by NotificationManager."""
 
     hass: HomeAssistant
     notify_service: str | None
@@ -75,27 +75,32 @@ class CoordinatorNotificationMixin:
     _unavail_cause_contexts: dict[str, Context]
     _active_alert_last_sent: dict[str, datetime]
     _unsub_repeat_timer: Callable[[], None] | None
-    cooldown_remaining_minutes: int
 
-    def get_zone_name(self, zone_id: str | None) -> str | None:
-        """Implemented by Coordinator."""
-        raise NotImplementedError
+    @property
+    def cooldown_remaining_minutes(self) -> int: ...
 
-    async def async_evaluate(self) -> None:
-        """Implemented by Coordinator."""
-        raise NotImplementedError
+    def get_zone_name(self, zone_id: str | None) -> str | None: ...
+
+    async def async_evaluate(self) -> None: ...
+
+
+class NotificationManager:
+    """Handles Home Assistant Logbook attribution, notify.* calls, and alert repetition."""
+
+    def __init__(self, coord: NotificationHostProtocol) -> None:
+        self._coord = coord
 
     def friendly_entity_label(self, entity_id: str | None) -> str:
         """Return a human-friendly name for an entity_id (stripping leading non-breaking space)."""
         if not entity_id:
             return LOGBOOK_NAME
         if (
-            (state := self.hass.states.get(entity_id))
+            (state := self._coord.hass.states.get(entity_id))
             and state.name
             and state.name != entity_id
         ):
             return state.name.lstrip("\u00a0").strip()
-        ent_reg = er.async_get(self.hass)
+        ent_reg = er.async_get(self._coord.hass)
         if reg_entry := ent_reg.async_get(entity_id):
             if reg_entry.name:
                 return reg_entry.name.lstrip("\u00a0").strip()
@@ -161,11 +166,15 @@ class CoordinatorNotificationMixin:
     ) -> Context:
         """Fire a Home Assistant logbook_entry event sharing the exact trigger Context."""
         action_context = context if context is not None else Context()
-        if getattr(self, "_is_stopping", False) or self.hass.is_stopping:
+        if self._coord._is_stopping or self._coord.hass.is_stopping:
             return action_context
         entity_label = self.friendly_entity_label(entity_id) if entity_id else ""
         clean_msg = message.strip()
-        log_text = f"{entity_label} {clean_msg}" if entity_label and clean_msg.startswith("->") else clean_msg
+        log_text = (
+            f"{entity_label} {clean_msg}"
+            if entity_label and clean_msg.startswith("->")
+            else clean_msg
+        )
 
         prefixed_msg = (
             log_text
@@ -179,14 +188,14 @@ class CoordinatorNotificationMixin:
         }
         if entity_id:
             log_data["entity_id"] = entity_id
-        self.hass.bus.async_fire("logbook_entry", log_data, context=action_context)
+        self._coord.hass.bus.async_fire("logbook_entry", log_data, context=action_context)
         return action_context
 
     def _should_notify(self, event_level: str) -> bool:
         """Return True if the configured notify_level includes event_level."""
-        if not self.notify_service or self.notify_level == NOTIFY_LEVEL_OFF:
+        if not self._coord.notify_service or self._coord.notify_level == NOTIFY_LEVEL_OFF:
             return False
-        configured_prio = _LEVEL_PRIORITY.get(self.notify_level, 0)
+        configured_prio = _LEVEL_PRIORITY.get(self._coord.notify_level, 0)
         event_prio = _LEVEL_PRIORITY.get(event_level, 99)
         if configured_prio == 0:
             return False
@@ -199,7 +208,7 @@ class CoordinatorNotificationMixin:
         action_desc: str,
     ) -> None:
         """Send structured notification via configured notify.* service if level matches."""
-        if getattr(self, "_is_stopping", False) or self.hass.is_stopping:
+        if self._coord._is_stopping or self._coord.hass.is_stopping:
             return
         title, full_msg = self._format_notification_payload(
             event_level, entity_id, action_desc
@@ -208,7 +217,7 @@ class CoordinatorNotificationMixin:
         if not self._should_notify(event_level):
             return
 
-        svc = self.notify_service
+        svc = self._coord.notify_service
         if not svc:
             return
         domain, _, service_name = svc.partition(".")
@@ -217,20 +226,22 @@ class CoordinatorNotificationMixin:
             service_name = svc
 
         try:
-            if domain == "notify" and service_name == "persistent_notification":
-                await self.hass.services.async_call(
-                    "persistent_notification",
-                    "create",
-                    {"title": title, "message": full_msg},
-                    blocking=False,
-                )
-            else:
-                await self.hass.services.async_call(
-                    domain,
-                    service_name,
-                    {"title": title, "message": full_msg},
-                    blocking=False,
-                )
+            target_domain = (
+                "persistent_notification"
+                if domain == "notify" and service_name == "persistent_notification"
+                else domain
+            )
+            target_service = (
+                "create"
+                if domain == "notify" and service_name == "persistent_notification"
+                else service_name
+            )
+            await self._coord.hass.services.async_call(
+                target_domain,
+                target_service,
+                {"title": title, "message": full_msg},
+                blocking=False,
+            )
         except Exception as err:
             _LOGGER.warning("Impossibile inviare notifica su %s: %s", svc, err)
 
@@ -252,66 +263,66 @@ class CoordinatorNotificationMixin:
 
     def mark_alert_sent(self, alert_key: str, when: datetime) -> None:
         """Record the timestamp of the latest notification for an active condition."""
-        self._active_alert_last_sent[alert_key] = when
+        self._coord._active_alert_last_sent[alert_key] = when
 
     def clear_alert(self, alert_key: str) -> None:
         """Clear repeat notification tracking once a condition is resolved."""
-        self._active_alert_last_sent.pop(alert_key, None)
+        self._coord._active_alert_last_sent.pop(alert_key, None)
 
     def _build_problem_alert(
         self,
     ) -> tuple[str, str, str | None, str, int] | None:
         """Return repeat alert tuple for unavailable entities, or clear state."""
-        if not (self.problem_detected and self.unavailable_entities):
+        if not (self._coord.problem_detected and self._coord.unavailable_entities):
             self.clear_alert("problem")
             return None
         unavail_names = ", ".join(
-            self.friendly_entity_label(eid) for eid in self.unavailable_entities
+            self.friendly_entity_label(eid) for eid in self._coord.unavailable_entities
         )
-        unavail_ids = ", ".join(self.unavailable_entities)
+        unavail_ids = ", ".join(self._coord.unavailable_entities)
         return (
             "problem",
             NOTIFY_LEVEL_ERROR,
-            self.problem_binary_sensor_entity_id,
+            self._coord.problem_binary_sensor_entity_id,
             f"-> on, promemoria dispositivo ancora indisponibile: {unavail_names} ({unavail_ids})",
-            self.notify_error_repeat_minutes,
+            self._coord.notify_error_repeat_minutes,
         )
 
     def _build_manual_safety_alert(
         self,
     ) -> tuple[str, str, str | None, str, int] | None:
         """Return repeat alert tuple for active manual power safety, or clear."""
-        if not self.manual_safety_active:
+        if not self._coord.manual_safety_active:
             self.clear_alert("manual_safety")
             return None
-        saf_zone = self.get_zone_name(self.manual_safety_zone_id) or ""
+        saf_zone = self._coord.get_zone_name(self._coord.manual_safety_zone_id) or ""
         return (
             "manual_safety",
             NOTIFY_LEVEL_WARNING,
-            self.power_sensor,
+            self._coord.power_sensor,
             (
                 f"-> acceso manualmente, promemoria sicurezza {saf_zone} ancora attiva "
-                f"({fmt_temp(self.current_power_watt)}W >= {fmt_temp(self.power_threshold_watt)}W)"
+                f"({fmt_temp(self._coord.current_power_watt)}W >= {fmt_temp(self._coord.power_threshold_watt)}W)"
             ),
-            self.notify_warning_repeat_minutes,
+            self._coord.notify_warning_repeat_minutes,
         )
 
     def _build_cooldown_fallback_alert(
         self,
     ) -> tuple[str, str, str | None, str, int] | None:
         """Return repeat alert tuple for cooldown timer fallback, or clear."""
-        if not (self.in_cooldown and self._cooldown_fallback_warned):
+        if not (self._coord.in_cooldown and self._coord._cooldown_fallback_warned):
             self.clear_alert("cooldown_fallback")
             return None
         return (
             "cooldown_fallback",
             NOTIFY_LEVEL_WARNING,
-            self.power_sensor,
+            self._coord.power_sensor,
             (
                 "-> indisponibile, promemoria smaltimento su timer fallback "
-                f"({self.cooldown_remaining_minutes} min residui)"
+                f"({self._coord.cooldown_remaining_minutes} min residui)"
             ),
-            self.notify_warning_repeat_minutes,
+            self._coord.notify_warning_repeat_minutes,
         )
 
     def _collect_window_alerts(
@@ -319,7 +330,7 @@ class CoordinatorNotificationMixin:
     ) -> list[tuple[str, str, str | None, str, int]]:
         """Collect active repeat alert tuples for open zone windows."""
         alerts: list[tuple[str, str, str | None, str, int]] = []
-        for zone_id, zone in self.zones.items():
+        for zone_id, zone in self._coord.zones.items():
             key = f"window:{zone_id}"
             if not (
                 zone.any_window_open
@@ -341,7 +352,7 @@ class CoordinatorNotificationMixin:
                     NOTIFY_LEVEL_WARNING,
                     zone.climate_entity_id,
                     msg,
-                    self.notify_warning_repeat_minutes,
+                    self._coord.notify_warning_repeat_minutes,
                 )
             )
         return alerts
@@ -366,15 +377,15 @@ class CoordinatorNotificationMixin:
         active_alerts: list[tuple[str, str, str | None, str, int]],
     ) -> None:
         """Schedule timer for the next due repeat notification, or cancel if none apply."""
-        if self._unsub_repeat_timer:
-            self._unsub_repeat_timer()
-            self._unsub_repeat_timer = None
+        if self._coord._unsub_repeat_timer:
+            self._coord._unsub_repeat_timer()
+            self._coord._unsub_repeat_timer = None
 
         if (
-            self._is_stopping
-            or self.hass.is_stopping
-            or not self.notify_repeat_enabled
-            or not self.notify_service
+            self._coord._is_stopping
+            or self._coord.hass.is_stopping
+            or not self._coord.notify_repeat_enabled
+            or not self._coord.notify_service
         ):
             return
 
@@ -382,7 +393,7 @@ class CoordinatorNotificationMixin:
         for key, level, _, _, interval_min in active_alerts:
             if interval_min <= 0 or not self._should_notify(level):
                 continue
-            last_sent = self._active_alert_last_sent.get(key, now)
+            last_sent = self._coord._active_alert_last_sent.get(key, now)
             due = last_sent + timedelta(minutes=interval_min)
             if earliest_due is None or due < earliest_due:
                 earliest_due = due
@@ -394,29 +405,31 @@ class CoordinatorNotificationMixin:
 
         @callback
         def _on_repeat_due(_now: datetime) -> None:
-            self._unsub_repeat_timer = None
-            if not self._is_stopping and not self.hass.is_stopping:
-                self.hass.async_create_task(self.async_evaluate())
+            self._coord._unsub_repeat_timer = None
+            if not self._coord._is_stopping and not self._coord.hass.is_stopping:
+                self._coord.hass.async_create_task(self._coord.async_evaluate())
 
-        self._unsub_repeat_timer = async_call_later(self.hass, delay, _on_repeat_due)
+        self._coord._unsub_repeat_timer = async_call_later(
+            self._coord.hass, delay, _on_repeat_due
+        )
 
-    async def _async_process_repeat_notifications(self, now: datetime) -> None:
+    async def process_repeat_notifications(self, now: datetime) -> None:
         """Re-send persistent Error/Warning alerts at configured intervals until resolved."""
         active_alerts = self._collect_active_repeat_alerts()
         for key, level, entity_id, action_desc, interval_min in active_alerts:
-            last_sent = self._active_alert_last_sent.setdefault(key, now)
+            last_sent = self._coord._active_alert_last_sent.setdefault(key, now)
             if (
-                self.notify_repeat_enabled
+                self._coord.notify_repeat_enabled
                 and interval_min > 0
                 and self._should_notify(level)
                 and (now - last_sent) >= timedelta(minutes=interval_min)
             ):
-                self._active_alert_last_sent[key] = now
+                self._coord._active_alert_last_sent[key] = now
                 await self._async_notify(level, entity_id, action_desc)
 
         self._schedule_repeat_check(now, active_alerts)
 
-    async def _async_emit_problem_logbook_entries(
+    async def emit_problem_logbook_entries(
         self,
         newly_unavailable: list[str],
         newly_restored: list[str],
@@ -431,15 +444,15 @@ class CoordinatorNotificationMixin:
             )
             unavail_ids = ", ".join(newly_unavailable)
             await self.async_record_action(
-                entity_id=self.problem_binary_sensor_entity_id,
+                entity_id=self._coord.problem_binary_sensor_entity_id,
                 action_desc=f"-> on, dispositivo indisponibile: {unavail_names} ({unavail_ids})",
                 context=eval_ctx,
                 level=NOTIFY_LEVEL_ERROR,
             )
             self.mark_alert_sent("problem", ts)
             for eid in newly_unavailable:
-                st = self.hass.states.get(eid)
-                cause_ctx = self._unavail_cause_contexts.get(eid) or (
+                st = self._coord.hass.states.get(eid)
+                cause_ctx = self._coord._unavail_cause_contexts.get(eid) or (
                     st.context if st is not None else eval_ctx
                 )
                 self._fire_logbook_entry(
@@ -454,18 +467,18 @@ class CoordinatorNotificationMixin:
             )
             restored_ids = ", ".join(newly_restored)
             await self.async_record_action(
-                entity_id=self.problem_binary_sensor_entity_id,
+                entity_id=self._coord.problem_binary_sensor_entity_id,
                 action_desc=f"-> off, problema risolto: {restored_names} ({restored_ids})",
                 context=eval_ctx,
                 level=NOTIFY_LEVEL_RECOVERY,
             )
             for eid in newly_restored:
-                st = self.hass.states.get(eid)
+                st = self._coord.hass.states.get(eid)
                 self._fire_logbook_entry(
                     entity_id=eid,
                     message=f"entità ripristinata ({self.friendly_entity_label(eid)})",
                     context=st.context if st is not None else eval_ctx,
                 )
 
-        if not self.problem_detected:
+        if not self._coord.problem_detected:
             self.clear_alert("problem")

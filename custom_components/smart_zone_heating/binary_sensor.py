@@ -7,23 +7,23 @@ from homeassistant.components.binary_sensor import (
     BinarySensorDeviceClass,
     BinarySensorEntity,
 )
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import DOMAIN
-from .coordinator import SmartZoneHeatingCoordinator
+from .coordinator import SmartZoneConfigEntry, SmartZoneHeatingCoordinator
 from .entity import SmartZoneBaseEntity, SmartZoneEntity
 
+PARALLEL_UPDATES = 0
 
-async def async_setup_entry(  # NOSONAR
+
+async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
+    entry: SmartZoneConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up problem diagnostic binary sensor and per-zone window group binary sensors."""
-    coordinator: SmartZoneHeatingCoordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     entities: list[BinarySensorEntity] = [SystemProblemBinarySensor(coordinator)]
     entities.extend(
         ZoneWindowGroupBinarySensor(coordinator, zone_id)
@@ -36,7 +36,7 @@ async def async_setup_entry(  # NOSONAR
 class SystemProblemBinarySensor(SmartZoneBaseEntity, BinarySensorEntity):
     """Binary sensor that turns ON (Problem) when any configured sensor or switch is unavailable."""
 
-    _attr_name = "\u00a0[SZH] Problema Sensori"
+    _attr_translation_key = "system_problem"
     _attr_device_class = BinarySensorDeviceClass.PROBLEM
     _attr_entity_category = EntityCategory.DIAGNOSTIC
 
@@ -68,13 +68,14 @@ class SystemProblemBinarySensor(SmartZoneBaseEntity, BinarySensorEntity):
 class ZoneWindowGroupBinarySensor(SmartZoneEntity, BinarySensorEntity):
     """Dynamic binary sensor aggregating the selected window sensors for a single zone/floor."""
 
+    _attr_translation_key = "zone_windows"
     _attr_device_class = BinarySensorDeviceClass.WINDOW
     _attr_entity_category = EntityCategory.DIAGNOSTIC
 
     def __init__(self, coordinator: SmartZoneHeatingCoordinator, zone_id: str) -> None:
         super().__init__(coordinator, zone_id)
         self._attr_unique_id = f"{coordinator.entry.entry_id}_{zone_id}_window_group"
-        self._attr_name = f"[SZH] Finestre {self.zone.name}"
+        self._attr_translation_placeholders = {"zone_name": self.zone.name}
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()

@@ -43,7 +43,7 @@ async def test_hysteresis_heating_cycle_and_hydraulic_order(
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
 
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     # Ensure zone 1 target is 20.5°C, hysteresis 0.3°C
     coordinator.zones["zone_1_piano_1"].target_temp = 20.5
     coordinator.zones["zone_2_piano_2"].target_temp = 20.0
@@ -106,7 +106,7 @@ async def test_heater_does_not_turn_on_if_only_requesting_valve_is_unavailable(
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
 
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     coordinator.zones["zone_1_piano_1"].target_temp = 20.5
 
     # Valve 1 goes unavailable while Zone 1 needs heat
@@ -133,7 +133,7 @@ async def test_valve_service_exception_does_not_prevent_heater_shutoff(
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
 
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     coordinator.zones["zone_1_piano_1"].target_temp = 20.5
 
     # Start heating normally
@@ -165,7 +165,7 @@ async def test_second_floor_only_heating_and_cooldown_routing(
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
 
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     coordinator.zones["zone_1_piano_1"].target_temp = 20.5
     coordinator.zones["zone_2_piano_2"].target_temp = 20.0
 
@@ -211,7 +211,7 @@ async def test_both_floors_simultaneous_and_handover_without_stopping_heater(
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
 
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     coordinator.zones["zone_1_piano_1"].target_temp = 20.5
     coordinator.zones["zone_2_piano_2"].target_temp = 20.5
 
@@ -267,7 +267,7 @@ async def test_asymmetric_cold_hot_tolerances_and_zero_boundary(
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
 
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     coordinator.zones["zone_1_piano_1"].target_temp = 20.5
 
     # 20.1°C > 20.5 - 0.5 = 20.0°C -> does NOT turn ON yet

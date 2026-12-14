@@ -14,6 +14,7 @@ from .const import (
     CONF_TEMP_AWAY,
     CONF_TEMP_SENSOR,
     CONF_VALVE_ENTITY,
+    CONF_WEEKLY_SCHEDULE,
     CONF_WINDOW_DELAY_MINUTES,
     CONF_WINDOW_ENABLED,
     CONF_WINDOW_SENSORS,
@@ -31,6 +32,10 @@ from .const import (
     SLOT_LEGACY_ENABLE_KEYS,
     SLOT_LEGACY_TEMP_KEYS,
     SLOT_TEMP_KEYS,
+    VALID_WEEKLY_VALUES,
+    WEEKDAYS,
+    WEEKLY_PRESET_OFF,
+    WEEKLY_SLOTS_PER_DAY,
 )
 
 LOGBOOK_NAME = "SZH"
@@ -77,6 +82,63 @@ def read_slot_enabled_from_cfg(cfg: Mapping[str, Any], slot: str) -> bool:
     return True
 
 
+def slot_index_for_datetime(dt: datetime) -> tuple[str, int]:
+    """Return (weekday_key, 30-min index 0..47) for a local datetime."""
+    day_key = WEEKDAYS[dt.weekday()]
+    slot_idx = dt.hour * 2 + (1 if dt.minute >= 30 else 0)
+    return day_key, slot_idx
+
+
+def _normalize_weekly_cell(raw_val: Any, fallback: str) -> str:
+    """Normalize a single weekly schedule cell into a canonical slot, away, or off key."""
+    if not isinstance(raw_val, str):
+        return fallback
+    cleaned = raw_val.strip().lower()
+    mapped = LEGACY_SLOT_MAP.get(cleaned, cleaned)
+    return mapped if mapped in VALID_WEEKLY_VALUES else fallback
+
+
+def normalize_weekly_schedule(
+    raw: Any, fallback: str = SLOT_1
+) -> dict[str, list[str]] | None:
+    """Validate and normalize a 7x48 weekly schedule mapping, or return None if unset."""
+    if not isinstance(raw, Mapping) or not raw:
+        return None
+    normalized: dict[str, list[str]] = {}
+    for day in WEEKDAYS:
+        raw_day = raw.get(day)
+        if not isinstance(raw_day, list) or len(raw_day) != WEEKLY_SLOTS_PER_DAY:
+            padded = list(raw_day) if isinstance(raw_day, list) else []
+            padded = (padded + [fallback] * WEEKLY_SLOTS_PER_DAY)[:WEEKLY_SLOTS_PER_DAY]
+            normalized[day] = [_normalize_weekly_cell(val, fallback) for val in padded]
+        else:
+            normalized[day] = [_normalize_weekly_cell(val, fallback) for val in raw_day]
+    return normalized
+
+
+def build_weekly_schedule_from_slots(
+    slot_times: Mapping[str, time],
+    slots_enabled: Mapping[str, bool],
+) -> dict[str, list[str]]:
+    """Build an initial 7x48 weekly matrix mirroring the active daily slot start times."""
+    candidates: list[tuple[int, str]] = [
+        (t.hour * 2 + (1 if t.minute >= 30 else 0), slot)
+        for slot in SCHEDULE_SLOTS
+        if slots_enabled.get(slot, True)
+        and (t := slot_times.get(slot)) is not None
+    ]
+    if not candidates:
+        base_day = [WEEKLY_PRESET_OFF] * WEEKLY_SLOTS_PER_DAY
+        return {day: list(base_day) for day in WEEKDAYS}
+
+    candidates.sort(key=lambda item: item[0])
+    day_pattern: list[str] = []
+    for idx in range(WEEKLY_SLOTS_PER_DAY):
+        passed = [slot for start_idx, slot in candidates if start_idx <= idx]
+        day_pattern.append(passed[-1] if passed else candidates[-1][1])
+    return {day: list(day_pattern) for day in WEEKDAYS}
+
+
 class ZoneRuntimeState:
     """Holds runtime state for a single heating zone."""
 
@@ -98,6 +160,10 @@ class ZoneRuntimeState:
             slot: read_slot_enabled_from_cfg(zone_cfg, slot)
             for slot in SCHEDULE_SLOTS
         }
+        self.weekly_schedule: dict[str, list[str]] | None = normalize_weekly_schedule(
+            zone_cfg.get(CONF_WEEKLY_SCHEDULE)
+        )
+        self.schedule_paused_hvac: bool = False
 
         raw_sensors = zone_cfg.get(CONF_WINDOW_SENSORS) or []
         self.window_sensors: list[str] = [str(s) for s in raw_sensors if s]
@@ -176,6 +242,10 @@ class ZoneRuntimeState:
         self.zone_schedule_enabled = bool(
             zone_cfg.get(CONF_ZONE_SCHEDULE_ENABLED, self.zone_schedule_enabled)
         )
+        if CONF_WEEKLY_SCHEDULE in zone_cfg:
+            self.weekly_schedule = normalize_weekly_schedule(
+                zone_cfg.get(CONF_WEEKLY_SCHEDULE)
+            )
 
     def _update_window_fields(self, zone_cfg: dict[str, Any]) -> None:
         """Refresh zone window sensor group settings."""
@@ -227,6 +297,10 @@ class ZoneRuntimeState:
         for slot in SCHEDULE_SLOTS:
             result[SLOT_TEMP_KEYS[slot]] = self.slot_temps[slot]
             result[SLOT_ENABLE_KEYS[slot]] = self.slots_enabled.get(slot, True)
+        if self.weekly_schedule is not None:
+            result[CONF_WEEKLY_SCHEDULE] = {
+                day: list(slots) for day, slots in self.weekly_schedule.items()
+            }
         return result
 
 
@@ -237,8 +311,11 @@ __all__ = [
     "PRESET_NONE",
     "SCHEDULE_SLOTS",
     "ZoneRuntimeState",
+    "build_weekly_schedule_from_slots",
     "fmt_temp",
+    "normalize_weekly_schedule",
     "parse_time",
     "read_slot_enabled_from_cfg",
     "read_slot_temp_from_cfg",
+    "slot_index_for_datetime",
 ]

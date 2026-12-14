@@ -1,8 +1,8 @@
 # <img src="custom_components/smart_zone_heating/brand/icon.png" width="48" height="48" align="absmiddle" alt="Smart Zone Heating Icon" /> Smart Zone Heating for Home Assistant
 
 [![HACS Validation](https://img.shields.io/github/actions/workflow/status/pasmimmo/ha-smart-zone-heating/validate.yml?label=HACS%20%26%20Hassfest)](https://github.com/pasmimmo/ha-smart-zone-heating/actions)
-[![Version](https://img.shields.io/badge/version-1.2.0-brightgreen.svg)](https://github.com/pasmimmo/ha-smart-zone-heating/releases)
-[![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2026.11%2B-41BDF5.svg)](https://www.home-assistant.io/)
+[![Version](https://img.shields.io/badge/version-2.0.0-brightgreen.svg)](https://github.com/pasmimmo/ha-smart-zone-heating/releases)
+[![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2026.12.2%2B-41BDF5.svg)](https://www.home-assistant.io/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 📖 **Documentazione Completa / Full Documentation:**
@@ -21,20 +21,20 @@ flowchart LR
         T["Sensori Temp Zone 1..N"]
         W["Gruppi Finestre per Piano"]
         P["Sensore Potenza Generatore (W)"]
-        S["Fasce 1..4 / Fuori Casa / Target"]
+        S["Programmazione Settimanale 7x48 / Target"]
     end
 
     subgraph CORE["2. Coordinator Smart Zone Heating"]
         TH["Tolleranza Freddo / Caldo"]
         WIN["Inibizione o Timer Finestra (30 min)"]
-        FS["Fail-Safe Sensori e Valvole (5s)"]
+        FS["Fail-Safe & HA Repairs (5s)"]
         LC["Ciclo Vita Generatore & Priorita Idraulica"]
     end
 
     subgraph OUT["3. Attuatori, Controlli e Avvisi"]
         VZ["Valvole di Zona 1..N"]
         HG["Generatore Comune"]
-        UI["Termostati & Diagnostica SZH"]
+        UI["Panel/Card Settimanale, Termostati & Diagnostica"]
         LOG["Logbook SZH & Notifiche (Error/Warn/Info/Debug)"]
     end
 
@@ -56,7 +56,10 @@ flowchart LR
 * **Termostati Multi-Zona Nativi (`climate`):** crea automaticamente un termostato `[SZH] Termostato <Zona>` per ciascuna zona con modalità `Heat`/`Off`, 4 fasce orarie con **nome personalizzato** (`Fascia 1..4`) + **Fuori Casa** (preset fissi) e override temporaneo (**Nessuno** / `none`) che non altera i preset salvati.
 * **Priorità Idraulica Garantita:** apre le valvole richieste *prima* di accendere il generatore (bloccando l'accensione se tutte le valvole richieste sono indisponibili) e spegne il generatore *prima* di chiudere le valvole.
 * **Controlli Essenziali sul Dispositivo & Menu Ingranaggio Unificato:** la pagina Dispositivo mostra solo i **`Controlli`** quotidiani (termostati, `Attiva Termostati`, `Fuori Casa`, `Programmazione Oraria`) e la **`Diagnostica`** live. Tutti i parametri di configurazione (tolleranze caldo/freddo, controllo esclusivo, generatore/smaltimento, sensore Watt, fasce orarie, sensori/preset/finestre di zona e notifiche) sono raccolti in **6 sezioni dirette sotto l'ingranaggio `Configura`**.
-* **Programmazione Oraria a 4 Fasce Personalizzabili (anche Parziale) e Fuori Casa Globale:** switch **`[SZH] Programmazione Oraria`** nei Controlli e configurazione di nomi, attivazione (globale e per singolo piano) e orari nell'ingranaggio.
+* **Programmazione Settimanale Visiva (`Ore × Giorni`, 30 min, per Piano):** pannello laterale dedicato **Smart Zone Heating** e Lovelace Card custom auto-registrata (`custom:szh-schedule-card`) con griglia `Lun–Dom × 48 blocchi`, pennello con click/drag dei preset (`Fascia 1..4`, `Fuori Casa`, `Spento`), scorciatoie Feriali/Weekend e copia tra piani, più salvataggio live via WebSocket senza ricaricamento.
+* **Programmazione Oraria a 4 Fasce Personalizzabili (anche Parziale) e Fuori Casa Globale:** switch **`[SZH] Programmazione Oraria`** nei Controlli e configurazione di nomi, attivazione (globale e per singolo piano) e orari base nell'ingranaggio (usati anche come migrazione iniziale della griglia settimanale).
+* **Aggiunta e Rimozione Dinamica Zone/Piani (`Sezione 5`), Diagnostica Nativa & Repairs:** aggiungi o rimuovi piani direttamente dal menu Ingranaggio senza ricreare l'integrazione, scarica il report JSON da *Diagnostica* e ricevi issue automatiche in *Riparazioni* se hardware critico resta indisponibile.
+* **Localizzazione Completa IT / EN (`translation_key`):** nomi entità, stati ENUM di generatore/valvole, card/pannello settimanale e menu di configurazione adattati automaticamente alla lingua di Home Assistant (`>= 2026.12.2`).
 * **Gruppi Sensori Finestre per Piano (`[SZH] Finestre <Zona>`):** associa più sensori finestra per piano; a riscaldamento spento inibisce subito il termostato (`OFF`) fino alla chiusura, mentre a riscaldamento acceso invia notifica `Warning` e spegne dopo il ritardo impostabile (default `30 min`).
 * **Tolleranze Indipendenti Caldo / Freddo (`0.0`–`2.0 °C`):** soglie separate `Tolleranza Freddo` e `Tolleranza Caldo` gestibili dal menu ingranaggio (stile `GenericThermostat` di Home Assistant).
 * **Stima Ciclo Vita Generatore e Smaltimento Calore (Watt + Timer Fallback):** stima la fase operativa del generatore (`Spento`, `In avvio`, `In funzione`, `Smaltimento calore`, `Acceso manualmente`), mantenendo aperta la valvola di smaltimento finché l'assorbimento elettrico non scende sotto la soglia in Watt (es. `< 10 W`) con timer in minuti come paracadute automatico.
@@ -84,20 +87,20 @@ flowchart LR
         T["Zone Temp Sensors 1..N"]
         W["Per-Floor Window Groups"]
         P["Generator Power Sensor (W)"]
-        S["Slots 1..4 / Away / Card Target"]
+        S["Weekly 7x48 Schedule / Card Target"]
     end
 
     subgraph CORE["2. Smart Zone Heating Coordinator"]
         TH["Cold / Hot Tolerance Control"]
         WIN["Immediate Inhibition or Window Timer (30 min)"]
-        FS["Sensor & Valve Fail-Safe (5s)"]
+        FS["Sensor Fail-Safe & HA Repairs (5s)"]
         LC["Generator Lifecycle & Hydraulic Ordering"]
     end
 
     subgraph OUT["3. Actuators, UI & Alerts"]
         VZ["Zone Valve Switches 1..N"]
         HG["Common Heat Generator Switch"]
-        UI["Thermostat Controls & SZH Diagnostics"]
+        UI["Weekly Panel/Card, Thermostats & Diagnostics"]
         LOG["SZH Logbook & Notifications (Error/Warn/Info/Debug)"]
     end
 
@@ -119,7 +122,10 @@ flowchart LR
 * **Native Multi-Zone Thermostats (`climate`):** creates a `[SZH] Termostato <Zone>` entity per zone with `Heat`/`Off` modes, 4 customizable named schedule presets (**Slot 1..4**) + **Away** (fixed presets), and temporary manual override (**None** / `none`) without overwriting preset temperatures.
 * **Hydraulically Safe Actuation Ordering:** opens required zone valves *before* turning on the heat generator and turns off the heat generator *before* closing zone valves.
 * **Clean Device Page & Unified Gear Menu:** the Device page keeps only daily **`Controls`** (thermostats, `Attiva Termostati`, `Fuori Casa`, `Programmazione Oraria`) and live **`Diagnostics`**. All configuration options (cold/hot tolerances, exclusive control, generator/cooldown, Watt sensor, schedule slots, zone hardware/presets/windows, and notifications) live in **6 direct sections inside the `Configure` gear menu**.
-* **4-Slot Customizable Schedule & Global Away Mode:** **`[SZH] Programmazione Oraria`** switch in Controls with custom names, partial enable toggles (globally and per floor), and start times configured in the Gear Menu.
+* **Visual Weekly Schedule (`Hours × Days`, 30-min, Per-Floor):** dedicated **Smart Zone Heating** sidebar panel and auto-registered Lovelace custom card (`custom:szh-schedule-card`) featuring a `Mon–Sun × 48` matrix, click/drag preset brush (`Slot 1..4`, `Away`, `Off`), Weekday/Weekend fill helpers, cross-floor copying, and instant WebSocket saving without entry reload.
+* **4-Slot Customizable Schedule & Global Away Mode:** **`[SZH] Programmazione Oraria`** / **`Weekly Schedule`** toggle in Controls with custom names, partial enable toggles (globally and per floor), and base start times configured in the Gear Menu (seamlessly upgraded to the weekly grid).
+* **Dynamic Add / Remove Floors (`Section 5`), Native HA Diagnostics & Repairs:** add or remove floors directly from the Gear Menu with automatic Entity Registry cleanup, export redacted JSON snapshots from Home Assistant Diagnostics, and track unavailable hardware via HA Repairs issues.
+* **Full EN / IT Entity & UI Localization (`translation_key`):** native English `strings.json` + Italian/English translations across all entity names, generator/valve `ENUM` states, visual scheduler UI, and config/options flows (**requires Home Assistant `>= 2026.12.2`**).
 * **Per-Floor Window Sensor Groups (`[SZH] Finestre <Zone>`):** group window sensors per floor; inhibits/turns `OFF` idle thermostats immediately until windows close, or sends a `Warning` notification and shuts off after a configurable delay (default `30 min`) when heating is active.
 * **Separate Cold & Hot Tolerances (`0.0`–`2.0 °C`):** independent `Cold tolerance` and `Hot tolerance` thresholds configured via the Gear Menu.
 * **Generator Lifecycle Estimation & Smart Heat Dissipation (Watt + Timer Fallback):** tracks generator phases (`OFF`, `STARTING`, `RUNNING`, `STOPPING_COOLDOWN`, `MANUAL_OVERRIDE`) and keeps a designated cooldown zone valve open after shutdown until power draw drops below the Watt threshold, with a configurable fallback timer.
@@ -140,7 +146,7 @@ Nella cartella isolata [`.dev-tools/`](.dev-tools/README.md) *(ignorata da HACS 
 ```powershell
 docker compose -f .dev-tools/docker-compose.test.yml run --rm test-runner
 ```
-Questo comando compila tutti i moduli Python, esegue il linter **Ruff** e lancia i **26 scenari di test end-to-end** (configurazione 4 fasce/tolleranze/notifiche e menu ingranaggio a 6 sezioni, pulizia entità legacy, persistenza al riavvio, indisponibilità sensori/valvole, preset fissi/`none`, notifiche `[SZH]` incluso livello `Info` e ripetizioni Error/Warning, gruppi finestre per piano, ciclo vita generatore e accensione manuale).
+Questo comando compila tutti i moduli Python, esegue il linter **Ruff** e lancia i **31 scenari di test end-to-end** (inclusi griglia settimanale 7×48 e WebSocket API, diagnostica/Repairs, aggiunta/rimozione dinamica zone, tolleranze caldo/freddo, preset fissi/`none`, notifiche `[SZH]` `Info`/ripetute, gruppi finestre per piano, ciclo vita generatore e accensione manuale).
 
 ### 2. Avviare Home Assistant Live da Browser (`http://localhost:8123`)
 Per testare manualmente l'integrazione da Chrome con dispositivi simulati già configurati (3 switch relè, 2 slider temperatura, 1 slider potenza Watt e 3 sensori finestra definiti in `.dev-tools/sandbox/config/configuration.yaml`):

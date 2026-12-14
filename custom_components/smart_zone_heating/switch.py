@@ -4,23 +4,23 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.components.switch import SwitchEntity
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 
-from .const import DOMAIN
-from .coordinator import SmartZoneHeatingCoordinator
+from .coordinator import SmartZoneConfigEntry, SmartZoneHeatingCoordinator
 from .entity import SmartZoneBaseEntity
 
+PARALLEL_UPDATES = 0
 
-async def async_setup_entry(  # NOSONAR
+
+async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
+    entry: SmartZoneConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up master, away, and schedule switches in the Controls section."""
-    coordinator: SmartZoneHeatingCoordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     async_add_entities(
         [
             MasterHeatingSwitch(coordinator),
@@ -33,7 +33,7 @@ async def async_setup_entry(  # NOSONAR
 class MasterHeatingSwitch(SmartZoneBaseEntity, SwitchEntity):
     """Master switch to enable/disable all zone thermostats (HEAT / OFF)."""
 
-    _attr_name = "[SZH] Attiva Termostati"
+    _attr_translation_key = "master_heating"
     _attr_icon = "mdi:radiator"
 
     def __init__(self, coordinator: SmartZoneHeatingCoordinator) -> None:
@@ -58,7 +58,7 @@ class MasterHeatingSwitch(SmartZoneBaseEntity, SwitchEntity):
 class GlobalAwaySwitch(SmartZoneBaseEntity, SwitchEntity, RestoreEntity):
     """Switch to set all zones to Fuori Casa (Away) mode at once."""
 
-    _attr_name = "[SZH] Fuori Casa"
+    _attr_translation_key = "global_away"
     _attr_icon = "mdi:home-export-outline"
 
     def __init__(self, coordinator: SmartZoneHeatingCoordinator) -> None:
@@ -89,7 +89,7 @@ class GlobalAwaySwitch(SmartZoneBaseEntity, SwitchEntity, RestoreEntity):
 class ScheduleEnabledSwitch(SmartZoneBaseEntity, SwitchEntity):
     """Switch in Controls box to enable/disable the automatic 4-slot schedule."""
 
-    _attr_name = "[SZH] Programmazione Oraria"
+    _attr_translation_key = "schedule_enabled"
     _attr_icon = "mdi:calendar-clock"
 
     def __init__(self, coordinator: SmartZoneHeatingCoordinator) -> None:

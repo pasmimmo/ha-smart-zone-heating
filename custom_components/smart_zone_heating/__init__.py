@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.components import frontend, panel_custom
+from homeassistant.components.http import StaticPathConfig
 from homeassistant.const import (
     EVENT_HOMEASSISTANT_STARTED,
     EVENT_HOMEASSISTANT_STOP,
@@ -14,8 +16,10 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import event as ha_event
 
-from .const import DOMAIN
-from .coordinator import SmartZoneHeatingCoordinator
+from .const import DOMAIN, INTEGRATION_VERSION
+from .coordinator import SmartZoneConfigEntry, SmartZoneHeatingCoordinator
+from .repairs import sync_unavailable_repair_issue
+from .websocket_api import async_register_websocket_commands
 
 PLATFORMS: list[Platform] = [
     Platform.CLIMATE,
@@ -33,7 +37,40 @@ _LEGACY_SWITCH_SUFFIXES = (
 )
 
 
-def _cleanup_legacy_entities(hass: HomeAssistant, entry: ConfigEntry) -> None:
+_FRONTEND_STATIC_URL = "/smart_zone_heating_static"
+_FRONTEND_CARD_FILENAME = "szh-schedule-card.js"
+_PANEL_URL_PATH = "smart-zone-heating"
+_STATIC_REGISTERED_KEY = f"{DOMAIN}_static_registered"
+
+
+async def _async_ensure_frontend_registered(hass: HomeAssistant) -> None:
+    """Register static JS bundle, Lovelace card resource, and sidebar panel idempotently."""
+    async_register_websocket_commands(hass)
+    if getattr(hass, "http", None) is None or "frontend" not in hass.config.components:
+        return
+
+    card_url = f"{_FRONTEND_STATIC_URL}/{_FRONTEND_CARD_FILENAME}?v={INTEGRATION_VERSION}"
+    if not hass.data.get(_STATIC_REGISTERED_KEY):
+        frontend_dir = Path(__file__).parent / "frontend"
+        await hass.http.async_register_static_paths(
+            [StaticPathConfig(_FRONTEND_STATIC_URL, str(frontend_dir), cache_headers=True)]
+        )
+        frontend.add_extra_js_url(hass, card_url)
+        hass.data[_STATIC_REGISTERED_KEY] = True
+
+    if _PANEL_URL_PATH not in hass.data.get("frontend_panels", {}):
+        await panel_custom.async_register_panel(
+            hass,
+            frontend_url_path=_PANEL_URL_PATH,
+            webcomponent_name="szh-schedule-panel",
+            sidebar_title="Smart Zone Heating",
+            sidebar_icon="mdi:calendar-clock",
+            module_url=card_url,
+            require_admin=False,
+        )
+
+
+def _cleanup_legacy_entities(hass: HomeAssistant, entry: SmartZoneConfigEntry) -> None:
     """Remove obsolete Config/Time/Switch entities moved into the Gear Menu."""
     ent_reg = er.async_get(hass)
     legacy_switch_uids = {f"{entry.entry_id}{s}" for s in _LEGACY_SWITCH_SUFFIXES}
@@ -44,11 +81,12 @@ def _cleanup_legacy_entities(hass: HomeAssistant, entry: ConfigEntry) -> None:
             ent_reg.async_remove(reg_entry.entity_id)
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+async def async_setup_entry(hass: HomeAssistant, entry: SmartZoneConfigEntry) -> bool:
     """Set up Smart Zone Heating from a config entry."""
     _cleanup_legacy_entities(hass, entry)
     coordinator = SmartZoneHeatingCoordinator(hass, entry)
-    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
+    entry.runtime_data = coordinator
+    await _async_ensure_frontend_registered(hass)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await coordinator.async_start()
@@ -81,23 +119,30 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return True
 
 
-async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
+async def _async_update_listener(hass: HomeAssistant, entry: SmartZoneConfigEntry) -> None:
     """Handle options update from OptionsFlow, ignoring internal entity persistence updates."""
-    coordinator: SmartZoneHeatingCoordinator | None = hass.data.get(DOMAIN, {}).get(
-        entry.entry_id
+    coordinator: SmartZoneHeatingCoordinator | None = getattr(
+        entry, "runtime_data", None
     )
     if coordinator and coordinator.consume_internal_update_flag():
         return
     await hass.config_entries.async_reload(entry.entry_id)
 
 
-async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+async def async_unload_entry(hass: HomeAssistant, entry: SmartZoneConfigEntry) -> bool:
     """Unload a config entry."""
-    coordinator: SmartZoneHeatingCoordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator: SmartZoneHeatingCoordinator = entry.runtime_data
     coordinator.apply_exclusive_control_visibility(force_unhide=True)
+    sync_unavailable_repair_issue(hass, entry.entry_id, coordinator.system_name, [])
     await coordinator.async_stop()
 
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:
-        hass.data[DOMAIN].pop(entry.entry_id)
+        remaining = [
+            e
+            for e in hass.config_entries.async_loaded_entries(DOMAIN)
+            if e.entry_id != entry.entry_id
+        ]
+        if not remaining and "frontend" in hass.config.components:
+            frontend.async_remove_panel(hass, _PANEL_URL_PATH, warn_if_unknown=False)
     return unload_ok

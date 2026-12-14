@@ -8,8 +8,8 @@
 ## 1. Project Snapshot & Runtime Baseline
 
 - **Integration**: `smart_zone_heating` ([`manifest.json`](custom_components/smart_zone_heating/manifest.json), HACS-compatible: HACS installs only `custom_components/smart_zone_heating/`).
-- **Target Platform**: **Home Assistant `2026.12.2`** / **Python `3.14.10`** (`target-version = "py314"` in [`.ruff.toml`](.ruff.toml)).
-- **User Language vs. Repo Language**: Reply to the user in their language (typically Italian). Code comments/docstrings, `CHANGELOG.md`, PR titles/bodies, and GitHub Release notes MUST be in **English**. UI strings must stay aligned across [`strings.json`](custom_components/smart_zone_heating/strings.json), [`it.json`](custom_components/smart_zone_heating/translations/it.json), and [`en.json`](custom_components/smart_zone_heating/translations/en.json).
+- **Target Platform**: **Home Assistant `>= 2026.12.2`** ([`hacs.json`](hacs.json)) / **Python `3.14.10`** (`target-version = "py314"` in [`.ruff.toml`](.ruff.toml)).
+- **User Language vs. Repo Language**: Reply to the user in their language (typically Italian). Code comments/docstrings, `CHANGELOG.md`, PR titles/bodies, and GitHub Release notes MUST be in **English**. [`strings.json`](custom_components/smart_zone_heating/strings.json) is the canonical English source aligned with [`en.json`](custom_components/smart_zone_heating/translations/en.json) and [`it.json`](custom_components/smart_zone_heating/translations/it.json).
 
 ---
 
@@ -17,20 +17,24 @@
 
 | File | Responsibility |
 | :--- | :--- |
-| `__init__.py` | Entry lifecycle (`async_setup_entry`, `_async_update_listener`, `async_unload_entry`), `PLATFORMS = [CLIMATE, SWITCH, SENSOR, BINARY_SENSOR]`, startup Entity Registry cleanup (`_cleanup_legacy_entities` removes obsolete `number`, `select`, `time`, and legacy switches). |
-| `const.py` | Domain constants, `GeneratorPhase` (`StrEnum`), 4-slot defaults (`slot_1`..`slot_4`), cold/hot tolerance defaults (`0.3 °C`, `0.0..2.0 °C`), notification levels (`off`, `debug`, `info`, `warning`, `error`), repeat intervals (`10 min` error / `30 min` warning), legacy key mappings. |
-| `models.py` | `ZoneRuntimeState` dataclass + config/time helpers (`read_slot_temp_from_cfg`, `read_slot_enabled_from_cfg`, `parse_time`, `fmt_temp`, `update_from_config`). |
-| `coordinator.py` | `SmartZoneHeatingCoordinator(CoordinatorNotificationMixin, CoordinatorSwitchMixin, CoordinatorGeneratorLifecycleMixin)`: thermostat requests, cold/hot tolerances, 4-slot transitions, window monitoring & timers, Watt safety & manual ignition, hydraulic orchestration, in-place option reload (`apply_options_in_place`). |
-| `generator_lifecycle.py` | `CoordinatorGeneratorLifecycleMixin`: `GeneratorPhase` state machine (`OFF`, `STARTING`, `RUNNING`, `STOPPING_COOLDOWN`, `MANUAL_OVERRIDE`) and fallback timer cooldown. |
-| `switch_controller.py` | `CoordinatorSwitchMixin`: resilient HA switch/climate service calls, startup unavailable-entity grace window, exclusive-control enforcement, and fault tracking. |
-| `notifier.py` | `CoordinatorNotificationMixin`: `[SZH]` Logbook + persistent/push notifications (`off < debug < info < warning < error`), active alert tracking, and periodic Error/Warning repeat reminders. |
-| `flow_helpers.py` | Shared ConfigFlow/OptionsFlow schemas, selectors, validators, `apply_*_input` helpers, and `DOC_SECTION_ANCHORS` / `build_doc_url()` for Hassfest-compliant doc links. |
-| `config_flow.py` | `SmartZoneHeatingConfigFlow` (initial wizard including optional Step 4 notifications) and `SmartZoneHeatingOptionsFlow` (6-section Gear Menu: `general_settings`, `generator_cooldown`, `power_and_safety`, `schedule_slots`, `zones_select` -> `zone_config`, `notifications`). |
-| `entity.py` | `SmartZoneBaseEntity` and `SmartZoneEntity` (shared device info, `[SZH]` naming, `Context` tracking). |
-| `climate.py` | `SmartZoneThermostat`: uses HA `2026.12.2` native temp properties (`_attr_native_temperature_unit`, `native_current_temperature`, `native_target_temperature`); manual temperature changes set `PRESET_NONE` cleanly without mutating saved preset temperatures. |
-| `switch.py` | Device Controls: `[SZH] Impianto Attivo` (`MasterHeatingSwitch`), `[SZH] Fuori Casa` (`GlobalAwaySwitch`), `[SZH] Programmazione Oraria` (`ScheduleEnabledSwitch`). |
-| `sensor.py` | Read-only Diagnostics: `SystemStateSensor`, `CooldownRemainingSensor`, `HeaterDiagnosticSensor`, `GeneratorPowerDiagnosticSensor`, `ZoneTempDiagnosticSensor`, `ZoneValveDiagnosticSensor`. |
-| `binary_sensor.py` | Read-only Diagnostics: `SystemProblemBinarySensor` and dynamic `ZoneWindowGroupBinarySensor` (hidden via `RegistryEntryHider.INTEGRATION` when a floor has no window sensors configured). |
+| `__init__.py` | Entry lifecycle (`async_setup_entry`, `_async_update_listener`, `async_unload_entry`), `SmartZoneConfigEntry` (`entry.runtime_data`), `PLATFORMS = [CLIMATE, SWITCH, SENSOR, BINARY_SENSOR]`, static JS & sidebar panel setup (`_async_ensure_frontend_registered`), and legacy Entity Registry cleanup (`_cleanup_legacy_entities`). |
+| `const.py` | Domain constants, `GeneratorPhase` (`StrEnum`), 4-slot & 7×48 weekly grid constants (`WEEKDAYS`, `WEEKLY_SLOTS_PER_DAY`, `WEEKLY_PRESET_OFF`), tolerance/notification defaults, legacy key mappings. |
+| `models.py` | `ZoneRuntimeState` dataclass + config/time/weekly-schedule helpers (`build_weekly_schedule_from_slots`, `normalize_weekly_schedule`, `slot_index_for_datetime`, `update_from_config`). |
+| `coordinator.py` | `SmartZoneHeatingCoordinator` (`SmartZoneConfigEntry` owner): composes `self.notifier`, `self.switches`, `self.lifecycle`; orchestrates tolerances, weekly/4-slot transitions, windows, Watt safety, hydraulics, `sync_unavailable_repair_issue`, and live updates (`apply_options_in_place`, `async_set_zone_weekly_schedule`). |
+| `generator_lifecycle.py` | `GeneratorLifecycleManager` + `GeneratorLifecycleHostProtocol`: `GeneratorPhase` state machine (`OFF`, `STARTING`, `RUNNING`, `STOPPING_COOLDOWN`, `MANUAL_OVERRIDE`) and fallback timer cooldown. |
+| `switch_controller.py` | `SwitchController` + `SwitchControllerHostProtocol`: resilient HA switch calls, Wi-Fi latency grace, exclusive-control enforcement, and registry visibility management. |
+| `notifier.py` | `NotificationManager` + `NotificationHostProtocol`: `[SZH]` Logbook + persistent/push notifications (`off < debug < info < warning < error`), active alert tracking, and periodic Error/Warning repeat reminders. |
+| `websocket_api.py` | HA WebSocket commands (`smart_zone_heating/get_schedule`, `set_schedule`, `set_schedule_enabled`) using `hass.config_entries.async_loaded_entries(DOMAIN)` and `entry.runtime_data`. |
+| `frontend/szh-schedule-card.js` | Zero-build ES module Web Component rendering both sidebar `<szh-schedule-panel>` and Lovelace `<szh-schedule-card>` (7×48 weekly matrix, XSS-safe DOM, IT/EN UI). |
+| `diagnostics.py` | Native HA Diagnostics (`async_get_config_entry_diagnostics` + `async_redact_data`). |
+| `repairs.py` | Native HA Repairs (`sync_unavailable_repair_issue` via `issue_registry`). |
+| `flow_helpers.py` | Shared schemas, selectors, validators, dynamic zone add/remove helpers (`build_unique_zone_id`, `remove_zone_entities`), and `DOC_SECTION_ANCHORS` / `build_doc_url()`. |
+| `config_flow.py` | `SmartZoneHeatingConfigFlow` (initial wizard including Step 4 notifications) and `SmartZoneHeatingOptionsFlow` (native `self.config_entry`, 6-section Gear Menu + `zone_add`/`zone_remove`). |
+| `entity.py` | `SmartZoneBaseEntity` and `SmartZoneEntity` (shared `DeviceInfo`, `_attr_has_entity_name = True`, `Context` tracking). |
+| `climate.py` | `SmartZoneThermostat` (`PARALLEL_UPDATES = 0`, `_attr_translation_key`, `translation_placeholders`): HA `2026.12.2` native temp properties + temporary `PRESET_NONE` override. |
+| `switch.py` | Device Controls (`PARALLEL_UPDATES = 0`, `_attr_translation_key`): `MasterHeatingSwitch`, `GlobalAwaySwitch`, `ScheduleEnabledSwitch`. |
+| `sensor.py` | Read-only Diagnostics (`PARALLEL_UPDATES = 0`, `_attr_translation_key`, `SensorDeviceClass.ENUM` on heater/valve): `SystemStateSensor`, `CooldownRemainingSensor`, `HeaterDiagnosticSensor`, `GeneratorPowerDiagnosticSensor`, `ZoneTempDiagnosticSensor`, `ZoneValveDiagnosticSensor`. |
+| `binary_sensor.py` | Read-only Diagnostics (`PARALLEL_UPDATES = 0`, `_attr_translation_key`): `SystemProblemBinarySensor` and dynamic `ZoneWindowGroupBinarySensor`. |
 
 ---
 
@@ -41,10 +45,10 @@
 3. **Presets vs. Temporary Override**: Saved slot/away preset temperatures (`slot_1`..`slot_4`, `away`) are fixed in configuration; adjusting temperature on the thermostat card applies a temporary override with `preset_mode = PRESET_NONE` until the next slot transition or preset selection.
 4. **Window Groups Behavior**: Open window + floor idle -> turn thermostat `OFF` immediately and auto-restore `HEAT` when closed; open window + floor heating -> emit `Warning` and start `window_delay_minutes` countdown before turning `OFF` (cancels if closed early; manual `OFF` during pause never auto-resumes).
 5. **Hassfest Translation Rule**: NEVER write literal `http://` or `https://` URLs inside `strings.json` or `translations/*.json`. Always use `{doc_url}` with `description_placeholders={"doc_url": build_doc_url(self.hass, "<section_key>")}` and keep `DOC_SECTION_ANCHORS` in `flow_helpers.py` synchronized with `docs/IT.md` and `docs/EN.md`.
-6. **Python Mixin MRO Rule**: In `SmartZoneHeatingCoordinator`, `CoordinatorNotificationMixin` and `CoordinatorSwitchMixin` precede `CoordinatorGeneratorLifecycleMixin`. NEVER add `@property def` stubs raising `NotImplementedError` on earlier mixins—use plain type annotations instead so runtime resolution never shadows the implementing mixin.
+6. **Collaborator Composition Rule (No Stubs or Runtime MRO)**: `SmartZoneHeatingCoordinator` uses explicit composition (`self.notifier`, `self.switches`, `self.lifecycle`) backed by `typing.Protocol` contracts (`NotificationHostProtocol`, `SwitchControllerHostProtocol`, `GeneratorLifecycleHostProtocol`). Keep state fields on the coordinator and NEVER reintroduce multiple inheritance or runtime `NotImplementedError` stubs. Also keep frontend JS DOM construction XSS-safe (`createElement` + `textContent`, never `innerHTML`).
 7. **SonarCloud & Ruff Quality Gates**:
-   - Follow [`.ruff.toml`](.ruff.toml) (`E`, `F`, `W`, `I`, `UP`, `SIM`, `RUF`, max line 120, `E501`/`RUF001` ignored).
-   - Keep function **cognitive complexity <= 15** (`python:S3776`), avoid `== 0.0` float equality (`python:S1244`, use `<= 0.0`), avoid nested ternaries (`python:S3358`), avoid unnecessary `async` (`python:S7503`) or `list(...)` (`python:S7504`), and keep new duplicated lines `< 3%`.
+   - Follow [`.ruff.toml`](.ruff.toml) (`E`, `F`, `W`, `I`, `UP`, `SIM`, `RUF`, max line 120, `E501`/`RUF001` ignored) and keep extended Ruff (`B, C90, ASYNC, PIE, PT, RET, PERF, PL, RUF`) clean with zero `# NOSONAR`.
+   - Keep function **cognitive complexity <= 15** (`python:S3776` & `javascript:S3776`), avoid `== 0.0` float equality (`python:S1244`, use `<= 0.0`), avoid nested ternaries (`python:S3358`), avoid unnecessary `async` (`python:S7503`) or `list(...)` (`python:S7504`), and keep new duplicated lines `< 3%`.
 8. **Docs & Diagrams**: Update `README.md`, `docs/IT.md`, `docs/EN.md` together using **native Mermaid** diagrams (`flowchart`, `stateDiagram-v2`, `sequenceDiagram`)—do not reintroduce static `.svg` diagram files.
 
 ---
@@ -56,7 +60,7 @@
 - **Documentation & Tracking**: Maintain `.dev-tools/TASK_PROGRESS.md` on multi-step work. Write `CHANGELOG.md`, PR summaries, and Release Notes in **English**.
 
 ```powershell
-# 1. Full local quality gate (Python 3.14.10 / HA 2026.12.2): compile + Ruff E/F/W + 26+ pytest scenarios
+# 1. Full local quality gate (Python 3.14.10 / HA 2026.12.2): compile + Ruff E/F/W + 31+ pytest scenarios
 docker compose -f .dev-tools/docker-compose.test.yml run --rm test-runner
 
 # 2. Strict Ruff check matching GitHub Super-Linter (.ruff.toml)

@@ -281,7 +281,7 @@ async def test_options_flow_general_generator_and_empty_config_box(
     assert result["type"] == FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
 
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     assert entry.title == "Casa Rinnovata"
     assert coordinator.system_name == "Casa Rinnovata"
     assert coordinator.cold_tolerance == 0.6
@@ -306,7 +306,7 @@ async def test_options_flow_general_generator_and_empty_config_box(
     assert result["type"] == FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
 
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     assert coordinator.cooldown_enabled is False
     assert coordinator.cooldown_zone_id == ZONE_2_ID
     assert coordinator.cooldown_minutes == 20
@@ -327,7 +327,7 @@ async def test_options_flow_power_and_manual_safety_direct_and_validation(
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
 
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     assert coordinator.power_threshold_watt == 10.0
 
     mock_hardware.set_power(4.0)
@@ -370,7 +370,7 @@ async def test_options_flow_power_and_manual_safety_direct_and_validation(
     assert result["type"] == FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
 
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     assert coordinator.power_threshold_watt == 3.0
     assert coordinator.manual_safety_zone_id == ZONE_2_ID
     assert coordinator.manual_safety_active is True
@@ -396,7 +396,7 @@ async def test_options_flow_power_and_manual_safety_direct_and_validation(
     assert result["type"] == FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
 
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     assert coordinator.use_power_sensor is False
     assert coordinator.manual_safety_active is False
     assert hass.states.get(VALVE_ZONE_2).state == STATE_OFF
@@ -473,7 +473,7 @@ async def test_options_flow_schedule_slots_zone_hardware_and_notifications(
     assert result["type"] == FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
 
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     assert coordinator.get_slot_name(SLOT_1) == "Mattina"
     assert coordinator.is_slot_enabled(SLOT_2) is False
     assert coordinator.get_slot_start_time(SLOT_1).strftime("%H:%M") == "07:15"
@@ -541,7 +541,7 @@ async def test_options_flow_schedule_slots_zone_hardware_and_notifications(
     assert result["type"] == FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
 
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     z1 = coordinator.zones[ZONE_1_ID]
     z2 = coordinator.zones[ZONE_2_ID]
     assert z1.name == "Zona Giorno"
@@ -571,7 +571,7 @@ async def test_options_flow_schedule_slots_zone_hardware_and_notifications(
     assert result["type"] == FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
 
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     assert coordinator.notify_service == "notify.mobile_app_test"
     assert coordinator.notify_level == NOTIFY_LEVEL_INFO
     assert coordinator.notify_repeat_enabled is False
@@ -626,7 +626,7 @@ async def test_legacy_config_entry_migration_and_entity_cleanup(
     remaining = er.async_entries_for_config_entry(ent_reg, entry.entry_id)
     assert not any(e.domain in ("number", "select", "time") for e in remaining)
 
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     assert coordinator.cold_tolerance == 0.3
     assert coordinator.hot_tolerance == 0.3
     assert coordinator.get_slot_start_time(SLOT_1).strftime("%H:%M") == "07:30"

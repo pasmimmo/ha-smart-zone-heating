@@ -326,6 +326,29 @@
           "edit_another_zone": "Enable to continue configuring another floor right after saving."
         }
       },
+      "zone_add": {
+        "title": "5.2 Add New Floor / Zone",
+        "description": "Configure the valve switch, temperature sensor, 4-slot preset temperatures, and optional window sensors for the new floor.\n\n[📖 Section 5 Docs — Floors / Zones]({doc_url})",
+        "data": {
+          "zone_name": "Floor / zone name",
+          "valve_entity": "Zone valve switch",
+          "temp_sensor": "Room temperature sensor",
+          "temp_slot_1": "{slot_1_name} temperature (°C)",
+          "temp_slot_2": "{slot_2_name} temperature (°C)",
+          "temp_slot_3": "{slot_3_name} temperature (°C)",
+          "temp_slot_4": "{slot_4_name} temperature (°C)",
+          "temp_away": "Away temperature (°C)",
+          "window_sensors": "Floor window sensors (optional)",
+          "window_delay_minutes": "Window shutdown delay while heating (minutes)"
+        }
+      },
+      "zone_remove": {
+        "title": "5.3 Remove Floor / Zone",
+        "description": "Select the floor or zone to remove from this heating system. Its entities will be cleaned up automatically (at least 1 zone must remain).\n\n[📖 Section 5 Docs — Floors / Zones]({doc_url})",
+        "data": {
+          "remove_zone_id": "Floor / zone to remove"
+        }
+      },
       "notifications": {
         "title": "6. Notifications & Alert Level",
         "description": "Choose which Home Assistant service receives [SZH] notifications, set the minimum severity level, and configure automatic repeat intervals until Errors or Warnings are resolved.\n\n[📖 Section 6 Docs — Notifications & Alert Level]({doc_url})",
@@ -346,6 +369,12 @@
       }
     }
   },
+  "issues": {
+    "unavailable_entities": {
+      "title": "{system_name}: unavailable entities",
+      "description": "One or more critical entities configured for {system_name} are unavailable or missing: {entities}. Check the hardware or update settings from the Gear Menu."
+    }
+  },
   "selector": {
     "notify_level": {
       "options": {
@@ -360,6 +389,7 @@
   "entity": {
     "climate": {
       "zone_thermostat": {
+        "name": "\u00a0[SZH] Thermostat {zone_name}",
         "state_attributes": {
           "preset_mode": {
             "state": {
@@ -368,6 +398,59 @@
             }
           }
         }
+      }
+    },
+    "switch": {
+      "master_heating": {
+        "name": "[SZH] Enable Thermostats"
+      },
+      "global_away": {
+        "name": "[SZH] Away Mode"
+      },
+      "schedule_enabled": {
+        "name": "[SZH] Weekly Schedule"
+      }
+    },
+    "sensor": {
+      "system_state": {
+        "name": "\u00a0[SZH] System State"
+      },
+      "cooldown_remaining": {
+        "name": "\u00a0[SZH] Dissipation Timer"
+      },
+      "heater_state": {
+        "name": "[SZH] Heat Generator",
+        "state": {
+          "off": "Off",
+          "starting": "Starting",
+          "running": "Running",
+          "stopping_cooldown": "Dissipating Heat",
+          "manual_override": "Manual Override",
+          "on": "ON",
+          "unavailable": "Unavailable"
+        }
+      },
+      "generator_power": {
+        "name": "[SZH] Generator Power"
+      },
+      "zone_temperature": {
+        "name": "[SZH] Temperature {zone_name}"
+      },
+      "zone_valve": {
+        "name": "[SZH] Valve {zone_name}",
+        "state": {
+          "on": "ON",
+          "off": "OFF",
+          "unavailable": "Unavailable"
+        }
+      }
+    },
+    "binary_sensor": {
+      "system_problem": {
+        "name": "\u00a0[SZH] Sensor Problem"
+      },
+      "zone_windows": {
+        "name": "[SZH] Windows {zone_name}"
       }
     }
   }

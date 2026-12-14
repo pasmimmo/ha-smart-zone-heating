@@ -8,6 +8,7 @@ import voluptuous as vol
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import selector
+from homeassistant.util import slugify
 
 from .const import (
     CONF_COLD_TOLERANCE,
@@ -143,6 +144,61 @@ def build_zone_select_options(
     ]
 
 
+ZONE_ACTION_ADD = "__add_zone__"
+ZONE_ACTION_REMOVE = "__remove_zone__"
+CONF_REMOVE_ZONE_ID = "remove_zone_id"
+
+
+def build_zone_manage_options(
+    hass: HomeAssistant, zones: list[dict[str, Any]]
+) -> list[selector.SelectOptionDict]:
+    """Build dropdown options for Zone Section 5 including Add/Remove actions."""
+    options = build_zone_select_options(zones)
+    is_it = str(getattr(hass.config, "language", "it") or "it").lower().startswith("it")
+    add_label = (
+        "➕ Aggiungi nuovo piano / zona" if is_it else "➕ Add new floor / zone"
+    )
+    options.append(selector.SelectOptionDict(value=ZONE_ACTION_ADD, label=add_label))
+    if len(zones) > 1:
+        rem_label = (
+            "🗑️ Rimuovi un piano / zona" if is_it else "🗑️ Remove a floor / zone"
+        )
+        options.append(
+            selector.SelectOptionDict(value=ZONE_ACTION_REMOVE, label=rem_label)
+        )
+    return options
+
+
+def build_unique_zone_id(
+    existing_zones: list[Mapping[str, Any]], zone_name: str
+) -> str:
+    """Generate a unique slugified zone_id avoiding collisions with existing zones."""
+    existing_ids = {str(z.get(CONF_ZONE_ID, "")) for z in existing_zones}
+    idx = len(existing_zones) + 1
+    slug = slugify(zone_name) or "zone"
+    candidate = f"zone_{idx}_{slug}"
+    while candidate in existing_ids:
+        idx += 1
+        candidate = f"zone_{idx}_{slug}"
+    return candidate
+
+
+def remove_zone_entities(
+    hass: HomeAssistant, entry_id: str, zone_id: str
+) -> None:
+    """Remove Entity Registry entries belonging to a deleted zone."""
+    ent_reg = er.async_get(hass)
+    targets = (
+        ("climate", f"{entry_id}_{zone_id}_climate"),
+        ("sensor", f"{entry_id}_{zone_id}_diag_temp"),
+        ("sensor", f"{entry_id}_{zone_id}_diag_valve"),
+        ("binary_sensor", f"{entry_id}_{zone_id}_window_group"),
+    )
+    for domain, unique_id in targets:
+        if entity_id := ent_reg.async_get_entity_id(domain, DOMAIN, unique_id):
+            ent_reg.async_remove(entity_id)
+
+
 def temp_selector() -> selector.NumberSelector:
     """Return standard temperature box selector."""
     return selector.NumberSelector(
@@ -203,8 +259,10 @@ def build_notify_service_options(
         candidates.add(f"notify.{svc_name}")
 
     options = [selector.SelectOptionDict(value="none", label="Off / None")]
-    for svc in sorted(candidates):
-        options.append(selector.SelectOptionDict(value=svc, label=svc))
+    options.extend(
+        selector.SelectOptionDict(value=svc, label=svc)
+        for svc in sorted(candidates)
+    )
     return options
 
 

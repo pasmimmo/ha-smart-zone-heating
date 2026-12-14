@@ -1,51 +1,44 @@
-# Task Progress & Architectural Tracking (`develop` — v1.2.0)
+# Task Progress & Architectural Tracking (`develop` — v2.0.0)
 
-## 🎯 Obiettivo Generale
-Evoluzione a v1.2.0 su `develop`: programmazione oraria a **4 fasce personalizzabili e parzializzabili (`Fascia 1..4`)** gestita da Wizard e menu Ingranaggio (`OptionsFlow`), **preset fissi** con override temporaneo (`PRESET_NONE`), nuovo livello di notifica **`Info`**, **gruppi sensori finestre per piano** con inibizione immediata / spegnimento temporizzato (`30 min` configurabile), e suite di test containerizzata su **Home Assistant 2026.12.2**.
-
----
-
-## ✅ Stato Avanzamento (Completato)
-- [x] **Step 1 — Costanti, Modelli e Retrocompatibilità (`const.py`, `models.py`)**
-- [x] **Step 2 — 4 Fasce con Nomi Personalizzabili (`Fascia 1..4`) e Controlli Puliti (`coordinator.py`, `climate.py`, `switch.py`)**
-- [x] **Step 3 — Preset Fissi / `PRESET_NONE` & Livello Notifica `Info` (`climate.py`, `notifier.py`, `switch_controller.py`, `generator_lifecycle.py`)**
-- [x] **Step 4 — Gruppi Sensori Finestre per Piano & Inibizione/Timer HVAC (`coordinator.py`, `binary_sensor.py`, `sensor.py`)**
-- [x] **Step 5 — Wizard, Menu Multi-Sezione `OptionsFlow`, Traduzioni (`config_flow.py`, `strings.json`, `translations/*.json`)**
-- [x] **Step 6 — Fix switch simulati sandbox (`configuration.yaml`), aggiornamento Docker/pytest a HA `2026.12.2` e Quality Gate (`py_compile` + `ruff` + `pytest`)**
+> Milestone roadmap approved by user on 2026-12-14 targeting **v2.0.0** (minimum Home Assistant **`2026.12.2`**, Python **`3.14.10`**).
 
 ---
 
-## 📋 Decisioni Architetturali Chiave (v1.2.0)
+## 🚀 Roadmap v2.0.0
 
-### 1. 4 Fasce Personalizzabili (`Fascia 1..4`) Solo in Wizard & Ingranaggio
-- Identificativi canonici `slot_1`..`slot_4` con **nome personalizzato**, flag di abilitazione e orario di inizio configurabili in Wizard e `OptionsFlow` -> *Fasce Orarie* (con validazione nomi univoci e non riservati).
-- In `Controlli` sul Dispositivo resta esclusivamente lo switch generale **`[SZH] Programmazione Oraria`** (rimossi switch/orari per singola fascia).
-- In **Impostazioni Avanzate -> Zone / Piani**, ogni piano ha i propri interruttori `zone_schedule_enabled`, `slot_1..4_enabled` e le 5 temperature fisse dei preset.
-- Risoluzione automatica `resolve_preset_key()` + retrocompatibilità per `day_start_time` / `temp_day` e `morning`/`afternoon`/`evening`/`night`.
+### Milestone 1 — Visual Weekly Schedule (`Ore × Giorni`, 30-min, Per-Zona, Panel + Lovelace Card)
+- [x] **1.1 Backend Model & Migration (`const.py`, `models.py`, `coordinator.py`)**:
+  - `WEEKDAYS` (`mon`..`sun`), 48 half-hour slots/day (`00:00..23:30`), canonical values (`slot_1`..`slot_4`, `away`, `off`).
+  - Automatic migration helper generating `weekly_schedule` from legacy/v1.2.0 4-slot times so upgrades remain seamless.
+  - Coordinator weekly evaluation with continuous-block temporary override preservation (`PRESET_NONE`) and `schedule_paused_hvac` for `"off"` blocks.
+- [x] **1.2 WebSocket API & Frontend Registration (`websocket_api.py`, `__init__.py`, `manifest.json`)**:
+  - Commands `smart_zone_heating/get_schedule`, `smart_zone_heating/set_schedule`, `smart_zone_heating/set_schedule_enabled`.
+  - Static serving (`/smart_zone_heating_static`) via `StaticPathConfig`, `add_extra_js_url`, and sidebar panel via `panel_custom.async_register_panel`.
+- [x] **1.3 Vanilla ES-Module UI (`frontend/szh-schedule-card.js`)**:
+  - Shared Web Component (`<szh-schedule-panel>` sidebar + `<szh-schedule-card>` dashboard card with visual Card Picker metadata).
+  - Zone selector tabs, colored preset palette (`Fascia 1..4` + `Fuori Casa` + `Spento`), 7×48 pointer click/drag painting, Feriali/Weekend/Copy/Apply-All shortcuts, dirty state & save/discard, current slot highlight, EN/IT UI, HA dark/light theme support, and XSS-safe DOM construction.
+- [x] **1.4 Weekly Schedule Tests & Live Sandbox Verification**:
+  - Full `pytest` coverage (`test_weekly_schedule.py`: `weekly_schedule` evaluation, `off`/`away` blocks, `PRESET_NONE` continuity, v1.2->v2.0 synthesis, WebSocket API).
+  - Live HTTP serving verification in `ha-smart-zone-test` (`http://localhost:8123/smart_zone_heating_static/szh-schedule-card.js`).
 
-### 2. Preset Fissi e Override Temporaneo (`PRESET_NONE`)
-- Modificare la temperatura dalla card del termostato (`async_set_temperature`) imposta solo `target_temp` e porta `preset_mode` a `PRESET_NONE` (`Nessuno` / `None`), lasciando intatte le temperature fisse dei preset.
-- Al successivo cambio fascia oraria (o scegliendo un preset / attivando-disattivando `Fuori Casa`), la temperatura torna al valore fisso del preset.
-- Rimossi anche i warning di deprecazione `ClimateEntity` (`_attr_native_temperature_unit`, `native_current_temperature`, `native_target_temperature`) su HA `2026.12.2`.
+### Milestone 2 — HA `2026.12.2` Modernization, Quality Scale & Refactor
+- [x] **2.1 HA `2026.12.2` APIs & Code Quality**:
+  - Bumped `hacs.json` minimum Home Assistant to `"2026.12.2"` and `manifest.json` / `INTEGRATION_VERSION` to `"2.0.0"`.
+  - Adopted `SmartZoneConfigEntry = ConfigEntry[SmartZoneHeatingCoordinator]` (`entry.runtime_data`).
+  - Modernized `SmartZoneHeatingOptionsFlow` (native lazy `self.config_entry`, `ConfigFlowResult`).
+  - Fixed all extended Ruff audit findings (`PLR0915`, `PLR0911`, `PLR0913`, `PLR0917`, `PLR5501`, `PERF401`, `PLC0207`, `RUF012`), removed `# NOSONAR`, added `PARALLEL_UPDATES = 0`.
+- [x] **2.2 Native HA Diagnostics, Repairs & Dynamic Zones**:
+  - Added `diagnostics.py` (`async_get_config_entry_diagnostics` + `async_redact_data`).
+  - Added Home Assistant Repairs (`repairs.py` / `issue_registry`) for unavailable critical entities.
+  - Added `zone_add` / `zone_remove` inside Gear Menu Section 5 with registry cleanup & cooldown/manual safety re-binding (`test_diagnostics_repairs_and_zones.py`).
+- [x] **2.3 Full EN/IT `i18n` & Mixin Architecture Refactor**:
+  - Converted `strings.json` to English source aligned with `translations/en.json` & `translations/it.json`, added `_attr_translation_key` + `_attr_translation_placeholders` and `SensorDeviceClass.ENUM` states while preserving existing `unique_id`s.
+  - Decoupled `CoordinatorNotificationMixin`, `CoordinatorSwitchMixin`, `CoordinatorGeneratorLifecycleMixin` into typed collaborators (`NotificationManager`, `SwitchController`, `GeneratorLifecycleManager` + `Protocol`s) with zero `NotImplementedError` stubs.
+- [x] **2.4 Docs, Mermaid Diagrams, Changelog & Quality Gates**:
+  - Updated `README.md`, `docs/IT.md`, `docs/EN.md`, `AGENTS.md`, `.dev-tools/README.md`, and `CHANGELOG.md` for `v2.0.0`.
+  - Verified full Docker `test-runner` (31 scenarios), strict `.ruff.toml` + extended Ruff, and `ha-smart-zone-test`.
 
-### 3. Livello Notifiche `Info`
-- Scala completa: `off` (0) < `debug` (1, `🔧 [DEBUG]`) < `info` (2, `ℹ️ [INFO]`) < `warning` (3, `⚠️ [WARN]`) < `error`/`recovery` (4, `🚨 [ERROR]` / `✅ [OK]`).
+---
 
-### 4. Gruppi Sensori Finestre per Piano & Fix Sandbox
-- Ogni zona supporta selezione multipla `binary_sensor` + `window_enabled` + `window_delay_minutes` (default `30 min`) + diagnostica dinamica `[SZH] Finestre <Zona>`.
-- Fix `.dev-tools/sandbox/config/configuration.yaml`: i 3 switch simulati ora sono collegati a `input_boolean` con `initial: false` e `state:` template, così partono subito in `off` (non più `unknown`, che bloccava le valvole in avvio!).
-
-### 5. Tolleranza Freddo / Caldo (`cold_tolerance` / `hot_tolerance`)
-- Sostituite le vecchie impostazioni con due soglie indipendenti (`0.0..2.0 °C`, passo `0.1 °C`, default `0.3 °C`) configurabili nel menu Ingranaggio (`1. Generale, Tolleranze e Controllo Esclusivo`):
-  - `cold_tolerance`: avvia richiesta calore a $T \le T_{\text{target}} - \text{cold\_tolerance}$ (o $T < T_{\text{target}}$ se entrambe `0.0 °C`).
-  - `hot_tolerance`: spegne richiesta calore a $T \ge T_{\text{target}} + \text{hot\_tolerance}$.
-- Migrazione retrocompatibile da eventuali `entry.data["hysteresis"]`.
-
-### 6. Consolidamento `Configurazione` nell'Ingranaggio & Refactor Architetturale
-- Spostate tutte le entità `EntityCategory.CONFIG` (`Tolleranza Freddo/Caldo`, `Sensore <Zona>`, `Notifiche`, `Notifiche: Livello`) dentro il menu Ingranaggio (`OptionsFlow`) riorganizzato in **6 sezioni dirette** (`general_settings`, `generator_cooldown`, `power_and_safety`, `schedule_slots`, `zones_select`, `notifications`).
-- Rimossi `number.py`, `select.py`, `Platform.NUMBER`, `Platform.SELECT`; aggiunta pulizia centralizzata in `__init__.py` (`_async_cleanup_legacy_entities`) per rimuovere dall'`EntityRegistry` eventuali entità legacy `number`, `select`, `time` e `switch` obsoleti.
-- Estratto `flow_helpers.py` da `config_flow.py` eliminando duplicazioni e aggiornato `apply_options_in_place()`, `ZoneRuntimeState.update_from_config()` e isolamento `use_power_sensor` in `coordinator.py`.
-
-### 7. Ripetizione Notifiche Error / Warning (`notify_repeat_enabled`)
-- Aggiunte nella Sezione 6 (`Notifiche e Livello Avvisi`) e Step 4 Wizard le opzioni `notify_repeat_enabled` (default `True`), `notify_error_repeat_minutes` (default `10 min`) e `notify_warning_repeat_minutes` (default `30 min`).
-- Implementato in `notifier.py`, `coordinator.py`, `generator_lifecycle.py` e `climate.py` il timer/tracciamento per ripetere gli avvisi `ERROR` (`Problema Sensori`) e `WARNING` (accensione manuale, fallback cooldown, finestre aperte in attesa/pausa) finché la condizione non rientra.
+## ✅ Completed Milestones
+- [x] **v1.2.0** (`7d40a17`, published 2026-12-13): 4 customizable schedule slots, fixed presets + `PRESET_NONE` override, `Info` notifications + configurable Error/Warning repeat reminders, dynamic per-floor window sensor groups, cold/hot tolerances, 6-section Gear Menu consolidation, Mermaid docs, and HA `2026.12.2` test baseline.

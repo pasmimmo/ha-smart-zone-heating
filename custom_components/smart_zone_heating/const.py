@@ -4,7 +4,7 @@ from __future__ import annotations
 from enum import StrEnum
 
 DOMAIN = "smart_zone_heating"
-INTEGRATION_VERSION = "1.2.0"
+INTEGRATION_VERSION = "2.0.0"
 
 CONF_SYSTEM_NAME = "system_name"
 CONF_HEATER_ENTITY = "heater_entity"
@@ -37,6 +37,7 @@ CONF_TEMP_NIGHT = "temp_night"
 
 # Per-zone schedule & window settings
 CONF_ZONE_SCHEDULE_ENABLED = "zone_schedule_enabled"
+CONF_WEEKLY_SCHEDULE = "weekly_schedule"
 CONF_WINDOW_ENABLED = "window_enabled"
 CONF_WINDOW_SENSORS = "window_sensors"
 CONF_WINDOW_DELAY_MINUTES = "window_delay_minutes"
@@ -108,8 +109,12 @@ SLOT_3 = "slot_3"
 SLOT_4 = "slot_4"
 PRESET_AWAY = "away"
 PRESET_DAY = "day"  # Legacy migration alias
+WEEKLY_PRESET_OFF = "off"
 
 SCHEDULE_SLOTS: tuple[str, ...] = (SLOT_1, SLOT_2, SLOT_3, SLOT_4)
+WEEKDAYS: tuple[str, ...] = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+WEEKLY_SLOTS_PER_DAY = 48
+VALID_WEEKLY_VALUES: tuple[str, ...] = (*SCHEDULE_SLOTS, PRESET_AWAY, WEEKLY_PRESET_OFF)
 
 LEGACY_SLOT_MAP: dict[str, str] = {
     "day": SLOT_1,
