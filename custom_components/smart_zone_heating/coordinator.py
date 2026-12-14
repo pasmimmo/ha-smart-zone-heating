@@ -1107,54 +1107,54 @@ class SmartZoneHeatingCoordinator:
             unavailable.append(zone.temp_sensor)
         return valve_ok
 
-    def _evaluate_zone_heat_requests(
-        self, unavailable: list[str]
+    def _evaluate_single_zone_pass1(
+        self,
+        zone: ZoneRuntimeState,
+        now_local: datetime,
+        unavailable: list[str],
+    ) -> tuple[ZoneRuntimeState, float | None, bool, bool] | None:
+        """Evaluate one zone's demand and return lookahead hold tuple if cold start is held."""
+        valve_ok = self._read_zone_hardware_status(zone, unavailable)
+        zone.forced_open_reason = None
+        was_inhibited = zone.lookahead_inhibited
+        zone.lookahead_inhibited = False
+        zone.lookahead_skip_reason = None
+
+        if zone.requesting_heat:
+            self._update_single_zone_request(zone, valve_available=valve_ok)
+            return None
+
+        open_block = self.has_open_window(zone)
+        if (
+            not valve_ok
+            or not zone.hvac_mode_enabled
+            or zone.current_temp is None
+            or zone.window_inhibited
+            or open_block
+        ):
+            return None
+
+        if not should_start_heating(
+            zone.current_temp,
+            zone.target_temp,
+            self.cold_tolerance,
+            self.hot_tolerance,
+        ):
+            return None
+
+        should_skip, next_target, next_is_off = self._can_use_lookahead(zone, now_local)
+        if should_skip:
+            return (zone, next_target, next_is_off, was_inhibited)
+        zone.requesting_heat = True
+        return None
+
+    def _finalize_lookahead_holds(
+        self,
+        lookahead_held: list[tuple[ZoneRuntimeState, float | None, bool, bool]],
     ) -> list[tuple[ZoneRuntimeState, float | None, bool]]:
-        """Update current_temp, tolerance requests, and 1-hour Gestione Anticipata skips."""
-        now_local = dt_util.now()
-        lookahead_held: list[tuple[ZoneRuntimeState, float | None, bool, bool]] = []
-
-        for zone in self.zones.values():
-            valve_ok = self._read_zone_hardware_status(zone, unavailable)
-            zone.forced_open_reason = None
-            was_inhibited = zone.lookahead_inhibited
-            open_block = self.has_open_window(zone) and not zone.requesting_heat
-            allow_idle_start = (
-                valve_ok
-                and zone.hvac_mode_enabled
-                and zone.current_temp is not None
-                and not zone.window_inhibited
-                and not open_block
-            )
-
-            if zone.requesting_heat:
-                zone.lookahead_inhibited = False
-                zone.lookahead_skip_reason = None
-                self._update_single_zone_request(zone, valve_available=valve_ok)
-                continue
-
-            zone.lookahead_inhibited = False
-            zone.lookahead_skip_reason = None
-            if not allow_idle_start or zone.current_temp is None:
-                continue
-
-            if not should_start_heating(
-                zone.current_temp,
-                zone.target_temp,
-                self.cold_tolerance,
-                self.hot_tolerance,
-            ):
-                continue
-
-            should_skip, next_target, next_is_off = self._can_use_lookahead(
-                zone, now_local
-            )
-            if should_skip:
-                lookahead_held.append((zone, next_target, next_is_off, was_inhibited))
-            else:
-                zone.requesting_heat = True
-
-        # Ignored when another floor already keeps the stove/generator ON
+        """Release held zones if stove is already demanded elsewhere, or confirm skip alerts."""
+        if not lookahead_held:
+            return []
         if any(z.requesting_heat for z in self.zones.values()):
             for zone, _, _, _ in lookahead_held:
                 zone.requesting_heat = True
@@ -1171,6 +1171,18 @@ class SmartZoneHeatingCoordinator:
             if not was_inhibited:
                 newly_skipped.append((zone, next_target, next_is_off))
         return newly_skipped
+
+    def _evaluate_zone_heat_requests(
+        self, unavailable: list[str]
+    ) -> list[tuple[ZoneRuntimeState, float | None, bool]]:
+        """Update current_temp, tolerance requests, and 1-hour Gestione Anticipata skips."""
+        now_local = dt_util.now()
+        lookahead_held = [
+            held
+            for zone in self.zones.values()
+            if (held := self._evaluate_single_zone_pass1(zone, now_local, unavailable))
+        ]
+        return self._finalize_lookahead_holds(lookahead_held)
 
     def _update_single_zone_request(
         self,

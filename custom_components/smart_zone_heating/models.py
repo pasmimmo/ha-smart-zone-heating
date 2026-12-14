@@ -192,32 +192,40 @@ def _resolve_weekly_cell_temp(
     return False, zone.slot_temps.get(cell_key, zone.target_temp)
 
 
-def resolve_lookahead_next_hour(
+def _resolve_weekly_lookahead_next_hour(
     zone: ZoneRuntimeState,
     now_local: datetime,
     is_slot_enabled_fn: Callable[[str], bool],
+    window: timedelta,
+) -> tuple[bool, float | None]:
+    """Inspect the next 2 weekly cells within window returning (next_is_off, min_temp)."""
+    if zone.weekly_schedule is None:
+        return False, None
+    _, cur_idx = slot_index_for_datetime(now_local)
+    day_start = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
+    weekly_temps: list[float] = []
+    for step in (1, 2):
+        boundary = day_start + timedelta(minutes=(cur_idx + step) * 30)
+        if (boundary - now_local) > window:
+            continue
+        b_day, b_idx = slot_index_for_datetime(boundary)
+        is_off, cell_temp = _resolve_weekly_cell_temp(
+            zone, zone.weekly_schedule, b_day, b_idx, is_slot_enabled_fn
+        )
+        if is_off:
+            return True, None
+        weekly_temps.append(cell_temp)
+    return False, (min(weekly_temps) if weekly_temps else None)
+
+
+def _resolve_slots_lookahead_next_hour(
+    zone: ZoneRuntimeState,
+    now_local: datetime,
     slot_times: Mapping[str, time],
     enabled_slots: list[str],
+    window: timedelta,
 ) -> tuple[bool, float | None]:
-    """Inspect the next 60 minutes (next 2 cells or upcoming slot) returning (next_is_off, min_temp)."""
-    window = timedelta(minutes=LOOKAHEAD_WINDOW_MINUTES)
-    if zone.weekly_schedule is not None:
-        _, cur_idx = slot_index_for_datetime(now_local)
-        day_start = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
-        weekly_temps: list[float] = []
-        for step in (1, 2):
-            boundary = day_start + timedelta(minutes=(cur_idx + step) * 30)
-            if (boundary - now_local) > window:
-                continue
-            b_day, b_idx = slot_index_for_datetime(boundary)
-            is_off, cell_temp = _resolve_weekly_cell_temp(
-                zone, zone.weekly_schedule, b_day, b_idx, is_slot_enabled_fn
-            )
-            if is_off:
-                return True, None
-            weekly_temps.append(cell_temp)
-        return False, (min(weekly_temps) if weekly_temps else None)
-
+    """Inspect 4-slot base transitions within window returning (False, min_temp)."""
     if not enabled_slots:
         return False, None
     today_date = now_local.date()
@@ -232,6 +240,24 @@ def resolve_lookahead_next_hour(
         if timedelta(0) < (candidate - now_local) <= window:
             slot_temps_soon.append(zone.slot_temps.get(slot, zone.target_temp))
     return False, (min(slot_temps_soon) if slot_temps_soon else None)
+
+
+def resolve_lookahead_next_hour(
+    zone: ZoneRuntimeState,
+    now_local: datetime,
+    is_slot_enabled_fn: Callable[[str], bool],
+    slot_times: Mapping[str, time],
+    enabled_slots: list[str],
+) -> tuple[bool, float | None]:
+    """Inspect the next 60 minutes (next 2 cells or upcoming slot) returning (next_is_off, min_temp)."""
+    window = timedelta(minutes=LOOKAHEAD_WINDOW_MINUTES)
+    if zone.weekly_schedule is not None:
+        return _resolve_weekly_lookahead_next_hour(
+            zone, now_local, is_slot_enabled_fn, window
+        )
+    return _resolve_slots_lookahead_next_hour(
+        zone, now_local, slot_times, enabled_slots, window
+    )
 
 
 def should_skip_by_lookahead(
