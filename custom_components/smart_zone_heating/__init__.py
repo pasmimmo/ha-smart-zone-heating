@@ -81,6 +81,28 @@ def _cleanup_legacy_entities(hass: HomeAssistant, entry: SmartZoneConfigEntry) -
             ent_reg.async_remove(reg_entry.entity_id)
 
 
+def _register_one_time_listener(
+    hass: HomeAssistant,
+    entry: SmartZoneConfigEntry,
+    event_type: str,
+    callback: Any,
+) -> None:
+    """Register a one-time bus listener safely cleaned up on unload if still pending."""
+    pending: list[Any] = []
+
+    async def _on_event(event: Any) -> None:
+        pending.clear()
+        await callback(event)
+
+    pending.append(hass.bus.async_listen_once(event_type, _on_event))
+
+    def _cleanup() -> None:
+        if pending:
+            pending.pop()()
+
+    entry.async_on_unload(_cleanup)
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: SmartZoneConfigEntry) -> bool:
     """Set up Smart Zone Heating from a config entry."""
     _cleanup_legacy_entities(hass, entry)
@@ -104,16 +126,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: SmartZoneConfigEntry) ->
             coordinator.start_post_boot_grace(30)
             await coordinator.async_evaluate()
 
-        entry.async_on_unload(
-            hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, _async_on_ha_started)
+        _register_one_time_listener(
+            hass, entry, EVENT_HOMEASSISTANT_STARTED, _async_on_ha_started
         )
 
     async def _async_on_ha_stop(_event: Any) -> None:
         await coordinator.async_stop()
 
-    entry.async_on_unload(
-        hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, _async_on_ha_stop)
-    )
+    _register_one_time_listener(hass, entry, EVENT_HOMEASSISTANT_STOP, _async_on_ha_stop)
 
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
     return True
