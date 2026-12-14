@@ -389,7 +389,7 @@
   "entity": {
     "climate": {
       "zone_thermostat": {
-        "name": "\u00a0[SZH] Thermostat {zone_name}",
+        "name": "[SZH] Thermostat {zone_name}",
         "state_attributes": {
           "preset_mode": {
             "state": {
@@ -413,10 +413,10 @@
     },
     "sensor": {
       "system_state": {
-        "name": "\u00a0[SZH] System State"
+        "name": "[SZH] System State"
       },
       "cooldown_remaining": {
-        "name": "\u00a0[SZH] Dissipation Timer"
+        "name": "[SZH] Dissipation Timer"
       },
       "heater_state": {
         "name": "[SZH] Heat Generator",
@@ -447,7 +447,7 @@
     },
     "binary_sensor": {
       "system_problem": {
-        "name": "\u00a0[SZH] Sensor Problem"
+        "name": "[SZH] Sensor Problem"
       },
       "zone_windows": {
         "name": "[SZH] Windows {zone_name}"
