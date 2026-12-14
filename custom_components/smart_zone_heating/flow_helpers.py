@@ -18,6 +18,7 @@ from .const import (
     CONF_EXCLUSIVE_CONTROL,
     CONF_HEATER_ENTITY,
     CONF_HOT_TOLERANCE,
+    CONF_LOOKAHEAD_ENABLED,
     CONF_MANUAL_SAFETY_ENABLED,
     CONF_MANUAL_SAFETY_ZONE_ID,
     CONF_NOTIFY_ERROR_REPEAT_MINUTES,
@@ -45,6 +46,7 @@ from .const import (
     DEFAULT_COLD_TOLERANCE,
     DEFAULT_COOLDOWN_MINUTES,
     DEFAULT_HOT_TOLERANCE,
+    DEFAULT_LOOKAHEAD_ENABLED,
     DEFAULT_NOTIFY_ERROR_REPEAT_MINUTES,
     DEFAULT_NOTIFY_LEVEL,
     DEFAULT_NOTIFY_REPEAT_ENABLED,
@@ -54,7 +56,6 @@ from .const import (
     DEFAULT_SLOT_NAMES,
     DEFAULT_SLOT_TEMPS,
     DEFAULT_SLOT_TIMES,
-    DEFAULT_SMART_MANAGEMENT_ENABLED,
     DEFAULT_TEMP_AWAY,
     DEFAULT_WINDOW_DELAY_MINUTES,
     DOMAIN,
@@ -91,8 +92,8 @@ DOC_SECTION_ANCHORS: dict[str, tuple[str, str]] = {
         "wizard-step-4-optional-notifications",
     ),
     "options_init": (
-        "-6-configurazione-impianto-menu-ingranaggio-configura--5-sezioni",
-        "-6-system-configuration-gear-menu-configure--5-sections",
+        "-6-configurazione-impianto-menu-ingranaggio-configura--6-sezioni",
+        "-6-system-configuration-gear-menu-configure--6-sections",
     ),
     "general_settings": (
         "1-generale-tolleranze-nomi-fasce-e-controllo-esclusivo",
@@ -113,6 +114,10 @@ DOC_SECTION_ANCHORS: dict[str, tuple[str, str]] = {
     "notifications": (
         "5-notifiche-e-livello-avvisi",
         "5-notifications-and-alert-level",
+    ),
+    "lookahead_control": (
+        "6-gestione-anticipata-prossima-ora",
+        "6-lookahead-management-next-hour",
     ),
 }
 
@@ -363,12 +368,6 @@ def build_general_settings_schema(data: Mapping[str, Any]) -> vol.Schema:
             default=float(data.get(CONF_HOT_TOLERANCE, DEFAULT_HOT_TOLERANCE)),
         ): tol_sel,
         vol.Required(
-            CONF_SMART_MANAGEMENT_ENABLED,
-            default=bool(
-                data.get(CONF_SMART_MANAGEMENT_ENABLED, DEFAULT_SMART_MANAGEMENT_ENABLED)
-            ),
-        ): selector.BooleanSelector(),
-        vol.Required(
             CONF_EXCLUSIVE_CONTROL,
             default=bool(data.get(CONF_EXCLUSIVE_CONTROL, False)),
         ): selector.BooleanSelector(),
@@ -572,6 +571,24 @@ def build_notifications_schema(
                     )
                 ),
             ): repeat_sel,
+        }
+    )
+
+
+def build_lookahead_control_schema(data: Mapping[str, Any]) -> vol.Schema:
+    """Build OptionsFlow schema for Section 6 (1-hour Gestione Anticipata / Lookahead)."""
+    enabled_default = bool(
+        data.get(
+            CONF_LOOKAHEAD_ENABLED,
+            data.get(CONF_SMART_MANAGEMENT_ENABLED, DEFAULT_LOOKAHEAD_ENABLED),
+        )
+    )
+    return vol.Schema(
+        {
+            vol.Required(
+                CONF_LOOKAHEAD_ENABLED,
+                default=enabled_default,
+            ): selector.BooleanSelector(),
         }
     )
 

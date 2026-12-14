@@ -11,7 +11,7 @@
 3. [Installation (HACS / Marketplace & Manual)](#-3-installation-hacs--marketplace--manual)
 4. [Initial Setup Wizard](#-4-initial-setup-wizard)
 5. [Device Page Guide (`Controls` & `Diagnostics`)](#-5-device-page-guide-controls--diagnostics)
-6. [System Configuration (Gear Menu `Configure` — 5 Sections)](#-6-system-configuration-gear-menu-configure--5-sections)
+6. [System Configuration (Gear Menu `Configure` — 6 Sections)](#-6-system-configuration-gear-menu-configure--6-sections)
 7. [Exclusive Switch Control](#-7-exclusive-switch-control)
 8. [Activity Logbook & Notification System](#-8-activity-logbook--notification-system)
 9. [Local Development, Editing & Testing](#-9-local-development-editing--testing)
@@ -75,45 +75,39 @@ flowchart LR
     CORE --> LOG
 ```
 
-### Smart Management Anti-Cycling (`Smart Piggyback` & `30-min Pre-Setback Cutoff`)
+### Lookahead Management (Next Hour — Next 2 Schedule Cells)
 
-Controlled by a single boolean toggle (`Enable Smart Management`, enabled by default) in **Wizard Step 1** and **Section 1** of the Gear Menu, with zero extra tuning knobs required. Two formula-driven rules minimize short-cycling on pellet hydro-stoves, biomass boilers, and multi-zone valves:
+Enabled or disabled via a dedicated toggle in **Section 6 of the Gear Menu (`Configure`)** (`Enable Lookahead Management`, enabled by default), with zero extra tuning parameters. Before cold-starting an idle zone, it checks the **next hour (`<= 60 minutes` — next 2 half-hour cells in the weekly matrix)** to avoid starting the boiler/stove right before an upcoming drop or shutdown:
 
-1. **Smart Piggyback (`target − cold_tolerance / 2`):** while at least one other floor is actively demanding heat in the current cycle (never when idle or only in `Cooldown`), any eligible `HEAT` floor without open windows joins co-heating once its room temperature drops to the cold-band midpoint (e.g. with `target = 20.0 °C` and `cold_tolerance = 0.3 °C`, normal start is `19.7 °C` and Piggyback start becomes **`19.85 °C`**, so `19.8 °C` opens right away with Floor 1 and avoids cooling/re-igniting 30–40 min later). Once active, it warms smoothly up to `target + hot_tolerance`.
-2. **Pre-Setback Cutoff (`30 min` window):** when following the automatic schedule (not manual `PRESET_NONE` override) within the last **`30 minutes`** (one weekly block) before switching to **`Off`**, a colder **`Away`**, or a colder slot, new cold starts and Piggyback starts are inhibited so the generator never fires right before turning off (e.g. 30 min before waking up and leaving the bedroom floor).
+1. **When it triggers (only before cold-starting an idle zone, outside manual `PRESET_NONE` override):**
+   * If **`Off`** arrives within the next hour, ignition is skipped.
+   * If the schedule shifts to a colder target within the next hour (e.g. `17.0 °C -> 16.0 °C`), it compares the current room temperature against the future target threshold (`future_target − cold_tolerance`): e.g. with `current_temp = 16.4 °C`, `current_target = 17.0 °C`, `cold_tolerance = 0.5 °C`, and `future_target = 16.0 °C`, since `16.4 > (16.0 − 0.5 = 15.5)`, startup is **skipped**. If the room had instead cooled to `15.4 °C`, it starts normally.
+2. **Core exception — Generator already active for another floor:** if another floor already demands active heating in this cycle, **Lookahead Management is ignored** (no new generator cold-start is incurred) and the zone starts immediately.
+3. **Anti-spam `INFO` alert & unchanged window rules:** logs a single `ℹ️ [INFO]` Logbook/notification message when entering skip (`"ignition skipped, lookahead: next hour target 16.0 (current temp 16.4)"`); never interrupts already running cycles and keeps all open-window rules unchanged.
 
 ```mermaid
 flowchart TD
-    Start(["Zone evaluation pass"]) --> P1["Pass 1: Base demand & safety checks"]
-    P1 --> ActiveCheck{"Zone already heating?"}
-    ActiveCheck -- Yes --> StopCheck{"T >= target + hot_tol?"}
-    StopCheck -- Yes --> TurnOff["requesting_heat = False"]
-    StopCheck -- No --> KeepOn["Keep ON (handover)"]
-    ActiveCheck -- No --> WinCheck{"Window open or <=30m pre-Off/colder cutoff?"}
-    WinCheck -- Yes --> StayOff["requesting_heat = False"]
-    WinCheck -- No --> ColdCheck{"T <= target - cold_tol?"}
-    ColdCheck -- Yes --> BaseOn["requesting_heat = True (Real demand)"]
-    ColdCheck -- No --> Cand["Eligible for Pass 2"]
-    KeepOn --> AnyBase
-    BaseOn --> AnyBase
-    TurnOff --> AnyBase
-    StayOff --> AnyBase
-    Cand --> AnyBase
-    AnyBase{"Pass 2: Smart enabled & >=1 zone ON in Pass 1?"}
-    AnyBase -- No --> End(["Done"])
-    AnyBase -- Yes --> MidCheck{"T <= target - cold_tol / 2?"}
-    MidCheck -- Yes --> PiggyOn["Piggyback ON until target + hot_tol"]
-    MidCheck -- No --> End
-    PiggybackOn --> End
+    Start(["Idle HEAT zone (no open window)"]) --> Th{"T <= current_target - cold_tol?"}
+    Th -- No --> Idle["Stay idle"]
+    Th -- Yes --> Guard{"Lookahead enabled & NO manual override?"}
+    Guard -- No --> Fire["Start heating normally"]
+    Guard -- Yes --> StoveOn{"Generator already ON for another floor?"}
+    StoveOn -- Yes --> Fire
+    StoveOn -- No --> Next1h["Inspect next 2 cells (<= 60 min)"]
+    Next1h --> OffCheck{"Off arrives in next hour?"}
+    OffCheck -- Yes --> Skip["Skip ignition + 1 INFO alert"]
+    OffCheck -- No --> ColderCheck{"Future target < current & T > future_target - cold_tol?"}
+    ColderCheck -- Yes --> Skip
+    ColderCheck -- No --> Fire
 ```
 
-| Scenario (`target 20.0 °C`, `cold/hot 0.3 °C`, Piggyback `19.85 °C`) | Floor 1 | Floor 2 | Next Floor 2 slot | Floor 2 Outcome |
+| Scenario (`cold_tolerance = 0.5 °C`) | Floor 1 | Floor 2 (evaluated zone) | Next 2 cells Floor 2 (`1h`) | Floor 2 Outcome |
 | :--- | :--- | :--- | :--- | :--- |
-| **Opportunistic Co-Heating** | `19.7 °C` (**ON**) | `19.8 °C` (OFF) | Same slot | **ON (Piggyback)** |
-| **Generator OFF or Cooldown only** | `20.3 °C` (OFF) | `19.8 °C` (OFF) | Same slot | **OFF** (waits for `19.7 °C`) |
-| **Floor 2 above midpoint** | `19.7 °C` (**ON**) | `19.9 °C` (OFF) | Same slot | **OFF** (`19.9 > 19.85 °C`) |
-| **Pre-setback (`<= 30m` before Off/colder)** | `19.7 °C` (**ON** or OFF) | `19.6 °C` or `19.8 °C` | `Off` / `16 °C` within 30m | **OFF (Pre-setback 30m)** |
-| **Floor 1 finishes before Floor 2** | `20.3 °C` (OFF) | `20.0 °C` (was Piggyback) | Same slot | **Stays ON** until `20.3 °C` |
+| **Skip before mild drop** | `21.0 °C` (OFF) | `16.4 °C` (Target `17.0 °C`) | `16.0 °C` | **Skip + Info** (`16.4 > 15.5 °C`) |
+| **Room cold below future target** | `21.0 °C` (OFF) | `15.4 °C` (Target `17.0 °C`) | `16.0 °C` | **Starts** (`15.4 <= 15.5 °C`) |
+| **Generator already active for Floor 1** | `19.0 °C` (**ON**) | `16.4 °C` (Target `17.0 °C`) | `16.0 °C` or `Off` | **Starts** (stove already ON) |
+| **`Off` within next hour (`<= 60m`)** | `21.0 °C` (OFF) | `16.4 °C` (Target `17.0 °C`) | `Off` | **Skip + Info** (`next hour Off`) |
+| **Manual override (`PRESET_NONE`)** | `21.0 °C` (OFF) | `16.4 °C` -> set `18.0 °C` | `16.0 °C` or `Off` | **Starts** (manual wins) |
 
 ### State Machine (Lifecycle & Windows)
 
@@ -239,7 +233,6 @@ Go to **Settings $\rightarrow$ Devices & Services $\rightarrow$ Add Integration*
 * **System name** (e.g., *Home Heating*).
 * **Number of thermal zones** ($1 \dots 10$).
 * **Cold tolerance (°C)** and **Hot tolerance (°C)** (`0.0 °C`–`2.0 °C`, step `0.1 °C`, default `0.3 °C`).
-* **Enable Smart Management (`anti-cycling`)** (enabled by default): enables **Smart Piggyback** and `30-min` pre-setback cutoff.
 * **Enable automatic schedule** (initialized with default slots `07:00`, `13:00`, `18:00`, `22:00`, customizable visually later in the **Smart Zone Heating** sidebar panel).
 
 ### Wizard Step 2: Zone Thermostat and Windows
@@ -293,15 +286,14 @@ Under **Settings $\rightarrow$ Devices & Services $\rightarrow$ Smart Zone Heati
 
 ---
 
-## ⚙️ 6. System Configuration (Gear Menu `Configure` — 5 Sections)
+## ⚙️ 6. System Configuration (Gear Menu `Configure` — 6 Sections)
 
-Clicking the **gear icon (`Configure`)** on the Device page opens a direct **5-section menu** with one-click access to every setting:
+Clicking the **gear icon (`Configure`)** on the Device page opens a direct **6-section menu** with one-click access to every setting:
 
 ### 1. General, Tolerances, Slot Names and Exclusive Control
 * **System name** (`system_name`): updates the Device and ConfigEntry title in Home Assistant.
 * **Cold tolerance (°C)** (`cold_tolerance`, `0.0`–`2.0 °C`, step `0.1`, default `0.3 °C`): margin below target before starting heat demand.
 * **Hot tolerance (°C)** (`hot_tolerance`, `0.0`–`2.0 °C`, step `0.1`, default `0.3 °C`): margin above target before stopping heat demand.
-* **Enable Smart Management (anti-cycling)** (`smart_management_enabled`, enabled by default): enables formula-driven **Smart Piggyback** (`target - cold_tolerance / 2` while another floor heats) and inhibits new cold starts within **`30 minutes`** before an `Off` or colder slot.
 * **Exclusive switch control** (`exclusive_control`): hides managed physical switches and immediately reverts unauthorized manual toggles.
 * **Slot 1..4 name (optional)** (`slot_1_name`..`slot_4_name`): optional custom preset labels shown on thermostats and in the Weekly Schedule grid (leave blank to restore default `Fascia 1..4`).
 
@@ -331,6 +323,9 @@ Pick the floor/zone to edit, or select **`➕ Add new floor / zone`** / **`🗑�
 * **Repeat alerts until resolved** (`notify_repeat_enabled`, enabled by default): periodically re-sends active critical notifications until resolved.
   * **Error / Problem repeat interval (minutes)** (`notify_error_repeat_minutes`, default `10 min`, `0` = off): repeats `🚨 [ERROR]` notifications while sensors/valves remain unavailable (`[SZH] Problema Sensori` active).
   * **Warning repeat interval (minutes)** (`notify_warning_repeat_minutes`, default `30 min`, `0` = off): repeats `⚠️ [WARN]` notifications while manual ignition safety, fallback cooldown, or window-paused heating stays active.
+
+### 6. Lookahead Management (Next Hour)
+* **Enable Lookahead Management (next hour)** (`lookahead_enabled`, enabled by default): before cold-starting an idle zone, checks the **next 2 weekly cells (`<= 60 minutes`)** and skips ignition (emitting 1 `Info` alert) if `Off` arrives or `current_temp > (future_target - cold_tolerance)`. **Ignored when the generator is already active for another floor**, never cuts off an already running cycle, and leaves open-window rules untouched.
 
 ---
 

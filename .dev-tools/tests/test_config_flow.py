@@ -239,6 +239,7 @@ async def test_options_flow_general_generator_and_empty_config_box(
     assert result["type"] == FlowResultType.MENU
     assert result["step_id"] == "init"
     assert "schedule_slots" not in result["menu_options"]
+    assert "lookahead_control" in result["menu_options"]
 
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"next_step_id": "general_settings"}

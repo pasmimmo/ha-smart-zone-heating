@@ -14,18 +14,18 @@ All notable changes to **Smart Zone Heating** are documented in this file.
   - **Weekly Schedule Tab (`Hours × Days`, 30-min)**: supports painting 7×48 half-hour slots per floor with colored preset chips (`Slot 1..4`, `Away`, `Off`), mouse click/drag painting, Weekday/Weekend/All-day fill shortcuts, copying from/applying to other floors, resetting back to default 4-slot times, live current-slot highlighting, dark/light theme support, and EN/IT localization.
   - Added real-time WebSocket API (`smart_zone_heating/get_schedule`, `smart_zone_heating/set_schedule`, `smart_zone_heating/set_schedule_enabled`) persisting changes immediately via `entry.runtime_data` without entry reload and exporting live Overview telemetry.
   - Preserved contiguous `PRESET_NONE` temporary overrides across consecutive identical 30-min blocks and introduced `schedule_paused_hvac` for scheduled `Off` blocks alongside backward-compatible synthesis from v1.x 4-slot start times.
-- **Opinionated Smart Management Anti-Cycling (`Smart Piggyback` & `30-min Pre-Setback Cutoff`)**:
-  - Added single toggle `smart_management_enabled` (default `True`) in Wizard Step 1 and Gear Menu Section 1 (`general_settings`) with formula-driven rules (no manual tuning knobs required).
-  - **Smart Piggyback**: 2-pass demand evaluation activates idle eligible floors within `target - (cold_tolerance / 2)` while another floor is already actively heating (never from idle or cooldown), completing up to `target + hot_tolerance` in the same burn cycle.
-  - **Pre-Setback Cutoff**: inhibits cold starts and Piggyback within the last `30 minutes` before a scheduled `Off` (`Spento`), colder `Away`, or colder slot (honoring manual `PRESET_NONE` overrides).
-  - Surfaced `piggyback_active` and `pre_setback_inhibited` in valve reasons, `climate` entity attributes, Diagnostics, WebSocket telemetry, and Overview zone badges.
+- **Lookahead Management (`Gestione Anticipata` — 1-Hour / Next 2 Cells Guard)**:
+  - Added dedicated Gear Menu Section 6 (`lookahead_control` with toggle `lookahead_enabled`, default `True`), keeping the initial Setup Wizard clean while preserving backward compatibility for any legacy `smart_management_enabled` key.
+  - Before cold-starting an idle zone, checks the next hour (`+1` and `+2` half-hour cells or upcoming 60m slot transitions): skips ignition and logs a single `ℹ️ [INFO]` notification when `Off` arrives or when `current_temp > (future_target - cold_tolerance)` (for example `16.4 °C > 16.0 - 0.5`).
+  - Automatically bypassed if the stove/generator is already active for another floor, never interrupts an already running cycle, honors manual `PRESET_NONE` overrides, and keeps all open-window rules unchanged.
+  - Exposed `lookahead_enabled`, `lookahead_inhibited`, and `lookahead_skip_reason` in `climate` attributes, Diagnostics, WebSocket telemetry, and Overview zone badges.
 - **Native Home Assistant `Diagnostics`, `Repairs`, & Dynamic Add/Remove Floors**:
   - Added `diagnostics.py` (`async_get_config_entry_diagnostics` + `async_redact_data`) exporting sanitized config, generator phase/cooldown/Watt state, and per-zone runtime/weekly schedules.
   - Added `repairs.py` creating and auto-clearing translated `unavailable_entities` Repair issues when critical hardware remains unavailable past the 5s debounce window.
   - Added `zone_add` and `zone_remove` flows inside Gear Menu Section 4 (`zones_select`) with automatic Entity Registry cleanup and `cooldown_zone_id` / `manual_safety_zone_id` rebinding.
 
 ### Changed
-- **Streamlined 5-Section Gear Menu & Default Schedule Setup**:
+- **Streamlined 6-Section Gear Menu & Default Schedule Setup**:
   - Removed the manual time/slot configuration step (`schedule_hours`) from the initial Setup Wizard and removed Section 4 (`schedule_slots`) + redundant per-floor slot checkboxes (`slot_1..4_enabled`) from `OptionsFlow`, initializing default 4-slot boundaries (`07:00`, `13:00`, `18:00`, `22:00`) automatically and moving only the **4 optional custom preset names** (`slot_1_name`..`slot_4_name`, leave blank for defaults) into Section 1 (`general_settings`).
   - Kept full backend compatibility for legacy v1.x slot start times and per-slot enable flags.
 - **Modern HA `2026.12.2` Architecture & Full `i18n` Entity Translations**:

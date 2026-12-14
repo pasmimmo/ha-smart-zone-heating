@@ -18,6 +18,7 @@ from .const import (
     CONF_EXCLUSIVE_CONTROL,
     CONF_HEATER_ENTITY,
     CONF_HOT_TOLERANCE,
+    CONF_LOOKAHEAD_ENABLED,
     CONF_MANUAL_SAFETY_ENABLED,
     CONF_MANUAL_SAFETY_ZONE_ID,
     CONF_MASTER_ENABLED,
@@ -30,7 +31,6 @@ from .const import (
     CONF_POWER_SENSOR,
     CONF_POWER_THRESHOLD_WATT,
     CONF_SCHEDULE_ENABLED,
-    CONF_SMART_MANAGEMENT_ENABLED,
     CONF_SYSTEM_NAME,
     CONF_USE_POWER_SENSOR,
     CONF_USE_SEPARATE_MANUAL_ZONE,
@@ -41,6 +41,7 @@ from .const import (
     DEFAULT_COLD_TOLERANCE,
     DEFAULT_COOLDOWN_MINUTES,
     DEFAULT_HOT_TOLERANCE,
+    DEFAULT_LOOKAHEAD_ENABLED,
     DEFAULT_NOTIFY_ERROR_REPEAT_MINUTES,
     DEFAULT_NOTIFY_LEVEL,
     DEFAULT_NOTIFY_REPEAT_ENABLED,
@@ -49,7 +50,6 @@ from .const import (
     DEFAULT_POWER_THRESHOLD_WATT,
     DEFAULT_SLOT_NAMES,
     DEFAULT_SLOT_TIMES,
-    DEFAULT_SMART_MANAGEMENT_ENABLED,
     DOMAIN,
     SCHEDULE_SLOTS,
     SLOT_ENABLE_KEYS,
@@ -69,6 +69,7 @@ from .flow_helpers import (
     build_doc_url,
     build_general_settings_schema,
     build_generator_cooldown_schema,
+    build_lookahead_control_schema,
     build_notifications_schema,
     build_power_and_safety_schema,
     build_slot_placeholders,
@@ -123,11 +124,7 @@ class SmartZoneHeatingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             self._data[CONF_HOT_TOLERANCE] = float(
                 user_input.get(CONF_HOT_TOLERANCE, DEFAULT_HOT_TOLERANCE)
             )
-            self._data[CONF_SMART_MANAGEMENT_ENABLED] = bool(
-                user_input.get(
-                    CONF_SMART_MANAGEMENT_ENABLED, DEFAULT_SMART_MANAGEMENT_ENABLED
-                )
-            )
+            self._data[CONF_LOOKAHEAD_ENABLED] = DEFAULT_LOOKAHEAD_ENABLED
             schedule_on = bool(user_input.get(CONF_SCHEDULE_ENABLED, True))
             self._data[CONF_SCHEDULE_ENABLED] = schedule_on
             self._zones = []
@@ -156,10 +153,6 @@ class SmartZoneHeatingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 vol.Required(
                     CONF_HOT_TOLERANCE, default=DEFAULT_HOT_TOLERANCE
                 ): tol_sel,
-                vol.Required(
-                    CONF_SMART_MANAGEMENT_ENABLED,
-                    default=DEFAULT_SMART_MANAGEMENT_ENABLED,
-                ): selector.BooleanSelector(),
                 vol.Required(
                     CONF_SCHEDULE_ENABLED, default=True
                 ): selector.BooleanSelector(),
@@ -378,7 +371,7 @@ class SmartZoneHeatingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
 
 class SmartZoneHeatingOptionsFlow(config_entries.OptionsFlow):
-    """Unified 5-section Settings menu opened via the gear icon (Configura)."""
+    """Unified 6-section Settings menu opened via the gear icon (Configura)."""
 
     def __init__(self) -> None:
         """Initialize options flow."""
@@ -403,7 +396,7 @@ class SmartZoneHeatingOptionsFlow(config_entries.OptionsFlow):
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Main Gear Menu with direct 1-click access to all 5 configuration sections."""
+        """Main Gear Menu with direct 1-click access to all 6 configuration sections."""
         return self.async_show_menu(
             step_id="init",
             menu_options=[
@@ -412,6 +405,7 @@ class SmartZoneHeatingOptionsFlow(config_entries.OptionsFlow):
                 "power_and_safety",
                 "zones_select",
                 "notifications",
+                "lookahead_control",
             ],
             description_placeholders={
                 "doc_url": build_doc_url(self.hass, "options_init")
@@ -436,11 +430,6 @@ class SmartZoneHeatingOptionsFlow(config_entries.OptionsFlow):
                 )
                 self._pending[CONF_HOT_TOLERANCE] = float(
                     user_input.get(CONF_HOT_TOLERANCE, DEFAULT_HOT_TOLERANCE)
-                )
-                self._pending[CONF_SMART_MANAGEMENT_ENABLED] = bool(
-                    user_input.get(
-                        CONF_SMART_MANAGEMENT_ENABLED, DEFAULT_SMART_MANAGEMENT_ENABLED
-                    )
                 )
                 self._pending[CONF_EXCLUSIVE_CONTROL] = bool(
                     user_input.get(CONF_EXCLUSIVE_CONTROL, False)
@@ -685,7 +674,7 @@ class SmartZoneHeatingOptionsFlow(config_entries.OptionsFlow):
     async def async_step_notifications(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Section 6: Configure notify.* service, alert level, and repeat intervals."""
+        """Section 5: Configure notify.* service, alert level, and repeat intervals."""
         data = self._current_data()
         if user_input is not None:
             apply_notifications_input(self._pending, user_input)
@@ -696,6 +685,25 @@ class SmartZoneHeatingOptionsFlow(config_entries.OptionsFlow):
             data_schema=build_notifications_schema(self.hass, data),
             description_placeholders={
                 "doc_url": build_doc_url(self.hass, "notifications")
+            },
+        )
+
+    async def async_step_lookahead_control(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Section 6: Configure 1-hour Gestione Anticipata (Lookahead Management) toggle."""
+        data = self._current_data()
+        if user_input is not None:
+            self._pending[CONF_LOOKAHEAD_ENABLED] = bool(
+                user_input.get(CONF_LOOKAHEAD_ENABLED, DEFAULT_LOOKAHEAD_ENABLED)
+            )
+            return self._save_options()
+
+        return self.async_show_form(
+            step_id="lookahead_control",
+            data_schema=build_lookahead_control_schema(data),
+            description_placeholders={
+                "doc_url": build_doc_url(self.hass, "lookahead_control")
             },
         )
 

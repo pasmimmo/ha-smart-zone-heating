@@ -25,6 +25,7 @@ from .const import (
     CONF_HEATER_ENTITY,
     CONF_HOT_TOLERANCE,
     CONF_HYSTERESIS,
+    CONF_LOOKAHEAD_ENABLED,
     CONF_MANUAL_SAFETY_ENABLED,
     CONF_MANUAL_SAFETY_ZONE_ID,
     CONF_MASTER_ENABLED,
@@ -46,6 +47,7 @@ from .const import (
     DEFAULT_COOLDOWN_MINUTES,
     DEFAULT_HOT_TOLERANCE,
     DEFAULT_HYSTERESIS,
+    DEFAULT_LOOKAHEAD_ENABLED,
     DEFAULT_NOTIFY_ERROR_REPEAT_MINUTES,
     DEFAULT_NOTIFY_LEVEL,
     DEFAULT_NOTIFY_REPEAT_ENABLED,
@@ -54,7 +56,6 @@ from .const import (
     DEFAULT_POWER_THRESHOLD_WATT,
     DEFAULT_SLOT_NAMES,
     DEFAULT_SLOT_TIMES,
-    DEFAULT_SMART_MANAGEMENT_ENABLED,
     DOMAIN,
     INTEGRATION_VERSION,
     LEGACY_SLOT_MAP,
@@ -80,13 +81,13 @@ from .models import (
     ZoneRuntimeState,
     build_weekly_schedule_from_slots,
     fmt_temp,
-    has_imminent_slot_drop,
-    has_imminent_weekly_drop,
     normalize_weekly_schedule,
     parse_time,
     read_slot_enabled_from_cfg,
     resolve_effective_weekly_cell,
-    should_trigger_smart_piggyback,
+    resolve_lookahead_next_hour,
+    should_skip_by_lookahead,
+    should_start_heating,
     slot_index_for_datetime,
 )
 from .notifier import NotificationManager
@@ -126,7 +127,7 @@ class SmartZoneHeatingCoordinator:
         self.exclusive_control: bool = bool(data.get(CONF_EXCLUSIVE_CONTROL, False))
         self.cold_tolerance: float = DEFAULT_COLD_TOLERANCE
         self.hot_tolerance: float = DEFAULT_HOT_TOLERANCE
-        self.smart_management_enabled: bool = DEFAULT_SMART_MANAGEMENT_ENABLED
+        self.lookahead_enabled: bool = DEFAULT_LOOKAHEAD_ENABLED
         self.notify_service: str | None = None
         self.notify_level: str = DEFAULT_NOTIFY_LEVEL
         self.notify_repeat_enabled: bool = DEFAULT_NOTIFY_REPEAT_ENABLED
@@ -233,8 +234,11 @@ class SmartZoneHeatingCoordinator:
                 legacy_hyst if hyst_present else DEFAULT_HOT_TOLERANCE,
             )
         )
-        self.smart_management_enabled = bool(
-            data.get(CONF_SMART_MANAGEMENT_ENABLED, DEFAULT_SMART_MANAGEMENT_ENABLED)
+        self.lookahead_enabled = bool(
+            data.get(
+                CONF_LOOKAHEAD_ENABLED,
+                data.get(CONF_SMART_MANAGEMENT_ENABLED, DEFAULT_LOOKAHEAD_ENABLED),
+            )
         )
         raw_notify = data.get(CONF_NOTIFY_SERVICE) or None
         if raw_notify and raw_notify != "none":
@@ -1066,30 +1070,28 @@ class SmartZoneHeatingCoordinator:
             unavailable.append(self.power_sensor)
         return True, power_ok
 
-    def _is_pre_setback_blocked(
+    def _can_use_lookahead(
         self, zone: ZoneRuntimeState, now_local: datetime
-    ) -> bool:
-        """Return True when Smart Management blocks cold starts within 30 min of Off/colder slot."""
+    ) -> tuple[bool, float | None, bool]:
+        """Return (should_skip, future_target, next_is_off) if 1h Gestione Anticipata skips start."""
         if (
-            not self.smart_management_enabled
+            not self.lookahead_enabled
             or not self.schedule_enabled
             or not zone.zone_schedule_enabled
             or self.global_away_mode
             or zone.preset_mode == PRESET_NONE
         ):
-            return False
-        if zone.weekly_schedule is not None:
-            return has_imminent_weekly_drop(
-                zone,
-                now_local,
-                lambda slot: self.is_slot_enabled(slot) and zone.is_slot_enabled(slot),
-            )
+            return False, None, False
         enabled_slots = self.get_active_slots_for_zone(zone)
-        return has_imminent_slot_drop(
+        future_state = resolve_lookahead_next_hour(
             zone,
+            now_local,
+            lambda slot: self.is_slot_enabled(slot) and zone.is_slot_enabled(slot),
             self.slot_start_times,
             enabled_slots,
-            now_local,
+        )
+        return should_skip_by_lookahead(
+            zone, future_state, self.cold_tolerance, self.hot_tolerance
         )
 
     def _read_zone_hardware_status(
@@ -1105,82 +1107,94 @@ class SmartZoneHeatingCoordinator:
             unavailable.append(zone.temp_sensor)
         return valve_ok
 
-    def _apply_smart_piggyback_pass(
-        self, candidates: list[ZoneRuntimeState]
-    ) -> None:
-        """Activate eligible idle zones within Smart Piggyback midpoint while generator is demanded."""
-        if not self.smart_management_enabled or not candidates:
-            return
-        for zone in candidates:
-            if zone.current_temp is None:
+    def _evaluate_zone_heat_requests(
+        self, unavailable: list[str]
+    ) -> list[tuple[ZoneRuntimeState, float | None, bool]]:
+        """Update current_temp, tolerance requests, and 1-hour Gestione Anticipata skips."""
+        now_local = dt_util.now()
+        lookahead_held: list[tuple[ZoneRuntimeState, float | None, bool, bool]] = []
+
+        for zone in self.zones.values():
+            valve_ok = self._read_zone_hardware_status(zone, unavailable)
+            zone.forced_open_reason = None
+            was_inhibited = zone.lookahead_inhibited
+            open_block = self.has_open_window(zone) and not zone.requesting_heat
+            allow_idle_start = (
+                valve_ok
+                and zone.hvac_mode_enabled
+                and zone.current_temp is not None
+                and not zone.window_inhibited
+                and not open_block
+            )
+
+            if zone.requesting_heat:
+                zone.lookahead_inhibited = False
+                zone.lookahead_skip_reason = None
+                self._update_single_zone_request(zone, valve_available=valve_ok)
                 continue
-            if should_trigger_smart_piggyback(
+
+            zone.lookahead_inhibited = False
+            zone.lookahead_skip_reason = None
+            if not allow_idle_start or zone.current_temp is None:
+                continue
+
+            if not should_start_heating(
                 zone.current_temp,
                 zone.target_temp,
                 self.cold_tolerance,
                 self.hot_tolerance,
             ):
+                continue
+
+            should_skip, next_target, next_is_off = self._can_use_lookahead(
+                zone, now_local
+            )
+            if should_skip:
+                lookahead_held.append((zone, next_target, next_is_off, was_inhibited))
+            else:
                 zone.requesting_heat = True
-                zone.piggyback_active = True
 
-    def _evaluate_zone_heat_requests(self, unavailable: list[str]) -> None:
-        """Update current_temp, tolerance requests, Pre-Setback blocks, and Smart Piggyback."""
-        now_local = dt_util.now()
-        piggyback_candidates: list[ZoneRuntimeState] = []
-        any_base_demand = False
+        # Ignored when another floor already keeps the stove/generator ON
+        if any(z.requesting_heat for z in self.zones.values()):
+            for zone, _, _, _ in lookahead_held:
+                zone.requesting_heat = True
+            return []
 
-        for zone in self.zones.values():
-            valve_ok = self._read_zone_hardware_status(zone, unavailable)
-            zone.forced_open_reason = None
-            open_block = self.has_open_window(zone) and not zone.requesting_heat
-            base_allow = not (zone.window_inhibited or open_block)
-            pre_blocked = (
-                not zone.requesting_heat
-                and base_allow
-                and self._is_pre_setback_blocked(zone, now_local)
+        newly_skipped: list[tuple[ZoneRuntimeState, float | None, bool]] = []
+        for zone, next_target, next_is_off, was_inhibited in lookahead_held:
+            zone.lookahead_inhibited = True
+            zone.lookahead_skip_reason = (
+                "prossima ora Spento"
+                if next_is_off
+                else f"prossima ora target {fmt_temp(next_target)}"
             )
-            zone.pre_setback_inhibited = pre_blocked
-            self._update_single_zone_request(
-                zone,
-                valve_available=valve_ok,
-                allow_start=base_allow and not pre_blocked,
-            )
-            if zone.requesting_heat:
-                any_base_demand = True
-            elif valve_ok and base_allow and not pre_blocked:
-                piggyback_candidates.append(zone)
-
-        if any_base_demand:
-            self._apply_smart_piggyback_pass(piggyback_candidates)
+            if not was_inhibited:
+                newly_skipped.append((zone, next_target, next_is_off))
+        return newly_skipped
 
     def _update_single_zone_request(
         self,
         zone: ZoneRuntimeState,
         valve_available: bool = True,
-        allow_start: bool = True,
     ) -> None:
-        """Apply cold/hot tolerance thresholds to a single zone's heat request (requires available valve)."""
+        """Apply cold/hot tolerance thresholds to a zone's heat request (requires available valve)."""
         if (
             not zone.hvac_mode_enabled
             or zone.current_temp is None
             or not valve_available
         ):
             zone.requesting_heat = False
-            zone.piggyback_active = False
             return
         if zone.requesting_heat:
             if zone.current_temp >= zone.target_temp + self.hot_tolerance:
                 zone.requesting_heat = False
-                zone.piggyback_active = False
-        elif allow_start:
-            should_start = (
-                zone.current_temp < zone.target_temp
-                if self.cold_tolerance <= 0.0 and self.hot_tolerance <= 0.0
-                else zone.current_temp <= zone.target_temp - self.cold_tolerance
-            )
-            if should_start:
-                zone.requesting_heat = True
-                zone.piggyback_active = False
+        elif should_start_heating(
+            zone.current_temp,
+            zone.target_temp,
+            self.cold_tolerance,
+            self.hot_tolerance,
+        ):
+            zone.requesting_heat = True
 
     async def _async_evaluate_single_zone_window(
         self, zone: ZoneRuntimeState, now: datetime, eval_ctx: Context
@@ -1486,8 +1500,9 @@ class SmartZoneHeatingCoordinator:
             return f"Termostato {zone.name} off"
         if zone.current_temp is None:
             return f"sensore {self.friendly_entity_label(zone.temp_sensor)} indisponibile"
-        if zone.pre_setback_inhibited:
-            return f"blocco smart pre-riduzione ({t_curr}, cambio fascia <=30m)"
+        if zone.lookahead_inhibited:
+            detail = zone.lookahead_skip_reason or "prossima ora <=60m"
+            return f"gestione anticipata ({t_curr}, {detail})"
         return f"nessuna richiesta ({t_curr}>={t_targ})"
 
     def _resolve_single_zone_valve(
@@ -1498,8 +1513,7 @@ class SmartZoneHeatingCoordinator:
         t_targ = fmt_temp(zone.target_temp)
 
         if zone.requesting_heat:
-            suffix = " [Smart Piggyback]" if zone.piggyback_active else ""
-            return True, f"Termostato {zone.name}{suffix} ({t_curr}<{t_targ})"
+            return True, f"Termostato {zone.name} ({t_curr}<{t_targ})"
 
         if cooldown_mode is not None and zone.zone_id == self.cooldown_zone_id:
             zone.forced_open_reason = self._format_cooldown_reason(cooldown_mode)
@@ -1607,7 +1621,22 @@ class SmartZoneHeatingCoordinator:
         power_sensor_configured, power_sensor_available = self._check_heater_and_power(
             unavailable
         )
-        self._evaluate_zone_heat_requests(unavailable)
+        newly_skipped = self._evaluate_zone_heat_requests(unavailable)
+        for skipped_zone, next_target, next_is_off in newly_skipped:
+            detail = (
+                "prossima ora Spento"
+                if next_is_off
+                else f"prossima ora target {fmt_temp(next_target)}"
+            )
+            await self.async_record_action(
+                entity_id=skipped_zone.climate_entity_id or skipped_zone.valve_entity,
+                action_desc=(
+                    f"-> accensione skippata, gestione anticipata: "
+                    f"{detail} (temp attuale {fmt_temp(skipped_zone.current_temp)})"
+                ),
+                context=eval_ctx,
+                level=NOTIFY_LEVEL_INFO,
+            )
 
         now = dt_util.utcnow()
         any_heating = await self._async_evaluate_windows(now, eval_ctx)

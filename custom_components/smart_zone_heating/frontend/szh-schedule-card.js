@@ -89,9 +89,8 @@ const TRANSLATION_PAIRS = {
   scheduleDisabled: ["Programmazione zona OFF", "Floor schedule OFF"],
   editScheduleBtn: ["Modifica orari →", "Edit hours →"],
   hvacHeat: ["HEAT", "HEAT"],
-  smartChip: ["Gestione Smart", "Smart Mode"],
-  piggybackBadge: ["Smart Piggyback", "Smart Piggyback"],
-  preSetbackBadge: ["Pre-spegnimento 30m", "Pre-setback 30m"],
+  lookaheadChip: ["Gestione Anticipata", "Lookahead 1h"],
+  lookaheadBadge: ["Saltata (prossima ora)", "Skipped (next 1h)"],
   actionErr: ["Errore invio comando:", "Failed to send command:"],
 };
 
@@ -1272,10 +1271,7 @@ function resolvePhaseClass(entry) {
 
 function resolveZoneStatusBadge(zone, t) {
   if (zone.requesting_heat) {
-    return {
-      cls: "z-badge heat",
-      text: zone.piggyback_active ? t.piggybackBadge : t.heatingBadge,
-    };
+    return { cls: "z-badge heat", text: t.heatingBadge };
   }
   if (zone.forced_open_reason?.includes("smaltimento")) {
     return { cls: "z-badge cool", text: t.cooldownBadge };
@@ -1284,8 +1280,8 @@ function resolveZoneStatusBadge(zone, t) {
     return { cls: "z-badge heat", text: t.manualSafetyBadge };
   }
   if (!zone.hvac_mode_enabled) return { cls: "z-badge", text: t.offBadge };
-  if (zone.pre_setback_inhibited) {
-    return { cls: "z-badge cool", text: t.preSetbackBadge };
+  if (zone.lookahead_inhibited) {
+    return { cls: "z-badge cool", text: t.lookaheadBadge };
   }
   return { cls: "z-badge", text: t.idleBadge };
 }
@@ -1358,8 +1354,8 @@ class SzhOverviewView extends HTMLElement {
         el("span", "chip", `${t.cooldownRemaining} ${entry.cooldown_remaining_minutes}m`)
       );
     }
-    if (entry.smart_management_enabled) {
-      telemetry.appendChild(el("span", "chip", t.smartChip));
+    if (entry.lookahead_enabled) {
+      telemetry.appendChild(el("span", "chip", t.lookaheadChip));
     }
     top.appendChild(telemetry);
     card.appendChild(top);

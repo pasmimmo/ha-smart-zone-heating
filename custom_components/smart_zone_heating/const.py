@@ -12,7 +12,7 @@ CONF_MASTER_ENABLED = "master_enabled"
 CONF_EXCLUSIVE_CONTROL = "exclusive_control"
 CONF_COLD_TOLERANCE = "cold_tolerance"
 CONF_HOT_TOLERANCE = "hot_tolerance"
-CONF_SMART_MANAGEMENT_ENABLED = "smart_management_enabled"
+CONF_LOOKAHEAD_ENABLED = "lookahead_enabled"
 CONF_ZONE_COUNT = "zone_count"
 CONF_ZONES = "zones"
 
@@ -30,6 +30,7 @@ CONF_TEMP_AWAY = "temp_away"
 
 # Legacy migration keys
 CONF_HYSTERESIS = "hysteresis"
+CONF_SMART_MANAGEMENT_ENABLED = "smart_management_enabled"
 CONF_TEMP_DAY = "temp_day"
 CONF_TEMP_MORNING = "temp_morning"
 CONF_TEMP_AFTERNOON = "temp_afternoon"
@@ -198,8 +199,8 @@ DEFAULT_SLOT_TEMPS: dict[str, float] = {
 DEFAULT_HYSTERESIS = 0.3  # Legacy migration default
 DEFAULT_COLD_TOLERANCE = 0.3
 DEFAULT_HOT_TOLERANCE = 0.3
-DEFAULT_SMART_MANAGEMENT_ENABLED = True
-SMART_PRE_SETBACK_MINUTES = 30
+DEFAULT_LOOKAHEAD_ENABLED = True
+LOOKAHEAD_WINDOW_MINUTES = 60
 DEFAULT_TEMP_AWAY = 16.0
 DEFAULT_WINDOW_DELAY_MINUTES = 30
 DEFAULT_COOLDOWN_MINUTES = 60

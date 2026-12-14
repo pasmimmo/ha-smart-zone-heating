@@ -25,6 +25,7 @@ from .const import (
     DEFAULT_TEMP_AWAY,
     DEFAULT_WINDOW_DELAY_MINUTES,
     LEGACY_SLOT_MAP,
+    LOOKAHEAD_WINDOW_MINUTES,
     PRESET_AWAY,
     SCHEDULE_SLOTS,
     SLOT_1,
@@ -32,7 +33,6 @@ from .const import (
     SLOT_LEGACY_ENABLE_KEYS,
     SLOT_LEGACY_TEMP_KEYS,
     SLOT_TEMP_KEYS,
-    SMART_PRE_SETBACK_MINUTES,
     VALID_WEEKLY_VALUES,
     WEEKDAYS,
     WEEKLY_PRESET_OFF,
@@ -140,23 +140,16 @@ def build_weekly_schedule_from_slots(
     return {day: list(day_pattern) for day in WEEKDAYS}
 
 
-def should_trigger_smart_piggyback(
+def should_start_heating(
     current_temp: float,
     target_temp: float,
     cold_tolerance: float,
     hot_tolerance: float,
 ) -> bool:
-    """Return True if an idle zone should piggyback on an already-active generator.
-
-    Opinionated midpoint formula: target_temp - (cold_tolerance / 2.0), never exceeding
-    target_temp (or strictly below target_temp when both tolerances are zero).
-    """
+    """Return True if current_temp meets the start threshold for target_temp."""
     if cold_tolerance <= 0.0 and hot_tolerance <= 0.0:
         return current_temp < target_temp
-    if cold_tolerance <= 0.0:
-        return round(current_temp, 4) <= round(target_temp, 4)
-    piggyback_threshold = round(target_temp - (cold_tolerance / 2.0), 4)
-    return round(current_temp, 4) <= piggyback_threshold
+    return round(current_temp, 4) <= round(target_temp - cold_tolerance, 4)
 
 
 def resolve_effective_weekly_cell(
@@ -181,43 +174,54 @@ def resolve_effective_weekly_cell(
     return None
 
 
-def has_imminent_weekly_drop(
+def _resolve_weekly_cell_temp(
+    zone: ZoneRuntimeState,
+    weekly_schedule: Mapping[str, list[str]],
+    day_key: str,
+    slot_idx: int,
+    is_slot_enabled_fn: Callable[[str], bool],
+) -> tuple[bool, float]:
+    """Resolve (is_off, target_temp) for one 30-minute weekly cell."""
+    cell_key = resolve_effective_weekly_cell(
+        weekly_schedule, day_key, slot_idx, is_slot_enabled_fn
+    )
+    if cell_key in (None, WEEKLY_PRESET_OFF):
+        return True, 0.0
+    if cell_key == PRESET_AWAY:
+        return False, zone.temp_away
+    return False, zone.slot_temps.get(cell_key, zone.target_temp)
+
+
+def resolve_lookahead_next_hour(
     zone: ZoneRuntimeState,
     now_local: datetime,
     is_slot_enabled_fn: Callable[[str], bool],
-    cutoff_minutes: int = SMART_PRE_SETBACK_MINUTES,
-) -> bool:
-    """Return True if the 7x48 weekly matrix switches to Off or a colder temp within cutoff_minutes."""
-    if zone.weekly_schedule is None:
-        return False
-    _, cur_idx = slot_index_for_datetime(now_local)
-    day_start = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
-    next_boundary = day_start + timedelta(minutes=(cur_idx + 1) * 30)
-    if (next_boundary - now_local).total_seconds() > cutoff_minutes * 60:
-        return False
-    next_day, next_idx = slot_index_for_datetime(next_boundary)
-    next_key = resolve_effective_weekly_cell(
-        zone.weekly_schedule, next_day, next_idx, is_slot_enabled_fn
-    )
-    if next_key in (None, WEEKLY_PRESET_OFF):
-        return True
-    if next_key == PRESET_AWAY:
-        return zone.temp_away < zone.target_temp
-    return zone.slot_temps.get(next_key, zone.target_temp) < zone.target_temp
-
-
-def has_imminent_slot_drop(
-    zone: ZoneRuntimeState,
     slot_times: Mapping[str, time],
     enabled_slots: list[str],
-    now_local: datetime,
-    cutoff_minutes: int = SMART_PRE_SETBACK_MINUTES,
-) -> bool:
-    """Return True if a base 4-slot transition to a colder temperature occurs within cutoff_minutes."""
+) -> tuple[bool, float | None]:
+    """Inspect the next 60 minutes (next 2 cells or upcoming slot) returning (next_is_off, min_temp)."""
+    window = timedelta(minutes=LOOKAHEAD_WINDOW_MINUTES)
+    if zone.weekly_schedule is not None:
+        _, cur_idx = slot_index_for_datetime(now_local)
+        day_start = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
+        weekly_temps: list[float] = []
+        for step in (1, 2):
+            boundary = day_start + timedelta(minutes=(cur_idx + step) * 30)
+            if (boundary - now_local) > window:
+                continue
+            b_day, b_idx = slot_index_for_datetime(boundary)
+            is_off, cell_temp = _resolve_weekly_cell_temp(
+                zone, zone.weekly_schedule, b_day, b_idx, is_slot_enabled_fn
+            )
+            if is_off:
+                return True, None
+            weekly_temps.append(cell_temp)
+        return False, (min(weekly_temps) if weekly_temps else None)
+
     if not enabled_slots:
-        return False
-    cutoff = timedelta(minutes=cutoff_minutes)
+        return False, None
     today_date = now_local.date()
+    slot_temps_soon: list[float] = []
     for slot in enabled_slots:
         start_t = slot_times.get(slot)
         if start_t is None:
@@ -225,13 +229,32 @@ def has_imminent_slot_drop(
         candidate = datetime.combine(today_date, start_t, tzinfo=now_local.tzinfo)
         if candidate <= now_local:
             candidate += timedelta(days=1)
-        delta = candidate - now_local
-        if (
-            timedelta(0) < delta <= cutoff
-            and zone.slot_temps.get(slot, zone.target_temp) < zone.target_temp
-        ):
-            return True
-    return False
+        if timedelta(0) < (candidate - now_local) <= window:
+            slot_temps_soon.append(zone.slot_temps.get(slot, zone.target_temp))
+    return False, (min(slot_temps_soon) if slot_temps_soon else None)
+
+
+def should_skip_by_lookahead(
+    zone: ZoneRuntimeState,
+    future_state: tuple[bool, float | None],
+    cold_tolerance: float,
+    hot_tolerance: float,
+) -> tuple[bool, float | None, bool]:
+    """Return (should_skip, future_target, next_is_off) for next-hour Gestione Anticipata."""
+    next_is_off, future_min = future_state
+    if zone.current_temp is None:
+        return False, None, False
+    if next_is_off:
+        return True, None, True
+    if (
+        future_min is not None
+        and future_min < zone.target_temp
+        and not should_start_heating(
+            zone.current_temp, future_min, cold_tolerance, hot_tolerance
+        )
+    ):
+        return True, future_min, False
+    return False, None, False
 
 
 class ZoneRuntimeState:
@@ -277,8 +300,8 @@ class ZoneRuntimeState:
         self.hvac_mode_enabled: bool = initial_enabled
         self.current_temp: float | None = None
         self.requesting_heat: bool = False
-        self.piggyback_active: bool = False
-        self.pre_setback_inhibited: bool = False
+        self.lookahead_inhibited: bool = False
+        self.lookahead_skip_reason: str | None = None
         self.forced_open_reason: str | None = None
         self.climate_entity_id: str | None = None
 
@@ -410,13 +433,13 @@ __all__ = [
     "ZoneRuntimeState",
     "build_weekly_schedule_from_slots",
     "fmt_temp",
-    "has_imminent_slot_drop",
-    "has_imminent_weekly_drop",
     "normalize_weekly_schedule",
     "parse_time",
     "read_slot_enabled_from_cfg",
     "read_slot_temp_from_cfg",
     "resolve_effective_weekly_cell",
-    "should_trigger_smart_piggyback",
+    "resolve_lookahead_next_hour",
+    "should_skip_by_lookahead",
+    "should_start_heating",
     "slot_index_for_datetime",
 ]
