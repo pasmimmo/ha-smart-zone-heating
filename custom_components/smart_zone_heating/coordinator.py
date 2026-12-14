@@ -779,7 +779,7 @@ class SmartZoneHeatingCoordinator:
             self._async_on_state_change,
         )
 
-    async def async_stop(self) -> None:
+    def stop(self) -> None:
         """Clean up listeners on unload or Home Assistant stop."""
         self._is_stopping = True
         for unsub_attr in (
@@ -1389,6 +1389,29 @@ class SmartZoneHeatingCoordinator:
             valve_commands.append((zone, should_open, reason))
         return valve_commands
 
+    def _format_cooldown_reason(self, cooldown_mode: str) -> str:
+        """Build human-readable valve reason during generator heat dissipation."""
+        if cooldown_mode != "power":
+            return f"smaltimento timer ({self.cooldown_remaining_minutes}m)"
+        w_str = (
+            f"{self.current_power_watt:.0f}W>={self.power_threshold_watt:g}W"
+            if self.current_power_watt is not None
+            else "attesa potenza"
+        )
+        return f"smaltimento calore ({w_str})"
+
+    def _format_idle_valve_reason(
+        self, zone: ZoneRuntimeState, t_curr: str, t_targ: str
+    ) -> str:
+        """Build human-readable reason when a zone valve remains closed."""
+        if not zone.hvac_mode_enabled:
+            if zone.window_inhibited:
+                return f"Termostato {zone.name} off (finestra aperta)"
+            return f"Termostato {zone.name} off"
+        if zone.current_temp is None:
+            return f"sensore {self.friendly_entity_label(zone.temp_sensor)} indisponibile"
+        return f"nessuna richiesta ({t_curr}>={t_targ})"
+
     def _resolve_single_zone_valve(
         self, zone: ZoneRuntimeState, cooldown_mode: str | None
     ) -> tuple[bool, str]:
@@ -1400,17 +1423,7 @@ class SmartZoneHeatingCoordinator:
             return True, f"Termostato {zone.name} ({t_curr}<{t_targ})"
 
         if cooldown_mode is not None and zone.zone_id == self.cooldown_zone_id:
-            if cooldown_mode == "power":
-                w_str = (
-                    f"{self.current_power_watt:.0f}W>={self.power_threshold_watt:g}W"
-                    if self.current_power_watt is not None
-                    else "attesa potenza"
-                )
-                zone.forced_open_reason = f"smaltimento calore ({w_str})"
-            else:
-                zone.forced_open_reason = (
-                    f"smaltimento timer ({self.cooldown_remaining_minutes}m)"
-                )
+            zone.forced_open_reason = self._format_cooldown_reason(cooldown_mode)
             return True, zone.forced_open_reason
 
         if self.manual_safety_active and zone.zone_id == self.manual_safety_zone_id:
@@ -1420,17 +1433,7 @@ class SmartZoneHeatingCoordinator:
             )
             return True, zone.forced_open_reason
 
-        if not zone.hvac_mode_enabled:
-            reason = (
-                f"Termostato {zone.name} off (finestra aperta)"
-                if zone.window_inhibited
-                else f"Termostato {zone.name} off"
-            )
-        elif zone.current_temp is None:
-            reason = f"sensore {self.friendly_entity_label(zone.temp_sensor)} indisponibile"
-        else:
-            reason = f"nessuna richiesta ({t_curr}>={t_targ})"
-        return False, reason
+        return False, self._format_idle_valve_reason(zone, t_curr, t_targ)
 
     def _resolve_zone_context(
         self,

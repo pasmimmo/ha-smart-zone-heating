@@ -422,7 +422,7 @@ class SzhScheduleEditor extends HTMLElement {
     const sig = this._computeSzhSignature(hass);
     if (firstLoad || (!this._dirty && !this._saving && sig !== this._lastHassSig)) {
       this._lastHassSig = sig;
-      this._fetchSchedule();
+      void this._fetchSchedule();
     } else if (!this._entry) {
       this._render();
     }
@@ -434,13 +434,20 @@ class SzhScheduleEditor extends HTMLElement {
     const parts = [];
     for (const [eid, st] of Object.entries(states)) {
       const attrs = st?.attributes || {};
-      if (eid.startsWith("climate.") && attrs.active_slot_key !== undefined) {
-        parts.push(`${eid}:${st.last_updated}`);
-      } else if (eid.includes("programmazione_oraria") || eid.includes("schedule_enabled")) {
+      const isZoneClimate =
+        eid.startsWith("climate.") && attrs.active_slot_key !== undefined;
+      const isScheduleSwitch =
+        eid.includes("programmazione_oraria") || eid.includes("schedule_enabled");
+      if (isZoneClimate || isScheduleSwitch) {
         parts.push(`${eid}:${st.last_updated}`);
       }
     }
-    return parts.sort().join("|");
+    return parts.toSorted((a, b) => a.localeCompare(b)).join("|");
+  }
+
+  _setRequestError(err, fallbackText) {
+    const detail = err?.message ? ` (${err.message})` : "";
+    this._feedback = { kind: "err", text: `${fallbackText}${detail}` };
   }
 
   async _fetchSchedule() {
@@ -469,12 +476,11 @@ class SzhScheduleEditor extends HTMLElement {
             : null;
         }
       }
-      this._render();
-    } catch (_err) {
-      this._feedback = { kind: "err", text: getLangStrings(this._hass).saveErr };
-      this._render();
+    } catch (err) {
+      this._setRequestError(err, getLangStrings(this._hass).saveErr);
     } finally {
       this._fetching = false;
+      this._render();
     }
   }
 
@@ -567,8 +573,8 @@ class SzhScheduleEditor extends HTMLElement {
       this._draftWeekly = zone ? cloneWeekly(zone.weekly_schedule) : null;
       this._dirty = false;
       this._feedback = { kind: "ok", text: resetBase ? t.resetOk : t.savedOk };
-    } catch (_err) {
-      this._feedback = { kind: "err", text: t.saveErr };
+    } catch (err) {
+      this._setRequestError(err, t.saveErr);
     } finally {
       this._saving = false;
       this._render();
@@ -585,12 +591,10 @@ class SzhScheduleEditor extends HTMLElement {
       };
       if (zoneId) msg.zone_id = zoneId;
       this._entry = await this._hass.connection.sendMessagePromise(msg);
-      this._render();
-    } catch (_err) {
-      this._feedback = { kind: "err", text: getLangStrings(this._hass).saveErr };
-      this._render();
+    } catch (err) {
+      this._setRequestError(err, getLangStrings(this._hass).saveErr);
     } finally {
-      this._fetching = false;
+      this._render();
     }
   }
 
@@ -634,14 +638,14 @@ class SzhScheduleEditor extends HTMLElement {
 
     const toggles = el("div", "toggles-row");
     toggles.appendChild(
-      this._buildCheckbox(t.globalSchedule, this._entry.schedule_enabled, (checked) =>
-        this._toggleScheduleEnabled(checked, null)
-      )
+      this._buildCheckbox(t.globalSchedule, this._entry.schedule_enabled, (checked) => {
+        void this._toggleScheduleEnabled(checked, null);
+      })
     );
     toggles.appendChild(
-      this._buildCheckbox(t.zoneSchedule, zone.zone_schedule_enabled, (checked) =>
-        this._toggleScheduleEnabled(checked, zone.zone_id)
-      )
+      this._buildCheckbox(t.zoneSchedule, zone.zone_schedule_enabled, (checked) => {
+        void this._toggleScheduleEnabled(checked, zone.zone_id);
+      })
     );
     row.appendChild(toggles);
     return row;
@@ -804,16 +808,18 @@ class SzhScheduleEditor extends HTMLElement {
     const btnReset = el("button", "btn", t.resetBase);
     btnReset.type = "button";
     btnReset.disabled = this._saving;
-    btnReset.addEventListener("click", () => this._saveSchedule(false, true));
+    btnReset.addEventListener("click", () => {
+      void this._saveSchedule(false, true);
+    });
     saves.appendChild(btnReset);
 
     if (this._entry.zones.length > 1) {
       const btnApplyAllZones = el("button", "btn", t.applyAllZones);
       btnApplyAllZones.type = "button";
       btnApplyAllZones.disabled = this._saving;
-      btnApplyAllZones.addEventListener("click", () =>
-        this._saveSchedule(true, false)
-      );
+      btnApplyAllZones.addEventListener("click", () => {
+        void this._saveSchedule(true, false);
+      });
       saves.appendChild(btnApplyAllZones);
     }
 
@@ -831,7 +837,9 @@ class SzhScheduleEditor extends HTMLElement {
     const btnSave = el("button", "btn primary btn-save", t.save);
     btnSave.type = "button";
     btnSave.disabled = !this._dirty || this._saving;
-    btnSave.addEventListener("click", () => this._saveSchedule(false, false));
+    btnSave.addEventListener("click", () => {
+      void this._saveSchedule(false, false);
+    });
     saves.appendChild(btnSave);
     return saves;
   }

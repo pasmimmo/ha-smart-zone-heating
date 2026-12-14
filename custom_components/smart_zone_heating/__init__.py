@@ -1,6 +1,8 @@
 """Smart Zone Heating custom integration."""
 from __future__ import annotations
 
+import inspect
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -85,14 +87,16 @@ def _register_one_time_listener(
     hass: HomeAssistant,
     entry: SmartZoneConfigEntry,
     event_type: str,
-    callback: Any,
+    callback: Callable[[Any], Awaitable[None] | None],
 ) -> None:
     """Register a one-time bus listener safely cleaned up on unload if still pending."""
     pending: list[Any] = []
 
     async def _on_event(event: Any) -> None:
         pending.clear()
-        await callback(event)
+        result = callback(event)
+        if inspect.isawaitable(result):
+            await result
 
     pending.append(hass.bus.async_listen_once(event_type, _on_event))
 
@@ -130,10 +134,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: SmartZoneConfigEntry) ->
             hass, entry, EVENT_HOMEASSISTANT_STARTED, _async_on_ha_started
         )
 
-    async def _async_on_ha_stop(_event: Any) -> None:
-        await coordinator.async_stop()
+    def _on_ha_stop(_event: Any) -> None:
+        coordinator.stop()
 
-    _register_one_time_listener(hass, entry, EVENT_HOMEASSISTANT_STOP, _async_on_ha_stop)
+    _register_one_time_listener(hass, entry, EVENT_HOMEASSISTANT_STOP, _on_ha_stop)
 
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
     return True
@@ -154,7 +158,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: SmartZoneConfigEntry) -
     coordinator: SmartZoneHeatingCoordinator = entry.runtime_data
     coordinator.apply_exclusive_control_visibility(force_unhide=True)
     sync_unavailable_repair_issue(hass, entry.entry_id, coordinator.system_name, [])
-    await coordinator.async_stop()
+    coordinator.stop()
 
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:

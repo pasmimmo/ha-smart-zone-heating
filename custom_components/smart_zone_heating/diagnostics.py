@@ -13,7 +13,7 @@ TO_REDACT = {CONF_NOTIFY_SERVICE}
 
 
 async def async_get_config_entry_diagnostics(
-    hass: HomeAssistant, entry: SmartZoneConfigEntry
+    _hass: HomeAssistant, entry: SmartZoneConfigEntry
 ) -> dict[str, Any]:
     """Return diagnostics for a Smart Zone Heating config entry."""
     coordinator = entry.runtime_data
