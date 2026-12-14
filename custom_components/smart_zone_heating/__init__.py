@@ -15,7 +15,6 @@ from homeassistant.const import (
     Platform,
 )
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import event as ha_event
 
 from .const import DOMAIN, INTEGRATION_VERSION
@@ -29,14 +28,6 @@ PLATFORMS: list[Platform] = [
     Platform.SENSOR,
     Platform.BINARY_SENSOR,
 ]
-
-_LEGACY_SWITCH_SUFFIXES = (
-    "_exclusive_control",
-    "_slot_morning_enabled",
-    "_slot_afternoon_enabled",
-    "_slot_evening_enabled",
-    "_slot_night_enabled",
-)
 
 
 _FRONTEND_STATIC_URL = "/smart_zone_heating_static"
@@ -72,17 +63,6 @@ async def _async_ensure_frontend_registered(hass: HomeAssistant) -> None:
         )
 
 
-def _cleanup_legacy_entities(hass: HomeAssistant, entry: SmartZoneConfigEntry) -> None:
-    """Remove obsolete Config/Time/Switch entities moved into the Gear Menu."""
-    ent_reg = er.async_get(hass)
-    legacy_switch_uids = {f"{entry.entry_id}{s}" for s in _LEGACY_SWITCH_SUFFIXES}
-    for reg_entry in er.async_entries_for_config_entry(ent_reg, entry.entry_id):
-        if reg_entry.domain in ("number", "select", "time") or (
-            reg_entry.domain == "switch" and reg_entry.unique_id in legacy_switch_uids
-        ):
-            ent_reg.async_remove(reg_entry.entity_id)
-
-
 def _register_one_time_listener(
     hass: HomeAssistant,
     entry: SmartZoneConfigEntry,
@@ -109,7 +89,6 @@ def _register_one_time_listener(
 
 async def async_setup_entry(hass: HomeAssistant, entry: SmartZoneConfigEntry) -> bool:
     """Set up Smart Zone Heating from a config entry."""
-    _cleanup_legacy_entities(hass, entry)
     coordinator = SmartZoneHeatingCoordinator(hass, entry)
     entry.runtime_data = coordinator
     await _async_ensure_frontend_registered(hass)

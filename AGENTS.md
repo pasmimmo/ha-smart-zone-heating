@@ -17,8 +17,8 @@
 
 | File | Responsibility |
 | :--- | :--- |
-| `__init__.py` | Entry lifecycle (`async_setup_entry`, `_async_update_listener`, `async_unload_entry`), `SmartZoneConfigEntry` (`entry.runtime_data`), `PLATFORMS = [CLIMATE, SWITCH, SENSOR, BINARY_SENSOR]`, static JS & sidebar panel setup (`_async_ensure_frontend_registered`), and legacy Entity Registry cleanup (`_cleanup_legacy_entities`). |
-| `const.py` | Domain constants, `GeneratorPhase` (`StrEnum`), 4-slot & 7×48 weekly grid constants (`WEEKDAYS`, `WEEKLY_SLOTS_PER_DAY`, `WEEKLY_PRESET_OFF`), tolerance/notification defaults, legacy key mappings. |
+| `__init__.py` | Entry lifecycle (`async_setup_entry`, `_async_update_listener`, `async_unload_entry`), `SmartZoneConfigEntry` (`entry.runtime_data`), `PLATFORMS = [CLIMATE, SWITCH, SENSOR, BINARY_SENSOR]`, and static JS & sidebar panel setup (`_async_ensure_frontend_registered`). |
+| `const.py` | Domain constants, `GeneratorPhase` (`StrEnum`), 4-slot & 7×48 weekly grid constants (`WEEKDAYS`, `WEEKLY_SLOTS_PER_DAY`, `WEEKLY_PRESET_OFF`), and tolerance/notification/lookahead defaults. |
 | `models.py` | `ZoneRuntimeState` dataclass + config/time/weekly-schedule & 1h Lookahead helpers (`build_weekly_schedule_from_slots`, `normalize_weekly_schedule`, `resolve_effective_weekly_cell`, `should_start_heating`, `resolve_lookahead_next_hour`, `should_skip_by_lookahead`, `slot_index_for_datetime`, `update_from_config`). |
 | `coordinator.py` | `SmartZoneHeatingCoordinator` (`SmartZoneConfigEntry` owner): composes `self.notifier`, `self.switches`, `self.lifecycle`; orchestrates tolerances, 2-pass 1h Gestione Anticipata (`lookahead_enabled`, bypassed when stove active for another floor), weekly/4-slot transitions, windows, Watt safety, hydraulics, `sync_unavailable_repair_issue`, and live updates (`apply_options_in_place`, `async_set_zone_weekly_schedule`). |
 | `generator_lifecycle.py` | `GeneratorLifecycleManager` + `GeneratorLifecycleHostProtocol`: `GeneratorPhase` state machine (`OFF`, `STARTING`, `RUNNING`, `STOPPING_COOLDOWN`, `MANUAL_OVERRIDE`) and fallback timer cooldown. |

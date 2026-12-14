@@ -28,15 +28,6 @@ CONF_TEMP_SLOT_3 = "temp_slot_3"
 CONF_TEMP_SLOT_4 = "temp_slot_4"
 CONF_TEMP_AWAY = "temp_away"
 
-# Legacy migration keys
-CONF_HYSTERESIS = "hysteresis"
-CONF_SMART_MANAGEMENT_ENABLED = "smart_management_enabled"
-CONF_TEMP_DAY = "temp_day"
-CONF_TEMP_MORNING = "temp_morning"
-CONF_TEMP_AFTERNOON = "temp_afternoon"
-CONF_TEMP_EVENING = "temp_evening"
-CONF_TEMP_NIGHT = "temp_night"
-
 # Per-zone schedule & window settings
 CONF_ZONE_SCHEDULE_ENABLED = "zone_schedule_enabled"
 CONF_WEEKLY_SCHEDULE = "weekly_schedule"
@@ -58,17 +49,6 @@ CONF_SLOT_1_START_TIME = "slot_1_start_time"
 CONF_SLOT_2_START_TIME = "slot_2_start_time"
 CONF_SLOT_3_START_TIME = "slot_3_start_time"
 CONF_SLOT_4_START_TIME = "slot_4_start_time"
-
-# Legacy schedule migration keys
-CONF_SLOT_MORNING_ENABLED = "slot_morning_enabled"
-CONF_SLOT_AFTERNOON_ENABLED = "slot_afternoon_enabled"
-CONF_SLOT_EVENING_ENABLED = "slot_evening_enabled"
-CONF_SLOT_NIGHT_ENABLED = "slot_night_enabled"
-CONF_DAY_START_TIME = "day_start_time"
-CONF_MORNING_START_TIME = "morning_start_time"
-CONF_AFTERNOON_START_TIME = "afternoon_start_time"
-CONF_EVENING_START_TIME = "evening_start_time"
-CONF_NIGHT_START_TIME = "night_start_time"
 
 # Cooldown / Heat dissipation settings
 CONF_COOLDOWN_ENABLED = "cooldown_enabled"
@@ -110,7 +90,6 @@ SLOT_2 = "slot_2"
 SLOT_3 = "slot_3"
 SLOT_4 = "slot_4"
 PRESET_AWAY = "away"
-PRESET_DAY = "day"  # Legacy migration alias
 WEEKLY_PRESET_OFF = "off"
 
 SCHEDULE_SLOTS: tuple[str, ...] = (SLOT_1, SLOT_2, SLOT_3, SLOT_4)
@@ -118,26 +97,11 @@ WEEKDAYS: tuple[str, ...] = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 WEEKLY_SLOTS_PER_DAY = 48
 VALID_WEEKLY_VALUES: tuple[str, ...] = (*SCHEDULE_SLOTS, PRESET_AWAY, WEEKLY_PRESET_OFF)
 
-LEGACY_SLOT_MAP: dict[str, str] = {
-    "day": SLOT_1,
-    "morning": SLOT_1,
-    "afternoon": SLOT_2,
-    "evening": SLOT_3,
-    "night": SLOT_4,
-}
-
 SLOT_ENABLE_KEYS: dict[str, str] = {
     SLOT_1: CONF_SLOT_1_ENABLED,
     SLOT_2: CONF_SLOT_2_ENABLED,
     SLOT_3: CONF_SLOT_3_ENABLED,
     SLOT_4: CONF_SLOT_4_ENABLED,
-}
-
-SLOT_LEGACY_ENABLE_KEYS: dict[str, str] = {
-    SLOT_1: CONF_SLOT_MORNING_ENABLED,
-    SLOT_2: CONF_SLOT_AFTERNOON_ENABLED,
-    SLOT_3: CONF_SLOT_EVENING_ENABLED,
-    SLOT_4: CONF_SLOT_NIGHT_ENABLED,
 }
 
 SLOT_NAME_KEYS: dict[str, str] = {
@@ -154,25 +118,11 @@ SLOT_TIME_KEYS: dict[str, str] = {
     SLOT_4: CONF_SLOT_4_START_TIME,
 }
 
-SLOT_LEGACY_TIME_KEYS: dict[str, tuple[str, ...]] = {
-    SLOT_1: (CONF_MORNING_START_TIME, CONF_DAY_START_TIME),
-    SLOT_2: (CONF_AFTERNOON_START_TIME,),
-    SLOT_3: (CONF_EVENING_START_TIME,),
-    SLOT_4: (CONF_NIGHT_START_TIME,),
-}
-
 SLOT_TEMP_KEYS: dict[str, str] = {
     SLOT_1: CONF_TEMP_SLOT_1,
     SLOT_2: CONF_TEMP_SLOT_2,
     SLOT_3: CONF_TEMP_SLOT_3,
     SLOT_4: CONF_TEMP_SLOT_4,
-}
-
-SLOT_LEGACY_TEMP_KEYS: dict[str, tuple[str, ...]] = {
-    SLOT_1: (CONF_TEMP_MORNING, CONF_TEMP_DAY),
-    SLOT_2: (CONF_TEMP_AFTERNOON, CONF_TEMP_DAY),
-    SLOT_3: (CONF_TEMP_EVENING, CONF_TEMP_DAY),
-    SLOT_4: (CONF_TEMP_NIGHT,),
 }
 
 DEFAULT_SLOT_NAMES: dict[str, str] = {
@@ -196,7 +146,6 @@ DEFAULT_SLOT_TEMPS: dict[str, float] = {
     SLOT_4: 18.0,
 }
 
-DEFAULT_HYSTERESIS = 0.3  # Legacy migration default
 DEFAULT_COLD_TOLERANCE = 0.3
 DEFAULT_HOT_TOLERANCE = 0.3
 DEFAULT_LOOKAHEAD_ENABLED = True

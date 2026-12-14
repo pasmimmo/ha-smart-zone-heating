@@ -24,7 +24,6 @@ from .const import (
     CONF_EXCLUSIVE_CONTROL,
     CONF_HEATER_ENTITY,
     CONF_HOT_TOLERANCE,
-    CONF_HYSTERESIS,
     CONF_LOOKAHEAD_ENABLED,
     CONF_MANUAL_SAFETY_ENABLED,
     CONF_MANUAL_SAFETY_ZONE_ID,
@@ -38,7 +37,6 @@ from .const import (
     CONF_POWER_SENSOR,
     CONF_POWER_THRESHOLD_WATT,
     CONF_SCHEDULE_ENABLED,
-    CONF_SMART_MANAGEMENT_ENABLED,
     CONF_SYSTEM_NAME,
     CONF_USE_POWER_SENSOR,
     CONF_USE_SEPARATE_MANUAL_ZONE,
@@ -46,7 +44,6 @@ from .const import (
     DEFAULT_COLD_TOLERANCE,
     DEFAULT_COOLDOWN_MINUTES,
     DEFAULT_HOT_TOLERANCE,
-    DEFAULT_HYSTERESIS,
     DEFAULT_LOOKAHEAD_ENABLED,
     DEFAULT_NOTIFY_ERROR_REPEAT_MINUTES,
     DEFAULT_NOTIFY_LEVEL,
@@ -58,14 +55,12 @@ from .const import (
     DEFAULT_SLOT_TIMES,
     DOMAIN,
     INTEGRATION_VERSION,
-    LEGACY_SLOT_MAP,
     NOTIFY_LEVEL_DEBUG,
     NOTIFY_LEVEL_INFO,
     NOTIFY_LEVEL_WARNING,
     PRESET_AWAY,
     SCHEDULE_SLOTS,
     SLOT_1,
-    SLOT_LEGACY_TIME_KEYS,
     SLOT_NAME_KEYS,
     SLOT_TIME_KEYS,
     STATE_DISABLED,
@@ -95,7 +90,6 @@ from .repairs import sync_unavailable_repair_issue
 from .switch_controller import SwitchController
 
 __all__ = [
-    "CONF_HYSTERESIS",
     "LOGBOOK_NAME",
     "NOTIFY_PREFIX",
     "SmartZoneConfigEntry",
@@ -220,25 +214,14 @@ class SmartZoneHeatingCoordinator:
         """Load system name, cold/hot tolerances, and notification settings from configuration."""
         if raw_name := str(data.get(CONF_SYSTEM_NAME, "") or "").strip():
             self.system_name = raw_name
-        legacy_hyst = float(data.get(CONF_HYSTERESIS, DEFAULT_HYSTERESIS))
-        hyst_present = CONF_HYSTERESIS in data
         self.cold_tolerance = float(
-            data.get(
-                CONF_COLD_TOLERANCE,
-                legacy_hyst if hyst_present else DEFAULT_COLD_TOLERANCE,
-            )
+            data.get(CONF_COLD_TOLERANCE, DEFAULT_COLD_TOLERANCE)
         )
         self.hot_tolerance = float(
-            data.get(
-                CONF_HOT_TOLERANCE,
-                legacy_hyst if hyst_present else DEFAULT_HOT_TOLERANCE,
-            )
+            data.get(CONF_HOT_TOLERANCE, DEFAULT_HOT_TOLERANCE)
         )
         self.lookahead_enabled = bool(
-            data.get(
-                CONF_LOOKAHEAD_ENABLED,
-                data.get(CONF_SMART_MANAGEMENT_ENABLED, DEFAULT_LOOKAHEAD_ENABLED),
-            )
+            data.get(CONF_LOOKAHEAD_ENABLED, DEFAULT_LOOKAHEAD_ENABLED)
         )
         raw_notify = data.get(CONF_NOTIFY_SERVICE) or None
         if raw_notify and raw_notify != "none":
@@ -275,13 +258,9 @@ class SmartZoneHeatingCoordinator:
             self.slots_enabled[slot] = read_slot_enabled_from_cfg(data, slot)
             raw_name = str(data.get(SLOT_NAME_KEYS[slot], "") or "").strip()
             self.slot_names[slot] = raw_name or DEFAULT_SLOT_NAMES[slot]
-            raw_val = data.get(SLOT_TIME_KEYS[slot])
-            if raw_val is None:
-                for legacy_key in SLOT_LEGACY_TIME_KEYS[slot]:
-                    if (legacy_val := data.get(legacy_key)) is not None:
-                        raw_val = legacy_val
-                        break
-            self.slot_start_times[slot] = parse_time(raw_val, DEFAULT_SLOT_TIMES[slot])
+            self.slot_start_times[slot] = parse_time(
+                data.get(SLOT_TIME_KEYS[slot]), DEFAULT_SLOT_TIMES[slot]
+            )
 
     def _load_advanced_settings(self, data: Mapping[str, Any]) -> None:
         """Load heater, exclusive control, cooldown, power threshold, and manual safety settings from config."""
@@ -512,7 +491,7 @@ class SmartZoneHeatingCoordinator:
         return self.get_slot_name(preset)
 
     def resolve_preset_key(self, raw_preset: str | None) -> str | None:
-        """Resolve a display name, legacy name, or canonical slot key into its canonical preset key."""
+        """Resolve a display name or canonical slot key into its canonical preset key."""
         if not raw_preset:
             return None
         lowered = raw_preset.strip().lower()
@@ -523,7 +502,6 @@ class SmartZoneHeatingCoordinator:
             PRESET_AWAY: PRESET_AWAY,
             "fuori casa": PRESET_AWAY,
             **{slot: slot for slot in SCHEDULE_SLOTS},
-            **LEGACY_SLOT_MAP,
         }
         if lowered in aliases:
             return aliases[lowered]

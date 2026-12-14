@@ -1,4 +1,4 @@
-"""Tests for Smart Zone Heating ConfigFlow, 5-section OptionsFlow gear menu, and legacy cleanup."""
+"""Tests for Smart Zone Heating ConfigFlow and 6-section OptionsFlow gear menu."""
 from __future__ import annotations
 
 from conftest import (
@@ -32,15 +32,11 @@ from custom_components.smart_zone_heating.const import (
     CONF_COOLDOWN_ENABLED,
     CONF_COOLDOWN_MINUTES,
     CONF_COOLDOWN_ZONE_ID,
-    CONF_DAY_START_TIME,
     CONF_EXCLUSIVE_CONTROL,
     CONF_HEATER_ENTITY,
     CONF_HOT_TOLERANCE,
-    CONF_HYSTERESIS,
     CONF_MANUAL_SAFETY_ENABLED,
     CONF_MANUAL_SAFETY_ZONE_ID,
-    CONF_MASTER_ENABLED,
-    CONF_NIGHT_START_TIME,
     CONF_NOTIFY_ERROR_REPEAT_MINUTES,
     CONF_NOTIFY_LEVEL,
     CONF_NOTIFY_REPEAT_ENABLED,
@@ -58,8 +54,6 @@ from custom_components.smart_zone_heating.const import (
     CONF_SLOT_4_NAME,
     CONF_SYSTEM_NAME,
     CONF_TEMP_AWAY,
-    CONF_TEMP_DAY,
-    CONF_TEMP_NIGHT,
     CONF_TEMP_SENSOR,
     CONF_TEMP_SLOT_1,
     CONF_TEMP_SLOT_2,
@@ -72,7 +66,6 @@ from custom_components.smart_zone_heating.const import (
     CONF_WINDOW_ENABLED,
     CONF_WINDOW_SENSORS,
     CONF_ZONE_COUNT,
-    CONF_ZONE_ID,
     CONF_ZONE_NAME,
     CONF_ZONE_SCHEDULE_ENABLED,
     CONF_ZONES,
@@ -81,7 +74,6 @@ from custom_components.smart_zone_heating.const import (
     SLOT_1,
     SLOT_2,
     SLOT_3,
-    SLOT_4,
 )
 
 
@@ -542,61 +534,3 @@ async def test_options_flow_slot_names_zone_hardware_and_notifications(
     assert coordinator.notify_repeat_enabled is False
     assert coordinator.notify_error_repeat_minutes == 5
     assert coordinator.notify_warning_repeat_minutes == 20
-
-
-async def test_legacy_config_entry_migration_and_entity_cleanup(
-    hass: HomeAssistant,
-    mock_hardware: MockHardwareTracker,
-) -> None:
-    """Ensure legacy v1.1.x entries migrate cleanly and obsolete Config/Time entities are purged."""
-    legacy_data = {
-        CONF_SYSTEM_NAME: "Legacy Casa",
-        CONF_HEATER_ENTITY: HEATER_SWITCH,
-        CONF_MASTER_ENABLED: True,
-        CONF_EXCLUSIVE_CONTROL: False,
-        CONF_HYSTERESIS: 0.3,
-        CONF_SCHEDULE_ENABLED: True,
-        CONF_DAY_START_TIME: "07:30:00",
-        CONF_NIGHT_START_TIME: "22:30:00",
-        CONF_ZONE_COUNT: 1,
-        CONF_ZONES: [
-            {
-                CONF_ZONE_ID: ZONE_1_ID,
-                CONF_ZONE_NAME: "Piano 1",
-                CONF_VALVE_ENTITY: VALVE_ZONE_1,
-                CONF_TEMP_SENSOR: TEMP_ZONE_1,
-                CONF_TEMP_DAY: 21.0,
-                CONF_TEMP_NIGHT: 18.0,
-                CONF_TEMP_AWAY: 16.0,
-            }
-        ],
-    }
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        title="Legacy Casa",
-        data=legacy_data,
-        entry_id="test_legacy_v111",
-    )
-    entry.add_to_hass(hass)
-
-    ent_reg = er.async_get(hass)
-    ent_reg.async_get_or_create("number", DOMAIN, f"{entry.entry_id}_cold_tolerance", config_entry=entry)
-    ent_reg.async_get_or_create("select", DOMAIN, f"{entry.entry_id}_notify_service_select", config_entry=entry)
-    ent_reg.async_get_or_create("select", DOMAIN, f"{entry.entry_id}_{ZONE_1_ID}_temp_sensor_select", config_entry=entry)
-    ent_reg.async_get_or_create("time", DOMAIN, f"{entry.entry_id}_day_start_time", config_entry=entry)
-
-    assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
-
-    remaining = er.async_entries_for_config_entry(ent_reg, entry.entry_id)
-    assert not any(e.domain in ("number", "select", "time") for e in remaining)
-
-    coordinator = entry.runtime_data
-    assert coordinator.cold_tolerance == 0.3
-    assert coordinator.hot_tolerance == 0.3
-    assert coordinator.get_slot_start_time(SLOT_1).strftime("%H:%M") == "07:30"
-    assert coordinator.get_slot_start_time(SLOT_4).strftime("%H:%M") == "22:30"
-    assert coordinator.zones[ZONE_1_ID].slot_temps[SLOT_1] == 21.0
-    assert coordinator.zones[ZONE_1_ID].slot_temps[SLOT_2] == 21.0
-    assert coordinator.zones[ZONE_1_ID].slot_temps[SLOT_3] == 21.0
-    assert coordinator.zones[ZONE_1_ID].slot_temps[SLOT_4] == 18.0

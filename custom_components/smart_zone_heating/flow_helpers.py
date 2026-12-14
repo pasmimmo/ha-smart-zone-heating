@@ -29,7 +29,6 @@ from .const import (
     CONF_POWER_GRACE_SECONDS,
     CONF_POWER_SENSOR,
     CONF_POWER_THRESHOLD_WATT,
-    CONF_SMART_MANAGEMENT_ENABLED,
     CONF_SYSTEM_NAME,
     CONF_TARGET_TEMP,
     CONF_TEMP_AWAY,
@@ -577,17 +576,11 @@ def build_notifications_schema(
 
 def build_lookahead_control_schema(data: Mapping[str, Any]) -> vol.Schema:
     """Build OptionsFlow schema for Section 6 (1-hour Gestione Anticipata / Lookahead)."""
-    enabled_default = bool(
-        data.get(
-            CONF_LOOKAHEAD_ENABLED,
-            data.get(CONF_SMART_MANAGEMENT_ENABLED, DEFAULT_LOOKAHEAD_ENABLED),
-        )
-    )
     return vol.Schema(
         {
             vol.Required(
                 CONF_LOOKAHEAD_ENABLED,
-                default=enabled_default,
+                default=bool(data.get(CONF_LOOKAHEAD_ENABLED, DEFAULT_LOOKAHEAD_ENABLED)),
             ): selector.BooleanSelector(),
         }
     )

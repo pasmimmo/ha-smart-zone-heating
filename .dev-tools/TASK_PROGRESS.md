@@ -9,7 +9,7 @@
 ### Milestone 1 — Dual-Tab Sidebar Panel (`Overview` + `Weekly Schedule`) & Config Streamlining
 - [x] **1.1 Backend Model & Migration (`const.py`, `models.py`, `coordinator.py`)**:
   - `WEEKDAYS` (`mon`..`sun`), 48 half-hour slots/day (`00:00..23:30`), canonical values (`slot_1`..`slot_4`, `away`, `off`).
-  - Automatic migration helper generating `weekly_schedule` from legacy/default 4-slot times (`07:00`, `13:00`, `18:00`, `22:00`) so upgrades & fresh setups remain seamless.
+  - Synthesis helper generating `weekly_schedule` from default 4-slot times (`07:00`, `13:00`, `18:00`, `22:00`) cleanly.
   - Coordinator weekly evaluation with continuous-block temporary override preservation (`PRESET_NONE`) and `schedule_paused_hvac` for `"off"` blocks.
 - [x] **1.2 Streamlined 6-Section Gear Menu (`flow_helpers.py`, `config_flow.py`)**:
   - Removed obsolete Wizard Step 1b (`schedule_hours`) and Gear Menu Section 4 (`schedule_slots`), automating default slot times, moving only the **4 optional preset names** (`slot_1_name`..`slot_4_name`) into Section 1 (`general_settings`), and adding dedicated Section 6 (`lookahead_control`) in the Gear Menu.
@@ -19,7 +19,7 @@
 - [x] **1.4 Vanilla ES-Module UI (`frontend/szh-schedule-card.js`)**:
   - Dual-tab `<szh-schedule-panel>` (`Overview` default tab with live system banner, quick toggles, & interactive floor cards + `Schedule` tab with 7×48 click/drag grid) and `<szh-schedule-card>` (default schedule card or optional `view: overview`), EN/IT UI, HA dark/light theme support, and XSS-safe DOM construction.
 - [x] **1.5 1-Hour Gestione Anticipata (`const.py`, `models.py`, `coordinator.py`, `config_flow.py`, UI & Docs)**:
-  - Dedicated `lookahead_enabled` toggle (default `True`) in Gear Menu Section 6 (`lookahead_control`), with backward-compatible fallback for `smart_management_enabled`.
+  - Dedicated `lookahead_enabled` toggle (default `True`) in Gear Menu Section 6 (`lookahead_control`) — clean v2.0.0 schema without legacy fallback shims.
   - Removed active Smart Piggyback and 30m cutoff in favor of inspecting the next hour (2× 30-min cells / 60-min transition) before cold starts: skips ignition with one `Info` notification when `Off` arrives or `current_temp > (future_target - cold_tolerance)`, ignored whenever another floor already keeps the generator active.
 - [x] **1.6 Weekly Schedule, Overview & Reload Tests**:
   - `pytest` coverage (`test_weekly_schedule.py`, streamlined `test_config_flow.py`, `test_diagnostics_repairs_and_zones.py` including post-startup reload listener regression test).

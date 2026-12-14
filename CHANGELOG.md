@@ -5,7 +5,7 @@ All notable changes to **Smart Zone Heating** are documented in this file.
 ## [2.0.0] - 2026-12-14
 
 ### ⚠️ Breaking / Requirements
-- **Minimum Home Assistant Version Raised to `2026.12.2`**: Updated `hacs.json` and integration architecture to require Home Assistant `2026.12.2+` (Python `3.14.10`), leveraging `ConfigEntry.runtime_data`, `OptionsFlow` native `self.config_entry`, `StaticPathConfig`, and entity `translation_placeholders`.
+- **Minimum Home Assistant Version Raised to `2026.12.2` & Clean v2.0.0 Schema**: Updated `hacs.json` and integration architecture to require Home Assistant `2026.12.2+` (Python `3.14.10`), leveraging `ConfigEntry.runtime_data`, `OptionsFlow` native `self.config_entry`, `StaticPathConfig`, and entity `translation_placeholders`. Dropped pre-v2 legacy migration aliases (`hysteresis`, `day`/`night`/`morning`/`afternoon`/`evening`/`night`, and legacy entity cleanup).
 
 ### Added
 - **Dual-Tab Sidebar Panel (`Overview` + `Weekly Schedule`) & Lovelace Card**:
@@ -15,7 +15,7 @@ All notable changes to **Smart Zone Heating** are documented in this file.
   - Added real-time WebSocket API (`smart_zone_heating/get_schedule`, `smart_zone_heating/set_schedule`, `smart_zone_heating/set_schedule_enabled`) persisting changes immediately via `entry.runtime_data` without entry reload and exporting live Overview telemetry.
   - Preserved contiguous `PRESET_NONE` temporary overrides across consecutive identical 30-min blocks and introduced `schedule_paused_hvac` for scheduled `Off` blocks alongside backward-compatible synthesis from v1.x 4-slot start times.
 - **Lookahead Management (`Gestione Anticipata` — 1-Hour / Next 2 Cells Guard)**:
-  - Added dedicated Gear Menu Section 6 (`lookahead_control` with toggle `lookahead_enabled`, default `True`), keeping the initial Setup Wizard clean while preserving backward compatibility for any legacy `smart_management_enabled` key.
+  - Added dedicated Gear Menu Section 6 (`lookahead_control` with toggle `lookahead_enabled`, default `True`), keeping the initial Setup Wizard clean.
   - Before cold-starting an idle zone, checks the next hour (`+1` and `+2` half-hour cells or upcoming 60m slot transitions): skips ignition and logs a single `ℹ️ [INFO]` notification when `Off` arrives or when `current_temp > (future_target - cold_tolerance)` (for example `16.4 °C > 16.0 - 0.5`).
   - Automatically bypassed if the stove/generator is already active for another floor, never interrupts an already running cycle, honors manual `PRESET_NONE` overrides, and keeps all open-window rules unchanged.
   - Exposed `lookahead_enabled`, `lookahead_inhibited`, and `lookahead_skip_reason` in `climate` attributes, Diagnostics, WebSocket telemetry, and Overview zone badges.
@@ -27,7 +27,7 @@ All notable changes to **Smart Zone Heating** are documented in this file.
 ### Changed
 - **Streamlined 6-Section Gear Menu & Default Schedule Setup**:
   - Removed the manual time/slot configuration step (`schedule_hours`) from the initial Setup Wizard and removed Section 4 (`schedule_slots`) + redundant per-floor slot checkboxes (`slot_1..4_enabled`) from `OptionsFlow`, initializing default 4-slot boundaries (`07:00`, `13:00`, `18:00`, `22:00`) automatically and moving only the **4 optional custom preset names** (`slot_1_name`..`slot_4_name`, leave blank for defaults) into Section 1 (`general_settings`).
-  - Kept full backend compatibility for legacy v1.x slot start times and per-slot enable flags.
+  - Removed obsolete v1.x legacy key migration shims and Entity Registry cleanup hooks for a clean `v2.0.0` baseline.
 - **Modern HA `2026.12.2` Architecture & Full `i18n` Entity Translations**:
   - Migrated all platforms, config flows, and WebSocket endpoints from `hass.data[DOMAIN]` to typed `SmartZoneConfigEntry = ConfigEntry[SmartZoneHeatingCoordinator]` (`entry.runtime_data`).
   - Migrated `SmartZoneHeatingOptionsFlow` to native `self.config_entry` and `ConfigFlowResult`, and added `PARALLEL_UPDATES = 0` across all entity platforms.

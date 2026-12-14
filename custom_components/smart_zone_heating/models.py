@@ -9,7 +9,6 @@ from homeassistant.components.climate import PRESET_NONE
 from homeassistant.util import dt as dt_util
 
 from .const import (
-    CONF_HYSTERESIS,
     CONF_TARGET_TEMP,
     CONF_TEMP_AWAY,
     CONF_TEMP_SENSOR,
@@ -24,14 +23,11 @@ from .const import (
     DEFAULT_SLOT_TEMPS,
     DEFAULT_TEMP_AWAY,
     DEFAULT_WINDOW_DELAY_MINUTES,
-    LEGACY_SLOT_MAP,
     LOOKAHEAD_WINDOW_MINUTES,
     PRESET_AWAY,
     SCHEDULE_SLOTS,
     SLOT_1,
     SLOT_ENABLE_KEYS,
-    SLOT_LEGACY_ENABLE_KEYS,
-    SLOT_LEGACY_TEMP_KEYS,
     SLOT_TEMP_KEYS,
     VALID_WEEKLY_VALUES,
     WEEKDAYS,
@@ -62,25 +58,14 @@ def fmt_temp(val: float | None) -> str:
 
 
 def read_slot_temp_from_cfg(zone_cfg: Mapping[str, Any], slot: str) -> float:
-    """Read fixed slot temperature with automatic migration from legacy keys."""
-    primary = zone_cfg.get(SLOT_TEMP_KEYS[slot])
-    if primary is not None:
-        return float(primary)
-    for legacy_key in SLOT_LEGACY_TEMP_KEYS[slot]:
-        if (legacy_val := zone_cfg.get(legacy_key)) is not None:
-            return float(legacy_val)
-    return DEFAULT_SLOT_TEMPS[slot]
+    """Read fixed slot temperature for a zone."""
+    raw = zone_cfg.get(SLOT_TEMP_KEYS[slot])
+    return float(raw) if raw is not None else DEFAULT_SLOT_TEMPS[slot]
 
 
 def read_slot_enabled_from_cfg(cfg: Mapping[str, Any], slot: str) -> bool:
-    """Read slot enabled flag with automatic migration from legacy keys."""
-    primary_key = SLOT_ENABLE_KEYS[slot]
-    if primary_key in cfg:
-        return bool(cfg[primary_key])
-    legacy_key = SLOT_LEGACY_ENABLE_KEYS[slot]
-    if legacy_key in cfg:
-        return bool(cfg[legacy_key])
-    return True
+    """Read slot enabled flag for a config or zone dictionary."""
+    return bool(cfg.get(SLOT_ENABLE_KEYS[slot], True))
 
 
 def slot_index_for_datetime(dt: datetime) -> tuple[str, int]:
@@ -95,8 +80,7 @@ def _normalize_weekly_cell(raw_val: Any, fallback: str) -> str:
     if not isinstance(raw_val, str):
         return fallback
     cleaned = raw_val.strip().lower()
-    mapped = LEGACY_SLOT_MAP.get(cleaned, cleaned)
-    return mapped if mapped in VALID_WEEKLY_VALUES else fallback
+    return cleaned if cleaned in VALID_WEEKLY_VALUES else fallback
 
 
 def normalize_weekly_schedule(
@@ -345,18 +329,16 @@ class ZoneRuntimeState:
 
     def get_preset_temp(self, preset: str) -> float | None:
         """Return fixed target temperature for a canonical preset, or None for temporary/none."""
-        normalized = LEGACY_SLOT_MAP.get(preset, preset)
-        if normalized == PRESET_AWAY:
+        if preset == PRESET_AWAY:
             return self.temp_away
-        return self.slot_temps.get(normalized)
+        return self.slot_temps.get(preset)
 
     def apply_preset(self, preset: str) -> None:
         """Apply preset mode and update target_temp to the fixed preset temperature."""
-        normalized = LEGACY_SLOT_MAP.get(preset, preset)
-        self.preset_mode = normalized
-        if normalized == PRESET_NONE:
+        self.preset_mode = preset
+        if preset == PRESET_NONE:
             return
-        if (fixed_temp := self.get_preset_temp(normalized)) is not None:
+        if (fixed_temp := self.get_preset_temp(preset)) is not None:
             self.target_temp = fixed_temp
 
     def _update_hardware_fields(self, zone_cfg: dict[str, Any]) -> None:
@@ -371,16 +353,9 @@ class ZoneRuntimeState:
     def _update_schedule_fields(self, zone_cfg: dict[str, Any]) -> None:
         """Refresh zone 4-slot temperatures, enable flags, and away temp."""
         for slot in SCHEDULE_SLOTS:
-            has_temp = SLOT_TEMP_KEYS[slot] in zone_cfg or any(
-                k in zone_cfg for k in SLOT_LEGACY_TEMP_KEYS[slot]
-            )
-            if has_temp:
+            if SLOT_TEMP_KEYS[slot] in zone_cfg:
                 self.slot_temps[slot] = read_slot_temp_from_cfg(zone_cfg, slot)
-            has_enable = (
-                SLOT_ENABLE_KEYS[slot] in zone_cfg
-                or SLOT_LEGACY_ENABLE_KEYS[slot] in zone_cfg
-            )
-            if has_enable:
+            if SLOT_ENABLE_KEYS[slot] in zone_cfg:
                 self.slots_enabled[slot] = read_slot_enabled_from_cfg(zone_cfg, slot)
 
         if CONF_TEMP_AWAY in zone_cfg:
@@ -451,7 +426,6 @@ class ZoneRuntimeState:
 
 
 __all__ = [
-    "CONF_HYSTERESIS",
     "LOGBOOK_NAME",
     "NOTIFY_PREFIX",
     "PRESET_NONE",
