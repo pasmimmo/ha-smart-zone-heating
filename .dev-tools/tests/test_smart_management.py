@@ -1,4 +1,4 @@
-"""Tests for 1-hour Gestione Anticipata (Lookahead Management) and Gear Menu Section 6."""
+"""Tests for 1-hour Gestione Anticipata (Lookahead Management) in Gear Menu Section 1."""
 from __future__ import annotations
 
 from datetime import datetime
@@ -33,10 +33,16 @@ from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 from custom_components.smart_zone_heating.const import (
     CONF_COLD_TOLERANCE,
     CONF_COOLDOWN_ENABLED,
+    CONF_EXCLUSIVE_CONTROL,
     CONF_HOT_TOLERANCE,
     CONF_LOOKAHEAD_ENABLED,
     CONF_NOTIFY_LEVEL,
     CONF_NOTIFY_SERVICE,
+    CONF_SLOT_1_NAME,
+    CONF_SLOT_2_NAME,
+    CONF_SLOT_3_NAME,
+    CONF_SLOT_4_NAME,
+    CONF_SYSTEM_NAME,
     DOMAIN,
     NOTIFY_LEVEL_INFO,
     SLOT_1,
@@ -334,12 +340,12 @@ async def test_lookahead_preserves_window_rules_unchanged(
     assert not any("accensione skippata" in n["message"] for n in mock_hardware.notifications)
 
 
-async def test_lookahead_options_flow_section_6_toggle(
+async def test_lookahead_options_flow_section_1_toggle(
     hass: HomeAssistant,
     mock_hardware: MockHardwareTracker,
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    """Verify toggling Gestione Anticipata OFF via Gear Menu Section 6 disables next-hour skip."""
+    """Verify toggling Gestione Anticipata OFF via Gear Menu Section 1 disables next-hour skip."""
     freezer.move_to(_monday_dt(13, 15))
     data = build_default_entry_data(
         **{
@@ -375,18 +381,28 @@ async def test_lookahead_options_flow_section_6_toggle(
     assert z2.lookahead_inhibited is True
     assert z2.requesting_heat is False
 
-    # Open Gear Menu Section 6 and disable Lookahead Management
+    # Open Gear Menu Section 1 (general_settings) and disable Lookahead Management
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert result["type"] == FlowResultType.MENU
-    assert "lookahead_control" in result["menu_options"]
+    assert len(result["menu_options"]) == 5
 
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"next_step_id": "lookahead_control"}
+        result["flow_id"], {"next_step_id": "general_settings"}
     )
-    assert result["step_id"] == "lookahead_control"
+    assert result["step_id"] == "general_settings"
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
-        {CONF_LOOKAHEAD_ENABLED: False},
+        {
+            CONF_SYSTEM_NAME: "Riscaldamento Toggle",
+            CONF_COLD_TOLERANCE: 0.5,
+            CONF_HOT_TOLERANCE: 0.5,
+            CONF_LOOKAHEAD_ENABLED: False,
+            CONF_EXCLUSIVE_CONTROL: False,
+            CONF_SLOT_1_NAME: "Fascia 1",
+            CONF_SLOT_2_NAME: "Fascia 2",
+            CONF_SLOT_3_NAME: "Fascia 3",
+            CONF_SLOT_4_NAME: "Fascia 4",
+        },
     )
     assert result["type"] == FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()

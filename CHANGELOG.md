@@ -15,7 +15,7 @@ All notable changes to **Smart Zone Heating** are documented in this file.
   - Added real-time WebSocket API (`smart_zone_heating/get_schedule`, `smart_zone_heating/set_schedule`, `smart_zone_heating/set_schedule_enabled`) persisting changes immediately via `entry.runtime_data` without entry reload and exporting live Overview telemetry.
   - Preserved contiguous `PRESET_NONE` temporary overrides across consecutive identical 30-min blocks and introduced `schedule_paused_hvac` for scheduled `Off` blocks alongside backward-compatible synthesis from v1.x 4-slot start times.
 - **Lookahead Management (`Gestione Anticipata` — 1-Hour / Next 2 Cells Guard)**:
-  - Added dedicated Gear Menu Section 6 (`lookahead_control` with toggle `lookahead_enabled`, default `True`), keeping the initial Setup Wizard clean.
+  - Added toggle `lookahead_enabled` (default `True`) inside Gear Menu Section 1 (`general_settings`), keeping the initial Setup Wizard clean.
   - Before cold-starting an idle zone, checks the next hour (`+1` and `+2` half-hour cells or upcoming 60m slot transitions): skips ignition and logs a single `ℹ️ [INFO]` notification when `Off` arrives or when `current_temp > (future_target - cold_tolerance)` (for example `16.4 °C > 16.0 - 0.5`).
   - Automatically bypassed if the stove/generator is already active for another floor, never interrupts an already running cycle, honors manual `PRESET_NONE` overrides, and keeps all open-window rules unchanged.
   - Exposed `lookahead_enabled`, `lookahead_inhibited`, and `lookahead_skip_reason` in `climate` attributes, Diagnostics, WebSocket telemetry, and Overview zone badges.
@@ -25,7 +25,7 @@ All notable changes to **Smart Zone Heating** are documented in this file.
   - Added `zone_add` and `zone_remove` flows inside Gear Menu Section 4 (`zones_select`) with automatic Entity Registry cleanup and `cooldown_zone_id` / `manual_safety_zone_id` rebinding.
 
 ### Changed
-- **Streamlined 6-Section Gear Menu & Default Schedule Setup**:
+- **Streamlined 5-Section Gear Menu & Default Schedule Setup**:
   - Removed the manual time/slot configuration step (`schedule_hours`) from the initial Setup Wizard and removed Section 4 (`schedule_slots`) + redundant per-floor slot checkboxes (`slot_1..4_enabled`) from `OptionsFlow`, initializing default 4-slot boundaries (`07:00`, `13:00`, `18:00`, `22:00`) automatically and moving only the **4 optional custom preset names** (`slot_1_name`..`slot_4_name`, leave blank for defaults) into Section 1 (`general_settings`).
   - Removed obsolete v1.x legacy key migration shims and Entity Registry cleanup hooks for a clean `v2.0.0` baseline.
 - **Modern HA `2026.12.2` Architecture & Full `i18n` Entity Translations**:

@@ -1,4 +1,4 @@
-"""Tests for Smart Zone Heating ConfigFlow and 6-section OptionsFlow gear menu."""
+"""Tests for Smart Zone Heating ConfigFlow and 5-section OptionsFlow gear menu."""
 from __future__ import annotations
 
 from conftest import (
@@ -230,8 +230,9 @@ async def test_options_flow_general_generator_and_empty_config_box(
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert result["type"] == FlowResultType.MENU
     assert result["step_id"] == "init"
+    assert len(result["menu_options"]) == 5
     assert "schedule_slots" not in result["menu_options"]
-    assert "lookahead_control" in result["menu_options"]
+    assert "lookahead_control" not in result["menu_options"]
 
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"next_step_id": "general_settings"}

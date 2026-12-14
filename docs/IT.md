@@ -11,7 +11,7 @@
 3. [Installazione (HACS e Manuale)](#-3-installazione-hacs-e-manuale)
 4. [Wizard di Prima Configurazione](#-4-wizard-di-prima-configurazione)
 5. [Guida alla Pagina Dispositivo (`Controlli` e `Diagnostica`)](#-5-guida-alla-pagina-dispositivo-controlli-e-diagnostica)
-6. [Configurazione Impianto (Menu Ingranaggio `Configura` — 6 Sezioni)](#-6-configurazione-impianto-menu-ingranaggio-configura--6-sezioni)
+6. [Configurazione Impianto (Menu Ingranaggio `Configura` — 5 Sezioni)](#-6-configurazione-impianto-menu-ingranaggio-configura--5-sezioni)
 7. [Controllo Esclusivo degli Switch](#-7-controllo-esclusivo-degli-switch)
 8. [Registro Attività (Logbook) e Sistema di Notifiche](#-8-registro-attività-logbook-e-sistema-di-notifiche)
 9. [Sviluppo, Modifica e Test in Locale](#-9-sviluppo-modifica-e-test-in-locale)
@@ -77,7 +77,7 @@ flowchart LR
 
 ### Gestione Anticipata (Prossima Ora — Prossime 2 Caselle)
 
-Attivabile o disattivabile tramite interruttore dedicato in **Sezione 6 del Menu Ingranaggio (`Configura`)** (`Abilita Gestione Anticipata`, attivo di default), senza parametri aggiuntivi da calibrare: prima di avviare da freddo una zona spenta, controlla l'orizzonte della **prossima ora (`<= 60 minuti` — le prossime 2 caselle da 30 min nel settimanale)** ed evita accensioni inutili se la stufa sta comunque per cambiare programma verso il basso o verso `Spento`:
+Attivabile o disattivabile tramite interruttore dedicato in **Sezione 1 del Menu Ingranaggio (`Configura`)** (`Abilita Gestione Anticipata`, attivo di default), senza parametri aggiuntivi da calibrare: prima di avviare da freddo una zona spenta, controlla l'orizzonte della **prossima ora (`<= 60 minuti` — le prossime 2 caselle da 30 min nel settimanale)** ed evita accensioni inutili se la stufa sta comunque per cambiare programma verso il basso o verso `Spento`:
 
 1. **Quando scatta (solo prima di avviare da freddo una zona spenta, non in override manuale `Nessuno`):**
    * Se entro la prossima ora la programmazione passa a **`Spento (Off)`**, salta l'accensione.
@@ -286,14 +286,15 @@ Aprendo **Impostazioni $\rightarrow$ Dispositivi e servizi $\rightarrow$ Smart Z
 
 ---
 
-## ⚙️ 6. Configurazione Impianto (Menu Ingranaggio `Configura` — 6 Sezioni)
+## ⚙️ 6. Configurazione Impianto (Menu Ingranaggio `Configura` — 5 Sezioni)
 
-Cliccando sull'icona dell'**ingranaggio (`Configura`)** nella pagina del dispositivo si apre un menu diretto a **6 sezioni indipendenti** (accesso in un clic senza percorsi a cascata):
+Cliccando sull'icona dell'**ingranaggio (`Configura`)** nella pagina del dispositivo si apre un menu diretto a **5 sezioni indipendenti** (accesso in un clic senza percorsi a cascata):
 
 ### 1. Generale, Tolleranze, Nomi Fasce e Controllo Esclusivo
 * **Nome dell'impianto** (`system_name`): rinomina dispositivo e titolo dell'integrazione in Home Assistant.
 * **Tolleranza freddo (°C)** (`cold_tolerance`, `0.0`–`2.0 °C`, passo `0.1`, default `0.3 °C`): scarto sotto il target prima di avviare la richiesta di calore.
 * **Tolleranza caldo (°C)** (`hot_tolerance`, `0.0`–`2.0 °C`, passo `0.1`, default `0.3 °C`): scarto sopra il target oltre il quale fermare la richiesta di calore.
+* **Abilita Gestione Anticipata (prossima ora)** (`lookahead_enabled`, default attivo): prima di accendere da freddo una zona spenta, legge le **prossime 2 caselle (`<= 60 minuti`)** e salta l'accensione (con 1 notifica `Info`) se passa a `Spento` o se `temp_attuale > (target_futuro - tolleranza_freddo)`. **Non viene applicata se la stufa/generatore è già accesa per un altro piano**, non interrompe cicli già avviati e non modifica le regole sulle finestre aperte.
 * **Controllo esclusivo degli switch** (`exclusive_control`): se attivo, nasconde gli switch fisici gestiti e annulla istantaneamente eventuali modifiche manuali non conformi.
 * **Nome Fascia 1..4 (opzionale)** (`slot_1_name`..`slot_4_name`): etichette opzionali mostrate sui termostati e nella griglia settimanale (lasciando vuoto ripristina il default `Fascia 1..4`).
 
@@ -323,9 +324,6 @@ Seleziona la zona/piano da modificare oppure scegli **`➕ Aggiungi nuovo piano 
 * **Ripeti notifiche finché non risolte** (`notify_repeat_enabled`, default attivo): abilita l'invio periodico di promemoria finché un evento critico resta aperto.
   * **Ripetizione Errori / Problemi (minuti)** (`notify_error_repeat_minutes`, default `10 min`, `0` = disattivata): ripete la notifica `🚨 [ERROR]` finché `[SZH] Problema Sensori` non rientra (`✅ [OK]`).
   * **Ripetizione Warning (minuti)** (`notify_warning_repeat_minutes`, default `30 min`, `0` = disattivata): ripete la notifica `⚠️ [WARN]` finché restano attivi accensione manuale, fallback smaltimento o finestra aperta in pausa/attesa.
-
-### 6. Gestione Anticipata (Prossima Ora)
-* **Abilita Gestione Anticipata (prossima ora)** (`lookahead_enabled`, default attivo): prima di accendere da freddo una zona spenta, legge le **prossime 2 caselle (`<= 60 minuti`)** e salta l'accensione (con 1 notifica `Info`) se passa a `Spento` o se `temp_attuale > (target_futuro - tolleranza_freddo)`. **Non viene applicata se la stufa/generatore è già accesa per un altro piano**, non interrompe cicli già avviati e non modifica le regole sulle finestre aperte.
 
 ---
 

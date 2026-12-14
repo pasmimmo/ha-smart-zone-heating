@@ -140,23 +140,23 @@
     "step": {
       "init": {
         "title": "Configurazione Impianto (Ingranaggio)",
-        "description": "Tutte le impostazioni dell'impianto sono raccolte qui in 6 sezioni dirette; gli orari settimanali si gestiscono graficamente dal pannello laterale Smart Zone Heating.\n\n[📖 Manuale Completo (Sezioni 1–6)]({doc_url})",
+        "description": "Tutte le impostazioni dell'impianto sono raccolte qui in 5 sezioni dirette; gli orari settimanali si gestiscono graficamente dal pannello laterale Smart Zone Heating.\n\n[📖 Manuale Completo (Sezioni 1–5)]({doc_url})",
         "menu_options": {
           "general_settings": "1. Generale, Tolleranze, Nomi Fasce e Controllo Esclusivo",
           "generator_cooldown": "2. Generatore di Calore e Smaltimento Residuo",
           "power_and_safety": "3. Sensore Watt, Ciclo Vita e Accensione Manuale",
           "zones_select": "4. Zone / Piani (Sensori, Preset Fissi e Finestre)",
-          "notifications": "5. Notifiche e Livello Avvisi",
-          "lookahead_control": "6. Gestione Anticipata (Prossima Ora)"
+          "notifications": "5. Notifiche e Livello Avvisi"
         }
       },
       "general_settings": {
         "title": "1. Generale, Tolleranze, Nomi Fasce e Controllo Esclusivo",
-        "description": "Configura nome dell'impianto, soglie di tolleranza termica, controllo esclusivo e i nomi opzionali delle 4 fasce (lascia vuoto per il nome predefinito).\n\n[📖 Documentazione Sezione 1 — Generale e Nomi Fasce]({doc_url})",
+        "description": "Configura nome dell'impianto, soglie di tolleranza termica, Gestione Anticipata (1h), controllo esclusivo e i nomi opzionali delle 4 fasce (lascia vuoto per il nome predefinito).\n\n[📖 Documentazione Sezione 1 — Generale e Nomi Fasce]({doc_url})",
         "data": {
           "system_name": "Nome dell'impianto",
           "cold_tolerance": "Tolleranza freddo (°C)",
           "hot_tolerance": "Tolleranza caldo (°C)",
+          "lookahead_enabled": "Abilita Gestione Anticipata (prossima ora)",
           "exclusive_control": "Controllo esclusivo degli switch",
           "slot_1_name": "Nome Fascia 1 (opzionale)",
           "slot_2_name": "Nome Fascia 2 (opzionale)",
@@ -167,6 +167,7 @@
           "system_name": "Nome visualizzato per dispositivo e integrazione in Home Assistant.",
           "cold_tolerance": "Margine sotto il target in °C prima di avviare la richiesta di calore (default 0.3 °C).",
           "hot_tolerance": "Margine sopra il target in °C oltre il quale fermare la richiesta di calore (default 0.3 °C).",
+          "lookahead_enabled": "Prima di avviare da freddo una zona, controlla la prossima ora (prossime 2 caselle): salta l'accensione (con notifica Info) se arriva Spento o se temp_attuale > (target_futuro - tolleranza_freddo). Ignorata se la stufa è già accesa per un altro piano.",
           "exclusive_control": "Se attivo, nasconde gli switch fisici gestiti e annulla eventuali accensioni/spegnimenti manuali non conformi.",
           "slot_1_name": "Etichetta opzionale per la Fascia 1 su termostati e griglia settimanale (default: Fascia 1).",
           "slot_2_name": "Etichetta opzionale per la Fascia 2 su termostati e griglia settimanale (default: Fascia 2).",
@@ -293,16 +294,6 @@
           "notify_repeat_enabled": "Abilita l'invio periodico di promemoria finché un Errore o un Warning resta aperto.",
           "notify_error_repeat_minutes": "Intervallo in minuti per ripetere le notifiche Error / Problema (default 10 min; imposta 0 per disattivare solo gli Errori).",
           "notify_warning_repeat_minutes": "Intervallo in minuti per ripetere le notifiche Warning (default 30 min; imposta 0 per disattivare solo i Warning)."
-        }
-      },
-      "lookahead_control": {
-        "title": "6. Gestione Anticipata (Prossima Ora)",
-        "description": "Evita accensioni inutili quando entro la prossima ora (prossime 2 caselle) è previsto Spento oppure un target più basso già coperto dalla temperatura attuale. Non si applica se un altro piano tiene già acceso il generatore.\n\n[📖 Documentazione Sezione 6 — Gestione Anticipata]({doc_url})",
-        "data": {
-          "lookahead_enabled": "Abilita Gestione Anticipata (prossima ora)"
-        },
-        "data_description": {
-          "lookahead_enabled": "Prima di avviare da freddo una zona, controlla la prossima ora: salta l'accensione (con notifica Info) se arriva Spento o se temp_attuale > (target_futuro - tolleranza_freddo). Ignorata se la stufa/generatore è già acceso per un altro piano."
         }
       }
     }

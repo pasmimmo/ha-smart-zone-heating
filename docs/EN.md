@@ -11,7 +11,7 @@
 3. [Installation (HACS / Marketplace & Manual)](#-3-installation-hacs--marketplace--manual)
 4. [Initial Setup Wizard](#-4-initial-setup-wizard)
 5. [Device Page Guide (`Controls` & `Diagnostics`)](#-5-device-page-guide-controls--diagnostics)
-6. [System Configuration (Gear Menu `Configure` — 6 Sections)](#-6-system-configuration-gear-menu-configure--6-sections)
+6. [System Configuration (Gear Menu `Configure` — 5 Sections)](#-6-system-configuration-gear-menu-configure--5-sections)
 7. [Exclusive Switch Control](#-7-exclusive-switch-control)
 8. [Activity Logbook & Notification System](#-8-activity-logbook--notification-system)
 9. [Local Development, Editing & Testing](#-9-local-development-editing--testing)
@@ -77,7 +77,7 @@ flowchart LR
 
 ### Lookahead Management (Next Hour — Next 2 Schedule Cells)
 
-Enabled or disabled via a dedicated toggle in **Section 6 of the Gear Menu (`Configure`)** (`Enable Lookahead Management`, enabled by default), with zero extra tuning parameters. Before cold-starting an idle zone, it checks the **next hour (`<= 60 minutes` — next 2 half-hour cells in the weekly matrix)** to avoid starting the boiler/stove right before an upcoming drop or shutdown:
+Enabled or disabled via a dedicated toggle in **Section 1 of the Gear Menu (`Configure`)** (`Enable Lookahead Management`, enabled by default), with zero extra tuning parameters. Before cold-starting an idle zone, it checks the **next hour (`<= 60 minutes` — next 2 half-hour cells in the weekly matrix)** to avoid starting the boiler/stove right before an upcoming drop or shutdown:
 
 1. **When it triggers (only before cold-starting an idle zone, outside manual `PRESET_NONE` override):**
    * If **`Off`** arrives within the next hour, ignition is skipped.
@@ -286,14 +286,15 @@ Under **Settings $\rightarrow$ Devices & Services $\rightarrow$ Smart Zone Heati
 
 ---
 
-## ⚙️ 6. System Configuration (Gear Menu `Configure` — 6 Sections)
+## ⚙️ 6. System Configuration (Gear Menu `Configure` — 5 Sections)
 
-Clicking the **gear icon (`Configure`)** on the Device page opens a direct **6-section menu** with one-click access to every setting:
+Clicking the **gear icon (`Configure`)** on the Device page opens a direct **5-section menu** with one-click access to every setting:
 
 ### 1. General, Tolerances, Slot Names and Exclusive Control
 * **System name** (`system_name`): updates the Device and ConfigEntry title in Home Assistant.
 * **Cold tolerance (°C)** (`cold_tolerance`, `0.0`–`2.0 °C`, step `0.1`, default `0.3 °C`): margin below target before starting heat demand.
 * **Hot tolerance (°C)** (`hot_tolerance`, `0.0`–`2.0 °C`, step `0.1`, default `0.3 °C`): margin above target before stopping heat demand.
+* **Enable Lookahead Management (next hour)** (`lookahead_enabled`, enabled by default): before cold-starting an idle zone, checks the **next 2 weekly cells (`<= 60 minutes`)** and skips ignition (emitting 1 `Info` alert) if `Off` arrives or `current_temp > (future_target - cold_tolerance)`. **Ignored when the generator is already active for another floor**, never cuts off an already running cycle, and leaves open-window rules untouched.
 * **Exclusive switch control** (`exclusive_control`): hides managed physical switches and immediately reverts unauthorized manual toggles.
 * **Slot 1..4 name (optional)** (`slot_1_name`..`slot_4_name`): optional custom preset labels shown on thermostats and in the Weekly Schedule grid (leave blank to restore default `Fascia 1..4`).
 
@@ -323,9 +324,6 @@ Pick the floor/zone to edit, or select **`➕ Add new floor / zone`** / **`🗑�
 * **Repeat alerts until resolved** (`notify_repeat_enabled`, enabled by default): periodically re-sends active critical notifications until resolved.
   * **Error / Problem repeat interval (minutes)** (`notify_error_repeat_minutes`, default `10 min`, `0` = off): repeats `🚨 [ERROR]` notifications while sensors/valves remain unavailable (`[SZH] Problema Sensori` active).
   * **Warning repeat interval (minutes)** (`notify_warning_repeat_minutes`, default `30 min`, `0` = off): repeats `⚠️ [WARN]` notifications while manual ignition safety, fallback cooldown, or window-paused heating stays active.
-
-### 6. Lookahead Management (Next Hour)
-* **Enable Lookahead Management (next hour)** (`lookahead_enabled`, enabled by default): before cold-starting an idle zone, checks the **next 2 weekly cells (`<= 60 minutes`)** and skips ignition (emitting 1 `Info` alert) if `Off` arrives or `current_temp > (future_target - cold_tolerance)`. **Ignored when the generator is already active for another floor**, never cuts off an already running cycle, and leaves open-window rules untouched.
 
 ---
 

@@ -140,23 +140,23 @@
     "step": {
       "init": {
         "title": "System Settings (Configure Menu)",
-        "description": "All configuration parameters are organized here into 6 direct sections, keeping the Device page clean and weekly hours managed in the Smart Zone Heating sidebar panel.\n\n[📖 Full Manual (Sections 1–6)]({doc_url})",
+        "description": "All configuration parameters are organized here into 5 direct sections, keeping the Device page clean and weekly hours managed in the Smart Zone Heating sidebar panel.\n\n[📖 Full Manual (Sections 1–5)]({doc_url})",
         "menu_options": {
           "general_settings": "1. General, Tolerances, Slot Names & Exclusive Control",
           "generator_cooldown": "2. Heat Generator & Residual Heat Dissipation",
           "power_and_safety": "3. Watt Sensor, Lifecycle & Manual Ignition Safety",
           "zones_select": "4. Zones / Floors (Sensors, Fixed Presets & Windows)",
-          "notifications": "5. Notifications & Alert Level",
-          "lookahead_control": "6. Lookahead Management (Next Hour)"
+          "notifications": "5. Notifications & Alert Level"
         }
       },
       "general_settings": {
         "title": "1. General, Tolerances, Slot Names & Exclusive Control",
-        "description": "Configure the system name, thermostat tolerances, physical switch exclusive protection, and optional custom names for the 4 schedule presets (leave blank for defaults).\n\n[📖 Section 1 Docs — General & Slot Names]({doc_url})",
+        "description": "Configure the system name, thermostat tolerances, 1-hour Lookahead Management, physical switch exclusive protection, and optional custom names for the 4 schedule presets (leave blank for defaults).\n\n[📖 Section 1 Docs — General & Slot Names]({doc_url})",
         "data": {
           "system_name": "System name",
           "cold_tolerance": "Cold tolerance (°C)",
           "hot_tolerance": "Hot tolerance (°C)",
+          "lookahead_enabled": "Enable Lookahead Management (next hour)",
           "exclusive_control": "Exclusive switch control",
           "slot_1_name": "Slot 1 name (optional)",
           "slot_2_name": "Slot 2 name (optional)",
@@ -167,6 +167,7 @@
           "system_name": "Display name for the device and integration in Home Assistant.",
           "cold_tolerance": "Margin below target temperature in °C before turning heating ON (default 0.3 °C).",
           "hot_tolerance": "Margin above target temperature in °C before turning heating OFF (default 0.3 °C).",
+          "lookahead_enabled": "Before starting an idle zone from cold, inspects the next hour (next 2 weekly cells): skips ignition and logs an Info alert if Off arrives or current_temp > (future_target - cold_tolerance). Not used when the generator is already ON for another floor.",
           "exclusive_control": "If enabled, hides managed physical switches and immediately reverts unauthorized manual toggles.",
           "slot_1_name": "Optional custom label for Slot 1 on thermostats and in the Weekly Schedule grid (default: Fascia 1).",
           "slot_2_name": "Optional custom label for Slot 2 on thermostats and in the Weekly Schedule grid (default: Fascia 2).",
@@ -293,16 +294,6 @@
           "notify_repeat_enabled": "Enable periodic reminder notifications as long as an Error or Warning remains unresolved.",
           "notify_error_repeat_minutes": "Interval in minutes to repeat unresolved Error / Problem notifications (default 10 min; set 0 to disable only Error repeats).",
           "notify_warning_repeat_minutes": "Interval in minutes to repeat active Warning notifications (default 30 min; set 0 to disable only Warning repeats)."
-        }
-      },
-      "lookahead_control": {
-        "title": "6. Lookahead Management (Next Hour)",
-        "description": "Avoid wasteful cold starts when the upcoming hour shifts to Off or a lower target that already satisfies the room temperature. Ignored if another floor is already keeping the generator ON.\n\n[📖 Section 6 Docs — Lookahead Management]({doc_url})",
-        "data": {
-          "lookahead_enabled": "Enable Lookahead Management (next hour)"
-        },
-        "data_description": {
-          "lookahead_enabled": "Before starting an idle zone from cold, inspects the next hour (next 2 weekly cells): skips ignition and logs an Info alert if Off arrives or current_temp > (future_target - cold_tolerance). Not used when the stove/generator is already active for another floor."
         }
       }
     }
