@@ -1,64 +1,27 @@
 {
   "config": {
-    "error": {
-      "empty_slot_name": "Slot name cannot be empty.",
-      "reserved_slot_name": "This name is reserved by the system (avoid 'None' or 'Away').",
-      "duplicate_slot_name": "Each schedule slot must have a unique name."
-    },
     "step": {
       "user": {
         "title": "Step 1: Thermostats and Zones Setup",
-        "description": "Set the heating system name, number of thermal zones, cold/hot tolerances, and 4 customizable schedule slots.\n\n[📖 Step 1 Documentation]({doc_url})",
+        "description": "Set the heating system name, number of thermal zones, cold/hot tolerances, and automatic weekly schedule.\n\n[📖 Step 1 Documentation]({doc_url})",
         "data": {
           "system_name": "System name",
           "zone_count": "Number of thermal zones",
           "cold_tolerance": "Cold tolerance (°C)",
           "hot_tolerance": "Hot tolerance (°C)",
-          "schedule_enabled": "Enable automatic 4-slot schedule"
+          "schedule_enabled": "Enable automatic schedule"
         },
         "data_description": {
           "system_name": "Display name for the heating device in Home Assistant.",
           "zone_count": "How many independent zones or floors (zone valves) you want to control.",
           "cold_tolerance": "Degrees °C below target temperature before turning heating ON (default 0.3 °C).",
           "hot_tolerance": "Degrees °C above target temperature before turning heating OFF (default 0.3 °C).",
-          "schedule_enabled": "If enabled, you can customize slot names, enable toggles, and start times in the next step."
-        }
-      },
-      "schedule_hours": {
-        "title": "Step 1b: Schedule Slots (Customizable Slot 1..4)",
-        "description": "Choose which slots to use (all or a subset), set custom names (e.g. Morning, Afternoon, Evening, Night), and configure start times.\n\n[📖 Schedule Slots Documentation]({doc_url})",
-        "data": {
-          "slot_1_enabled": "Enable Slot 1",
-          "slot_1_name": "Slot 1 name",
-          "slot_1_start_time": "Slot 1 start time",
-          "slot_2_enabled": "Enable Slot 2",
-          "slot_2_name": "Slot 2 name",
-          "slot_2_start_time": "Slot 2 start time",
-          "slot_3_enabled": "Enable Slot 3",
-          "slot_3_name": "Slot 3 name",
-          "slot_3_start_time": "Slot 3 start time",
-          "slot_4_enabled": "Enable Slot 4",
-          "slot_4_name": "Slot 4 name",
-          "slot_4_start_time": "Slot 4 start time"
-        },
-        "data_description": {
-          "slot_1_enabled": "Enable or disable Slot 1 in the automatic schedule.",
-          "slot_1_name": "Preset label shown on the thermostat for Slot 1.",
-          "slot_1_start_time": "Start time for Slot 1.",
-          "slot_2_enabled": "Enable or disable Slot 2 in the automatic schedule.",
-          "slot_2_name": "Preset label shown on the thermostat for Slot 2.",
-          "slot_2_start_time": "Start time for Slot 2.",
-          "slot_3_enabled": "Enable or disable Slot 3 in the automatic schedule.",
-          "slot_3_name": "Preset label shown on the thermostat for Slot 3.",
-          "slot_3_start_time": "Start time for Slot 3.",
-          "slot_4_enabled": "Enable or disable Slot 4 in the automatic schedule.",
-          "slot_4_name": "Preset label shown on the thermostat for Slot 4.",
-          "slot_4_start_time": "Start time for Slot 4."
+          "schedule_enabled": "Starts with a default 4-slot weekly schedule (07:00, 13:00, 18:00, 22:00) that you can customize visually in the Smart Zone Heating panel."
         }
       },
       "zone": {
         "title": "Step 2: Zone Thermostat & Windows {zone_num} of {zone_total}",
-        "description": "Slots: 1) {slot_1_info} · 2) {slot_2_info} · 3) {slot_3_info} · 4) {slot_4_info}.\nConfigure the zone valve, temperature sensor, fixed preset temperatures, and window sensors.\n\n[📖 Zone Setup Documentation]({doc_url})",
+        "description": "Presets: 1) {slot_1_info} · 2) {slot_2_info} · 3) {slot_3_info} · 4) {slot_4_info}.\nConfigure the zone valve, temperature sensor, fixed preset temperatures, and window sensors.\n\n[📖 Zone Setup Documentation]({doc_url})",
         "data": {
           "zone_name": "Zone name",
           "valve_entity": "Zone valve switch",
@@ -170,7 +133,6 @@
   },
   "options": {
     "error": {
-      "empty_slot_name": "Slot name cannot be empty.",
       "reserved_slot_name": "This name is reserved by the system (avoid 'None' or 'Away').",
       "duplicate_slot_name": "Each schedule slot must have a unique name.",
       "power_sensor_required": "Select a Watt power sensor or disable Watt power monitoring."
@@ -178,30 +140,37 @@
     "step": {
       "init": {
         "title": "System Settings (Configure Menu)",
-        "description": "All configuration parameters are organized here into 6 direct sections, keeping the Device page clean with only Controls and Diagnostics.\n\n[📖 Full Manual (Sections 1–6)]({doc_url})",
+        "description": "All configuration parameters are organized here into 5 direct sections, keeping the Device page clean and weekly hours managed in the Smart Zone Heating sidebar panel.\n\n[📖 Full Manual (Sections 1–5)]({doc_url})",
         "menu_options": {
-          "general_settings": "1. General, Cold/Hot Tolerances & Exclusive Control",
+          "general_settings": "1. General, Tolerances, Slot Names & Exclusive Control",
           "generator_cooldown": "2. Heat Generator & Residual Heat Dissipation",
           "power_and_safety": "3. Watt Sensor, Lifecycle & Manual Ignition Safety",
-          "schedule_slots": "4. Schedule Slots (Enable, Custom Names & Start Times)",
-          "zones_select": "5. Zones / Floors (Sensors, Fixed Presets & Windows)",
-          "notifications": "6. Notifications & Alert Level"
+          "zones_select": "4. Zones / Floors (Sensors, Fixed Presets & Windows)",
+          "notifications": "5. Notifications & Alert Level"
         }
       },
       "general_settings": {
-        "title": "1. General, Tolerances & Exclusive Control",
-        "description": "Configure the system name, thermostat thermal tolerance thresholds, and physical switch exclusive protection.\n\n[📖 Section 1 Docs — General & Tolerances]({doc_url})",
+        "title": "1. General, Tolerances, Slot Names & Exclusive Control",
+        "description": "Configure the system name, thermostat tolerances, physical switch exclusive protection, and optional custom names for the 4 schedule presets (leave blank for defaults).\n\n[📖 Section 1 Docs — General & Slot Names]({doc_url})",
         "data": {
           "system_name": "System name",
           "cold_tolerance": "Cold tolerance (°C)",
           "hot_tolerance": "Hot tolerance (°C)",
-          "exclusive_control": "Exclusive switch control"
+          "exclusive_control": "Exclusive switch control",
+          "slot_1_name": "Slot 1 name (optional)",
+          "slot_2_name": "Slot 2 name (optional)",
+          "slot_3_name": "Slot 3 name (optional)",
+          "slot_4_name": "Slot 4 name (optional)"
         },
         "data_description": {
           "system_name": "Display name for the device and integration in Home Assistant.",
           "cold_tolerance": "Margin below target temperature in °C before turning heating ON (default 0.3 °C).",
           "hot_tolerance": "Margin above target temperature in °C before turning heating OFF (default 0.3 °C).",
-          "exclusive_control": "If enabled, hides managed physical switches and immediately reverts unauthorized manual toggles."
+          "exclusive_control": "If enabled, hides managed physical switches and immediately reverts unauthorized manual toggles.",
+          "slot_1_name": "Optional custom label for Slot 1 on thermostats and in the Weekly Schedule grid (default: Fascia 1).",
+          "slot_2_name": "Optional custom label for Slot 2 on thermostats and in the Weekly Schedule grid (default: Fascia 2).",
+          "slot_3_name": "Optional custom label for Slot 3 on thermostats and in the Weekly Schedule grid (default: Fascia 3).",
+          "slot_4_name": "Optional custom label for Slot 4 on thermostats and in the Weekly Schedule grid (default: Fascia 4)."
         }
       },
       "generator_cooldown": {
@@ -240,43 +209,9 @@
           "manual_safety_zone_id": "Zone valve to open automatically if manual ignition is detected."
         }
       },
-      "schedule_slots": {
-        "title": "4. Schedule Slots (Customizable Slot 1..4)",
-        "description": "Globally enable the schedule, pick which slots to use (in full or partially), customize slot names, and set start times.\n\n[📖 Section 4 Docs — Schedule Slots]({doc_url})",
-        "data": {
-          "schedule_enabled": "Enable global schedule",
-          "slot_1_enabled": "Enable Slot 1",
-          "slot_1_name": "Slot 1 name",
-          "slot_1_start_time": "Slot 1 start time",
-          "slot_2_enabled": "Enable Slot 2",
-          "slot_2_name": "Slot 2 name",
-          "slot_2_start_time": "Slot 2 start time",
-          "slot_3_enabled": "Enable Slot 3",
-          "slot_3_name": "Slot 3 name",
-          "slot_3_start_time": "Slot 3 start time",
-          "slot_4_enabled": "Enable Slot 4",
-          "slot_4_name": "Slot 4 name",
-          "slot_4_start_time": "Slot 4 start time"
-        },
-        "data_description": {
-          "schedule_enabled": "Enable or disable automatic time-slot transitions.",
-          "slot_1_enabled": "If disabled, Slot 1 is skipped.",
-          "slot_1_name": "Preset label shown on thermostats for Slot 1.",
-          "slot_1_start_time": "Start time for Slot 1.",
-          "slot_2_enabled": "If disabled, Slot 2 is skipped.",
-          "slot_2_name": "Preset label shown on thermostats for Slot 2.",
-          "slot_2_start_time": "Start time for Slot 2.",
-          "slot_3_enabled": "If disabled, Slot 3 is skipped.",
-          "slot_3_name": "Preset label shown on thermostats for Slot 3.",
-          "slot_3_start_time": "Start time for Slot 3.",
-          "slot_4_enabled": "If disabled, Slot 4 is skipped.",
-          "slot_4_name": "Preset label shown on thermostats for Slot 4.",
-          "slot_4_start_time": "Start time for Slot 4."
-        }
-      },
       "zones_select": {
-        "title": "5. Zones / Floors Configuration",
-        "description": "Select the floor or zone to edit its name, valve, temperature sensor, active slots, fixed preset temperatures, and window sensors.\n\n[📖 Section 5 Docs — Zones & Floors]({doc_url})",
+        "title": "4. Zones / Floors Configuration",
+        "description": "Select the floor or zone to edit its name, valve, temperature sensor, fixed preset temperatures, and window sensors, or add/remove floors.\n\n[📖 Section 4 Docs — Zones & Floors]({doc_url})",
         "data": {
           "selected_zone_id": "Select zone / floor"
         },
@@ -285,17 +220,13 @@
         }
       },
       "zone_config": {
-        "title": "5.1 Zone Settings: {zone_name}",
-        "description": "Configured slots — 1) {slot_1_info} · 2) {slot_2_info} · 3) {slot_3_info} · 4) {slot_4_info}.\nConfigure zone hardware, active slots, fixed preset temperatures, and window sensors for this floor.\n\n[📖 Section 5 Docs — Zones, Presets & Windows]({doc_url})",
+        "title": "4.1 Zone Settings: {zone_name}",
+        "description": "Preset names: 1) {slot_1_info} · 2) {slot_2_info} · 3) {slot_3_info} · 4) {slot_4_info}.\nConfigure zone hardware, fixed preset temperatures, and window sensors for this floor (edit weekly hours in the Smart Zone Heating panel).\n\n[📖 Section 4 Docs — Zones, Presets & Windows]({doc_url})",
         "data": {
           "zone_name": "Floor / zone name",
           "valve_entity": "Zone valve switch",
           "temp_sensor": "Room temperature sensor",
           "zone_schedule_enabled": "Enable automatic schedule for this floor",
-          "slot_1_enabled": "Use Slot 1 for this floor",
-          "slot_2_enabled": "Use Slot 2 for this floor",
-          "slot_3_enabled": "Use Slot 3 for this floor",
-          "slot_4_enabled": "Use Slot 4 for this floor",
           "temp_slot_1": "Fixed Slot 1 temperature (°C)",
           "temp_slot_2": "Fixed Slot 2 temperature (°C)",
           "temp_slot_3": "Fixed Slot 3 temperature (°C)",
@@ -310,11 +241,7 @@
           "zone_name": "Display name for this zone / floor.",
           "valve_entity": "Motorized valve switch entity for this zone.",
           "temp_sensor": "Real room temperature sensor driving this floor's thermostat.",
-          "zone_schedule_enabled": "When enabled, this floor follows active time-slot transitions.",
-          "slot_1_enabled": "Enable Slot 1 for this floor.",
-          "slot_2_enabled": "Enable Slot 2 for this floor.",
-          "slot_3_enabled": "Enable Slot 3 for this floor.",
-          "slot_4_enabled": "Enable Slot 4 for this floor.",
+          "zone_schedule_enabled": "When enabled, this floor follows the configured weekly schedule.",
           "temp_slot_1": "Fixed preset temperature for Slot 1 (temporary thermostat adjustments do not overwrite this).",
           "temp_slot_2": "Fixed preset temperature for Slot 2.",
           "temp_slot_3": "Fixed preset temperature for Slot 3.",
@@ -327,8 +254,8 @@
         }
       },
       "zone_add": {
-        "title": "5.2 Add New Floor / Zone",
-        "description": "Configure the valve switch, temperature sensor, 4-slot preset temperatures, and optional window sensors for the new floor.\n\n[📖 Section 5 Docs — Floors / Zones]({doc_url})",
+        "title": "4.2 Add New Floor / Zone",
+        "description": "Configure the valve switch, temperature sensor, 4-slot preset temperatures, and optional window sensors for the new floor.\n\n[📖 Section 4 Docs — Floors / Zones]({doc_url})",
         "data": {
           "zone_name": "Floor / zone name",
           "valve_entity": "Zone valve switch",
@@ -343,15 +270,15 @@
         }
       },
       "zone_remove": {
-        "title": "5.3 Remove Floor / Zone",
-        "description": "Select the floor or zone to remove from this heating system. Its entities will be cleaned up automatically (at least 1 zone must remain).\n\n[📖 Section 5 Docs — Floors / Zones]({doc_url})",
+        "title": "4.3 Remove Floor / Zone",
+        "description": "Select the floor or zone to remove from this heating system. Its entities will be cleaned up automatically (at least 1 zone must remain).\n\n[📖 Section 4 Docs — Floors / Zones]({doc_url})",
         "data": {
           "remove_zone_id": "Floor / zone to remove"
         }
       },
       "notifications": {
-        "title": "6. Notifications & Alert Level",
-        "description": "Choose which Home Assistant service receives [SZH] notifications, set the minimum severity level, and configure automatic repeat intervals until Errors or Warnings are resolved.\n\n[📖 Section 6 Docs — Notifications & Alert Level]({doc_url})",
+        "title": "5. Notifications & Alert Level",
+        "description": "Choose which Home Assistant service receives [SZH] notifications, set the minimum severity level, and configure automatic repeat intervals until Errors or Warnings are resolved.\n\n[📖 Section 5 Docs — Notifications & Alert Level]({doc_url})",
         "data": {
           "notify_service": "Notification service (notify.*)",
           "notify_level": "Minimum notification level",

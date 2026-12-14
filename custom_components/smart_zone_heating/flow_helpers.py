@@ -28,7 +28,6 @@ from .const import (
     CONF_POWER_GRACE_SECONDS,
     CONF_POWER_SENSOR,
     CONF_POWER_THRESHOLD_WATT,
-    CONF_SCHEDULE_ENABLED,
     CONF_SYSTEM_NAME,
     CONF_TARGET_TEMP,
     CONF_TEMP_AWAY,
@@ -61,12 +60,11 @@ from .const import (
     SCHEDULE_SLOTS,
     SLOT_1,
     SLOT_ENABLE_KEYS,
-    SLOT_LEGACY_TIME_KEYS,
     SLOT_NAME_KEYS,
     SLOT_TEMP_KEYS,
     SLOT_TIME_KEYS,
 )
-from .models import read_slot_enabled_from_cfg, read_slot_temp_from_cfg
+from .models import read_slot_temp_from_cfg
 
 CONF_SELECTED_ZONE_ID = "selected_zone_id"
 CONF_EDIT_ANOTHER_ZONE = "edit_another_zone"
@@ -77,10 +75,6 @@ DOC_SECTION_ANCHORS: dict[str, tuple[str, str]] = {
     "user": (
         "wizard-passo-1-configurazione-termostati-e-zone",
         "wizard-step-1-thermostats-and-zones-setup",
-    ),
-    "schedule_hours": (
-        "wizard-passo-1b-fasce-orarie-personalizzabili",
-        "wizard-step-1b-customizable-schedule-slots",
     ),
     "zone": (
         "wizard-passo-2-termostato-e-finestre-di-zona",
@@ -95,12 +89,12 @@ DOC_SECTION_ANCHORS: dict[str, tuple[str, str]] = {
         "wizard-step-4-optional-notifications",
     ),
     "options_init": (
-        "-6-configurazione-impianto-menu-ingranaggio-configura--6-sezioni",
-        "-6-system-configuration-gear-menu-configure--6-sections",
+        "-6-configurazione-impianto-menu-ingranaggio-configura--5-sezioni",
+        "-6-system-configuration-gear-menu-configure--5-sections",
     ),
     "general_settings": (
-        "1-generale-tolleranze-e-controllo-esclusivo",
-        "1-general-tolerances-and-exclusive-control",
+        "1-generale-tolleranze-nomi-fasce-e-controllo-esclusivo",
+        "1-general-tolerances-slot-names-and-exclusive-control",
     ),
     "generator_cooldown": (
         "2-generatore-di-calore-e-smaltimento-residuo",
@@ -110,17 +104,13 @@ DOC_SECTION_ANCHORS: dict[str, tuple[str, str]] = {
         "3-sensore-watt-ciclo-vita-e-accensione-manuale",
         "3-watt-sensor-lifecycle-and-manual-ignition-safety",
     ),
-    "schedule_slots": (
-        "4-fasce-orarie-abilitazione-nomi-e-orari",
-        "4-schedule-slots-enable-custom-names-and-start-times",
-    ),
     "zone_config": (
-        "5-zone-e-piani-sensori-preset-fissi-e-finestre",
-        "5-zones-and-floors-sensors-fixed-presets-and-windows",
+        "4-zone-e-piani-sensori-preset-fissi-e-finestre",
+        "4-zones-and-floors-sensors-fixed-presets-and-windows",
     ),
     "notifications": (
-        "6-notifiche-e-livello-avvisi",
-        "6-notifications-and-alert-level",
+        "5-notifiche-e-livello-avvisi",
+        "5-notifications-and-alert-level",
     ),
 }
 
@@ -266,17 +256,6 @@ def build_notify_service_options(
     return options
 
 
-def resolve_slot_time_default(data: Mapping[str, Any], slot: str) -> str:
-    """Resolve slot start time string with fallback for legacy config keys."""
-    raw = data.get(SLOT_TIME_KEYS[slot])
-    if raw is None:
-        for legacy_key in SLOT_LEGACY_TIME_KEYS[slot]:
-            if (legacy_val := data.get(legacy_key)) is not None:
-                raw = legacy_val
-                break
-    return str(raw or DEFAULT_SLOT_TIMES[slot])
-
-
 def resolve_slot_name_default(data: Mapping[str, Any], slot: str) -> str:
     """Resolve custom slot name with default fallback."""
     raw = str(data.get(SLOT_NAME_KEYS[slot], "") or "").strip()
@@ -284,28 +263,24 @@ def resolve_slot_name_default(data: Mapping[str, Any], slot: str) -> str:
 
 
 def build_slot_placeholders(data: Mapping[str, Any]) -> dict[str, str]:
-    """Build description placeholders summarizing custom slot names, times, and status."""
+    """Build description placeholders summarizing custom slot names."""
     placeholders: dict[str, str] = {}
     for idx, slot in enumerate(SCHEDULE_SLOTS, start=1):
         name = resolve_slot_name_default(data, slot)
-        enabled = read_slot_enabled_from_cfg(data, slot)
-        time_str = resolve_slot_time_default(data, slot)[:5]
-        state_lbl = "ON" if enabled else "OFF"
-        placeholders[f"slot_{idx}_info"] = f"{name} ({time_str}, {state_lbl})"
+        placeholders[f"slot_{idx}_name"] = name
+        placeholders[f"slot_{idx}_info"] = name
     return placeholders
 
 
-def validate_schedule_slots(user_input: Mapping[str, Any]) -> dict[str, str]:
-    """Ensure custom slot names are non-empty, unique, and not reserved preset names."""
+def validate_slot_names(user_input: Mapping[str, Any]) -> dict[str, str]:
+    """Ensure optional custom slot names are unique and not reserved preset names."""
     errors: dict[str, str] = {}
     seen: set[str] = set()
     for slot in SCHEDULE_SLOTS:
         name_key = SLOT_NAME_KEYS[slot]
-        name = str(user_input.get(name_key, "") or "").strip()
-        if not name:
-            errors[name_key] = "empty_slot_name"
-            continue
-        lowered = name.lower()
+        raw = str(user_input.get(name_key, "") or "").strip()
+        effective = raw or DEFAULT_SLOT_NAMES[slot]
+        lowered = effective.lower()
         if lowered in RESERVED_PRESET_NAMES:
             errors[name_key] = "reserved_slot_name"
             continue
@@ -323,26 +298,17 @@ def validate_power_and_safety(user_input: Mapping[str, Any]) -> dict[str, str]:
     return {}
 
 
-def apply_schedule_slots_input(
+def apply_slot_names_input(
     target: dict[str, Any],
     user_input: Mapping[str, Any],
-    include_master_toggle: bool = False,
 ) -> None:
-    """Apply validated schedule slot fields onto a target configuration dict."""
-    if include_master_toggle:
-        target[CONF_SCHEDULE_ENABLED] = bool(
-            user_input.get(CONF_SCHEDULE_ENABLED, True)
-        )
+    """Apply optional custom slot names onto a target configuration dict."""
     for slot in SCHEDULE_SLOTS:
-        target[SLOT_ENABLE_KEYS[slot]] = bool(
-            user_input.get(SLOT_ENABLE_KEYS[slot], True)
-        )
-        target[SLOT_NAME_KEYS[slot]] = str(
-            user_input.get(SLOT_NAME_KEYS[slot], DEFAULT_SLOT_NAMES[slot])
-        ).strip()
-        target[SLOT_TIME_KEYS[slot]] = user_input.get(
-            SLOT_TIME_KEYS[slot], DEFAULT_SLOT_TIMES[slot]
-        )
+        name_key = SLOT_NAME_KEYS[slot]
+        raw = str(user_input.get(name_key, "") or "").strip()
+        target[name_key] = raw or DEFAULT_SLOT_NAMES[slot]
+        target.setdefault(SLOT_ENABLE_KEYS[slot], True)
+        target.setdefault(SLOT_TIME_KEYS[slot], DEFAULT_SLOT_TIMES[slot])
 
 
 def build_zone_dict_from_setup(
@@ -379,28 +345,34 @@ def build_zone_dict_from_setup(
 
 
 def build_general_settings_schema(data: Mapping[str, Any]) -> vol.Schema:
-    """Build OptionsFlow schema for General Settings, Cold/Hot Tolerances, and Exclusive Control."""
+    """Build OptionsFlow schema for General Settings, Cold/Hot Tolerances, Slot Names, and Exclusive Control."""
     tol_sel = tolerance_selector()
-    return vol.Schema(
-        {
-            vol.Required(
-                CONF_SYSTEM_NAME,
-                default=str(data.get(CONF_SYSTEM_NAME, "Riscaldamento Casa")),
-            ): selector.TextSelector(),
-            vol.Required(
-                CONF_COLD_TOLERANCE,
-                default=float(data.get(CONF_COLD_TOLERANCE, DEFAULT_COLD_TOLERANCE)),
-            ): tol_sel,
-            vol.Required(
-                CONF_HOT_TOLERANCE,
-                default=float(data.get(CONF_HOT_TOLERANCE, DEFAULT_HOT_TOLERANCE)),
-            ): tol_sel,
-            vol.Required(
-                CONF_EXCLUSIVE_CONTROL,
-                default=bool(data.get(CONF_EXCLUSIVE_CONTROL, False)),
-            ): selector.BooleanSelector(),
-        }
-    )
+    fields: dict[Any, Any] = {
+        vol.Required(
+            CONF_SYSTEM_NAME,
+            default=str(data.get(CONF_SYSTEM_NAME, "Riscaldamento Casa")),
+        ): selector.TextSelector(),
+        vol.Required(
+            CONF_COLD_TOLERANCE,
+            default=float(data.get(CONF_COLD_TOLERANCE, DEFAULT_COLD_TOLERANCE)),
+        ): tol_sel,
+        vol.Required(
+            CONF_HOT_TOLERANCE,
+            default=float(data.get(CONF_HOT_TOLERANCE, DEFAULT_HOT_TOLERANCE)),
+        ): tol_sel,
+        vol.Required(
+            CONF_EXCLUSIVE_CONTROL,
+            default=bool(data.get(CONF_EXCLUSIVE_CONTROL, False)),
+        ): selector.BooleanSelector(),
+    }
+    for slot in SCHEDULE_SLOTS:
+        fields[
+            vol.Optional(
+                SLOT_NAME_KEYS[slot],
+                description={"suggested_value": resolve_slot_name_default(data, slot)},
+            )
+        ] = selector.TextSelector()
+    return vol.Schema(fields)
 
 
 def build_generator_cooldown_schema(
@@ -614,7 +586,8 @@ def apply_zone_config_input(
     for slot in SCHEDULE_SLOTS:
         enable_key = SLOT_ENABLE_KEYS[slot]
         temp_key = SLOT_TEMP_KEYS[slot]
-        updated[enable_key] = bool(user_input.get(enable_key, True))
+        if enable_key in user_input:
+            updated[enable_key] = bool(user_input[enable_key])
         updated[temp_key] = float(user_input.get(temp_key, DEFAULT_SLOT_TEMPS[slot]))
 
     updated[CONF_TEMP_AWAY] = float(
@@ -662,38 +635,6 @@ def apply_notifications_input(
             )
         ),
     )
-
-
-def build_schedule_slots_schema(
-    data: Mapping[str, Any], include_master_toggle: bool = False
-) -> vol.Schema:
-    """Build schema for the 4 customizable schedule slots (toggle, custom name, start time)."""
-    fields: dict[Any, Any] = {}
-    if include_master_toggle:
-        fields[
-            vol.Required(
-                CONF_SCHEDULE_ENABLED,
-                default=bool(data.get(CONF_SCHEDULE_ENABLED, True)),
-            )
-        ] = selector.BooleanSelector()
-
-    for slot in SCHEDULE_SLOTS:
-        fields[
-            vol.Required(
-                SLOT_ENABLE_KEYS[slot], default=read_slot_enabled_from_cfg(data, slot)
-            )
-        ] = selector.BooleanSelector()
-        fields[
-            vol.Required(
-                SLOT_NAME_KEYS[slot], default=resolve_slot_name_default(data, slot)
-            )
-        ] = selector.TextSelector()
-        fields[
-            vol.Required(
-                SLOT_TIME_KEYS[slot], default=resolve_slot_time_default(data, slot)
-            )
-        ] = selector.TimeSelector()
-    return vol.Schema(fields)
 
 
 def build_zone_setup_schema(
@@ -762,13 +703,6 @@ def build_zone_config_schema(
             default=bool(zone_data.get(CONF_ZONE_SCHEDULE_ENABLED, True)),
         ): selector.BooleanSelector(),
     }
-    for slot in SCHEDULE_SLOTS:
-        fields[
-            vol.Required(
-                SLOT_ENABLE_KEYS[slot],
-                default=read_slot_enabled_from_cfg(zone_data, slot),
-            )
-        ] = selector.BooleanSelector()
 
     for slot in SCHEDULE_SLOTS:
         fields[

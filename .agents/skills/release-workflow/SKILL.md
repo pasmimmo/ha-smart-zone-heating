@@ -31,9 +31,10 @@ Run all local checks after the final edit:
 ```powershell
 docker compose -f .dev-tools/docker-compose.test.yml run --rm test-runner
 docker run --rm -v "${PWD}:/workspace" -w /workspace szh-dev-test-runner:2026.12.2 ruff check --config .ruff.toml custom_components/smart_zone_heating
+docker run --rm -v "${PWD}:/github/workspace" -e INPUT_PATH=/github/workspace ghcr.io/home-assistant/hassfest
 ```
 
-Verify JSON validity on `manifest.json`, `hacs.json`, `strings.json`, and `translations/*.json`, commit with SSH signing, and `git push origin develop`.
+Check local VS Code SonarLint (Connected Mode bound via `.vscode/settings.json` to `pasmimmo_ha-smart-zone-heating`) plus JSON validity on `manifest.json`, `hacs.json`, `strings.json`, and `translations/*.json`, commit with SSH signing, and `git push origin develop`.
 
 ## 4. Open PR & Verify All CI / SonarCloud Gates
 

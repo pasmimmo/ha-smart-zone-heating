@@ -14,3 +14,7 @@ __pycache__/
 .DS_Store
 Thumbs.db
 *.zip
+
+# Keep VS Code SonarLint Connected Mode binding, ignore local workspace state
+.vscode/*
+!.vscode/settings.json

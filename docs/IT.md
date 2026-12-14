@@ -11,7 +11,7 @@
 3. [Installazione (HACS e Manuale)](#-3-installazione-hacs-e-manuale)
 4. [Wizard di Prima Configurazione](#-4-wizard-di-prima-configurazione)
 5. [Guida alla Pagina Dispositivo (`Controlli` e `Diagnostica`)](#-5-guida-alla-pagina-dispositivo-controlli-e-diagnostica)
-6. [Configurazione Impianto (Menu Ingranaggio `Configura` — 6 Sezioni)](#-6-configurazione-impianto-menu-ingranaggio-configura--6-sezioni)
+6. [Configurazione Impianto (Menu Ingranaggio `Configura` — 5 Sezioni)](#-6-configurazione-impianto-menu-ingranaggio-configura--5-sezioni)
 7. [Controllo Esclusivo degli Switch](#-7-controllo-esclusivo-degli-switch)
 8. [Registro Attività (Logbook) e Sistema di Notifiche](#-8-registro-attività-logbook-e-sistema-di-notifiche)
 9. [Sviluppo, Modifica e Test in Locale](#-9-sviluppo-modifica-e-test-in-locale)
@@ -199,10 +199,7 @@ Vai in **Impostazioni $\rightarrow$ Dispositivi e servizi $\rightarrow$ Aggiungi
 * **Nome dell'impianto** (es. *Riscaldamento Casa*).
 * **Numero di zone termiche** ($1 \dots 10$).
 * **Tolleranza al freddo (°C)** e **Tolleranza al caldo (°C)** (`0.0 °C`–`2.0 °C`, passo `0.1 °C`, default `0.3 °C`).
-* **Abilita programmazione oraria a 4 fasce** (se attivo, apre il **Passo 1b**).
-
-### Wizard Passo 1b: Fasce Orarie Personalizzabili
-* Personalizza attivazione (anche parziale), **nome** e **orario di inizio** di **Fascia 1..4**.
+* **Abilita programmazione oraria automatica** (parte con i valori predefiniti `07:00`, `13:00`, `18:00`, `22:00` personalizzabili in seguito dal pannello laterale **Smart Zone Heating**).
 
 ### Wizard Passo 2: Termostato e Finestre di Zona
 Ripetuto per ogni zona ($1 \dots N$):
@@ -232,7 +229,9 @@ Aprendo **Impostazioni $\rightarrow$ Dispositivi e servizi $\rightarrow$ Smart Z
 3. **`[SZH] Fuori Casa` (`switch`)**
    * Attiva con un solo clic il profilo **Fuori Casa** su tutte le zone; spegnendolo riporta tutte le zone alla fascia oraria corrente.
 4. **`[SZH] Programmazione Oraria` (`switch`)**
-   * Abilita o disabilita il cambio automatico di temperatura. Per la vista settimanale visiva (`Ore × Giorni`, blocchi da `30 min` per piano con preset `Fascia 1..4`, `Fuori Casa` o `Spento`), apri il pannello laterale **Smart Zone Heating** oppure inserisci in dashboard la card **`custom:szh-schedule-card`** auto-registrata (i nomi delle fasce e gli orari base restano regolabili anche dal menu ingranaggio **Configura**).
+   * Abilita o disabilita il cambio automatico di temperatura. Per gestire visivamente la settimana e controllare l'intero impianto a colpo d'occhio, apri il pannello laterale **Smart Zone Heating** organizzato in 2 tab:
+     * **Tab `Panoramica` (Overview):** mostra lo stato live del generatore e i Watt, gli interruttori rapidi (*Abilita Termostati*, *Fuori Casa*, *Programmazione Oraria*), eventuali avvisi sensori e una card interattiva per ciascun piano (`+/- 0.5°C`, preset rapidi, `HEAT/OFF`, stato valvola e finestre).
+     * **Tab `Programmazione` (Weekly Schedule):** matrice visiva `Ore × Giorni` (blocchi da `30 min` per piano) con pennello `Fascia 1..4`, `Fuori Casa` o `Spento`, oppure inseribile in dashboard tramite la card **`custom:szh-schedule-card`** auto-registrata *(supporta anche `view: overview`)*.
 
 ---
 
@@ -253,15 +252,16 @@ Aprendo **Impostazioni $\rightarrow$ Dispositivi e servizi $\rightarrow$ Smart Z
 
 ---
 
-## ⚙️ 6. Configurazione Impianto (Menu Ingranaggio `Configura` — 6 Sezioni)
+## ⚙️ 6. Configurazione Impianto (Menu Ingranaggio `Configura` — 5 Sezioni)
 
-Cliccando sull'icona dell'**ingranaggio (`Configura`)** nella pagina del dispositivo si apre un menu diretto a **6 sezioni indipendenti** (accesso in un clic senza percorsi a cascata):
+Cliccando sull'icona dell'**ingranaggio (`Configura`)** nella pagina del dispositivo si apre un menu diretto a **5 sezioni indipendenti** (accesso in un clic senza percorsi a cascata):
 
-### 1. Generale, Tolleranze e Controllo Esclusivo
+### 1. Generale, Tolleranze, Nomi Fasce e Controllo Esclusivo
 * **Nome dell'impianto** (`system_name`): rinomina dispositivo e titolo dell'integrazione in Home Assistant.
 * **Tolleranza freddo (°C)** (`cold_tolerance`, `0.0`–`2.0 °C`, passo `0.1`, default `0.3 °C`): scarto sotto il target prima di avviare la richiesta di calore.
 * **Tolleranza caldo (°C)** (`hot_tolerance`, `0.0`–`2.0 °C`, passo `0.1`, default `0.3 °C`): scarto sopra il target oltre il quale fermare la richiesta di calore.
 * **Controllo esclusivo degli switch** (`exclusive_control`): se attivo, nasconde gli switch fisici gestiti e annulla istantaneamente eventuali modifiche manuali non conformi.
+* **Nome Fascia 1..4 (opzionale)** (`slot_1_name`..`slot_4_name`): etichette opzionali mostrate sui termostati e nella griglia settimanale (lasciando vuoto ripristina il default `Fascia 1..4`).
 
 ### 2. Generatore di Calore e Smaltimento Residuo
 * **Generatore di calore comune** (`heater_entity`): seleziona lo switch (contatto pulito / relè) che comanda il generatore di calore.
@@ -277,17 +277,13 @@ Cliccando sull'icona dell'**ingranaggio (`Configura`)** nella pagina del disposi
 * **Attiva rilevamento accensione manuale** (`manual_safety_enabled`): apre automaticamente una valvola di sicurezza e invia un `Warning` se rileva consumo oltre soglia a termostati spenti.
 * **Valvola di sicurezza accensione manuale** (`manual_safety_zone_id`): valvola da aprire in caso di accensione manuale (può coincidere o differire da quella di smaltimento).
 
-### 4. Fasce Orarie (Abilitazione, Nomi e Orari)
-* **Abilita programmazione oraria globale** (`schedule_enabled`).
-* Per ciascuna delle 4 fasce (**Fascia 1..4**): interruttore di abilitazione (usabili anche solo in parte), **nome personalizzato** (mostrato come preset sui termostati) e **ora di inizio**.
-
-### 5. Zone e Piani (Sensori, Preset Fissi e Finestre)
+### 4. Zone e Piani (Sensori, Preset Fissi e Finestre)
 Seleziona la zona/piano da modificare oppure scegli **`➕ Aggiungi nuovo piano / zona`** / **`🗑️ Rimuovi un piano / zona`** (con pulizia automatica delle entità e riallineamento delle valvole di smaltimento/sicurezza):
 * **Hardware zona:** **Nome del piano/zona**, **Switch valvola di zona** e **Sensore di temperatura ambiente** (con filtro automatico che esclude i sensori diagnostici di SZH).
-* **Programmazione & Preset Fissi:** abilitazione programmazione sul piano, interruttori per singola fascia (`Fascia 1..4`) e temperature fisse di ciascuna fascia + `Fuori Casa` (usate sia dai preset termostato sia dal pannello settimanale **Smart Zone Heating**).
+* **Programmazione & Preset Fissi:** abilitazione programmazione sul piano e temperature fisse di ciascuna fascia (`Fascia 1..4` + `Fuori Casa`, condivise con i preset del termostato e con il pannello settimanale **Smart Zone Heating**).
 * **Gruppo Finestre:** abilitazione controllo finestre, selezione multipla dei `binary_sensor` finestra/porta e **ritardo spegnimento a riscaldamento acceso** (default `30 min`).
 
-### 6. Notifiche e Livello Avvisi
+### 5. Notifiche e Livello Avvisi
 * **Servizio notifiche (`notify.*`)** (`notify_service`): seleziona il destinatario delle notifiche (es. app mobile o `notify.persistent_notification`) oppure `Off / None`.
 * **Livello minimo notifiche** (`notify_level`): scegli tra **Disabilitate (`Off`)**, **Solo Errori (`Error`)**, **Warning + Errori**, **Info + Warning + Errori** (accensioni/spegnimenti/cambi fascia/ripristino finestre) e **Tutti gli eventi (`Debug`)**.
 * **Ripeti notifiche finché non risolte** (`notify_repeat_enabled`, default attivo): abilita l'invio periodico di promemoria finché un evento critico resta aperto.

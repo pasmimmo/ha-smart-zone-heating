@@ -1,64 +1,27 @@
 {
   "config": {
-    "error": {
-      "empty_slot_name": "Il nome della fascia non può essere vuoto.",
-      "reserved_slot_name": "Questo nome è riservato dal sistema (usa un nome diverso da 'Nessuno' o 'Fuori Casa').",
-      "duplicate_slot_name": "Ogni fascia deve avere un nome univoco."
-    },
     "step": {
       "user": {
         "title": "Passo 1: Configurazione Termostati e Zone",
-        "description": "Imposta il nome dell'impianto, il numero di zone termiche, le tolleranze caldo/freddo e la programmazione automatica a 4 fasce personalizzabili.\n\n[📖 Guida Passo 1]({doc_url})",
+        "description": "Imposta il nome dell'impianto, il numero di zone termiche, le tolleranze caldo/freddo e la programmazione settimanale automatica.\n\n[📖 Guida Passo 1]({doc_url})",
         "data": {
           "system_name": "Nome dell'impianto",
           "zone_count": "Numero di zone termiche",
           "cold_tolerance": "Tolleranza freddo (°C)",
           "hot_tolerance": "Tolleranza caldo (°C)",
-          "schedule_enabled": "Abilita programmazione oraria a 4 fasce"
+          "schedule_enabled": "Abilita programmazione oraria automatica"
         },
         "data_description": {
           "system_name": "Nome identificativo del dispositivo in Home Assistant.",
           "zone_count": "Quante zone o piani (valvole indipendenti) vuoi gestire.",
           "cold_tolerance": "Scarto in °C sotto il target prima di accendere il riscaldamento (default 0.3 °C).",
           "hot_tolerance": "Scarto in °C sopra il target prima di spegnere il riscaldamento (default 0.3 °C).",
-          "schedule_enabled": "Se attivo, nel passo successivo potrai personalizzare nome, attivazione e orario delle 4 fasce."
-        }
-      },
-      "schedule_hours": {
-        "title": "Passo 1b: Fasce Orarie (Fascia 1..4 Personalizzabili)",
-        "description": "Scegli quali fasce usare (anche solo in parte), assegna un nome personalizzato (es. Mattina, Pomeriggio, Sera, Notte) e imposta l'orario di inizio.\n\n[📖 Guida Fasce Orarie]({doc_url})",
-        "data": {
-          "slot_1_enabled": "Abilita Fascia 1",
-          "slot_1_name": "Nome Fascia 1",
-          "slot_1_start_time": "Ora inizio Fascia 1",
-          "slot_2_enabled": "Abilita Fascia 2",
-          "slot_2_name": "Nome Fascia 2",
-          "slot_2_start_time": "Ora inizio Fascia 2",
-          "slot_3_enabled": "Abilita Fascia 3",
-          "slot_3_name": "Nome Fascia 3",
-          "slot_3_start_time": "Ora inizio Fascia 3",
-          "slot_4_enabled": "Abilita Fascia 4",
-          "slot_4_name": "Nome Fascia 4",
-          "slot_4_start_time": "Ora inizio Fascia 4"
-        },
-        "data_description": {
-          "slot_1_enabled": "Attiva o disattiva la Fascia 1 nella programmazione automatica.",
-          "slot_1_name": "Nome visualizzato sul termostato per la Fascia 1.",
-          "slot_1_start_time": "Orario di inizio della Fascia 1.",
-          "slot_2_enabled": "Attiva o disattiva la Fascia 2 nella programmazione automatica.",
-          "slot_2_name": "Nome visualizzato sul termostato per la Fascia 2.",
-          "slot_2_start_time": "Orario di inizio della Fascia 2.",
-          "slot_3_enabled": "Attiva o disattiva la Fascia 3 nella programmazione automatica.",
-          "slot_3_name": "Nome visualizzato sul termostato per la Fascia 3.",
-          "slot_3_start_time": "Orario di inizio della Fascia 3.",
-          "slot_4_enabled": "Attiva o disattiva la Fascia 4 nella programmazione automatica.",
-          "slot_4_name": "Nome visualizzato sul termostato per la Fascia 4.",
-          "slot_4_start_time": "Orario di inizio della Fascia 4."
+          "schedule_enabled": "Parte con una programmazione predefinita a 4 fasce (07:00, 13:00, 18:00, 22:00) personalizzabile graficamente dal pannello Smart Zone Heating."
         }
       },
       "zone": {
         "title": "Passo 2: Termostato e Finestre Zona {zone_num} di {zone_total}",
-        "description": "Fasce: 1) {slot_1_info} · 2) {slot_2_info} · 3) {slot_3_info} · 4) {slot_4_info}.\nConfigura valvola, sensore di temperatura, temperature fisse e sensori finestre.\n\n[📖 Guida Configurazione Zona]({doc_url})",
+        "description": "Nomi fasce: 1) {slot_1_info} · 2) {slot_2_info} · 3) {slot_3_info} · 4) {slot_4_info}.\nConfigura valvola, sensore di temperatura, temperature fisse e sensori finestre.\n\n[📖 Guida Configurazione Zona]({doc_url})",
         "data": {
           "zone_name": "Nome della zona",
           "valve_entity": "Switch valvola di zona",
@@ -170,7 +133,6 @@
   },
   "options": {
     "error": {
-      "empty_slot_name": "Il nome della fascia non può essere vuoto.",
       "reserved_slot_name": "Questo nome è riservato dal sistema (usa un nome diverso da 'Nessuno' o 'Fuori Casa').",
       "duplicate_slot_name": "Ogni fascia deve avere un nome univoco.",
       "power_sensor_required": "Seleziona un sensore di potenza in Watt oppure disattiva la stima via Watt."
@@ -178,30 +140,37 @@
     "step": {
       "init": {
         "title": "Configurazione Impianto (Ingranaggio)",
-        "description": "Tutte le impostazioni dell'impianto sono raccolte qui in 6 sezioni dirette, per mantenere la pagina Dispositivo pulita con soli Controlli e Diagnostica.\n\n[📖 Manuale Completo (Sezioni 1–6)]({doc_url})",
+        "description": "Tutte le impostazioni dell'impianto sono raccolte qui in 5 sezioni dirette; gli orari settimanali si gestiscono graficamente dal pannello laterale Smart Zone Heating.\n\n[📖 Manuale Completo (Sezioni 1–5)]({doc_url})",
         "menu_options": {
-          "general_settings": "1. Generale, Tolleranze Caldo/Freddo e Controllo Esclusivo",
+          "general_settings": "1. Generale, Tolleranze, Nomi Fasce e Controllo Esclusivo",
           "generator_cooldown": "2. Generatore di Calore e Smaltimento Residuo",
           "power_and_safety": "3. Sensore Watt, Ciclo Vita e Accensione Manuale",
-          "schedule_slots": "4. Fasce Orarie (Abilitazione, Nomi e Orari)",
-          "zones_select": "5. Zone / Piani (Sensori, Preset Fissi e Finestre)",
-          "notifications": "6. Notifiche e Livello Avvisi"
+          "zones_select": "4. Zone / Piani (Sensori, Preset Fissi e Finestre)",
+          "notifications": "5. Notifiche e Livello Avvisi"
         }
       },
       "general_settings": {
-        "title": "1. Generale, Tolleranze e Controllo Esclusivo",
-        "description": "Configura il nome del dispositivo, le soglie di tolleranza termica dei termostati e la protezione esclusiva degli switch fisici.\n\n[📖 Documentazione Sezione 1 — Generale e Tolleranze]({doc_url})",
+        "title": "1. Generale, Tolleranze, Nomi Fasce e Controllo Esclusivo",
+        "description": "Configura nome dell'impianto, soglie di tolleranza termica, controllo esclusivo e i nomi opzionali delle 4 fasce (lascia vuoto per il nome predefinito).\n\n[📖 Documentazione Sezione 1 — Generale e Nomi Fasce]({doc_url})",
         "data": {
           "system_name": "Nome dell'impianto",
           "cold_tolerance": "Tolleranza freddo (°C)",
           "hot_tolerance": "Tolleranza caldo (°C)",
-          "exclusive_control": "Controllo esclusivo degli switch"
+          "exclusive_control": "Controllo esclusivo degli switch",
+          "slot_1_name": "Nome Fascia 1 (opzionale)",
+          "slot_2_name": "Nome Fascia 2 (opzionale)",
+          "slot_3_name": "Nome Fascia 3 (opzionale)",
+          "slot_4_name": "Nome Fascia 4 (opzionale)"
         },
         "data_description": {
           "system_name": "Nome visualizzato per dispositivo e integrazione in Home Assistant.",
           "cold_tolerance": "Margine sotto il target in °C prima di avviare la richiesta di calore (default 0.3 °C).",
           "hot_tolerance": "Margine sopra il target in °C oltre il quale fermare la richiesta di calore (default 0.3 °C).",
-          "exclusive_control": "Se attivo, nasconde gli switch fisici gestiti e annulla eventuali accensioni/spegnimenti manuali non conformi."
+          "exclusive_control": "Se attivo, nasconde gli switch fisici gestiti e annulla eventuali accensioni/spegnimenti manuali non conformi.",
+          "slot_1_name": "Etichetta opzionale per la Fascia 1 su termostati e griglia settimanale (default: Fascia 1).",
+          "slot_2_name": "Etichetta opzionale per la Fascia 2 su termostati e griglia settimanale (default: Fascia 2).",
+          "slot_3_name": "Etichetta opzionale per la Fascia 3 su termostati e griglia settimanale (default: Fascia 3).",
+          "slot_4_name": "Etichetta opzionale per la Fascia 4 su termostati e griglia settimanale (default: Fascia 4)."
         }
       },
       "generator_cooldown": {
@@ -240,43 +209,9 @@
           "manual_safety_zone_id": "Valvola di zona da aprire automaticamente in caso di accensione manuale."
         }
       },
-      "schedule_slots": {
-        "title": "4. Fasce Orarie (Fascia 1..4 Personalizzabili)",
-        "description": "Abilita globalmente la programmazione oraria, scegli quali fasce usare (anche solo in parte), personalizza i nomi e imposta gli orari di inizio.\n\n[📖 Documentazione Sezione 4 — Fasce Orarie]({doc_url})",
-        "data": {
-          "schedule_enabled": "Abilita programmazione oraria globale",
-          "slot_1_enabled": "Abilita Fascia 1",
-          "slot_1_name": "Nome Fascia 1",
-          "slot_1_start_time": "Ora inizio Fascia 1",
-          "slot_2_enabled": "Abilita Fascia 2",
-          "slot_2_name": "Nome Fascia 2",
-          "slot_2_start_time": "Ora inizio Fascia 2",
-          "slot_3_enabled": "Abilita Fascia 3",
-          "slot_3_name": "Nome Fascia 3",
-          "slot_3_start_time": "Ora inizio Fascia 3",
-          "slot_4_enabled": "Abilita Fascia 4",
-          "slot_4_name": "Nome Fascia 4",
-          "slot_4_start_time": "Ora inizio Fascia 4"
-        },
-        "data_description": {
-          "schedule_enabled": "Attiva o disattiva il cambio automatico delle fasce orarie.",
-          "slot_1_enabled": "Se disattivata, la Fascia 1 viene saltata.",
-          "slot_1_name": "Nome visualizzato sul termostato per la Fascia 1.",
-          "slot_1_start_time": "Orario di inizio della Fascia 1.",
-          "slot_2_enabled": "Se disattivata, la Fascia 2 viene saltata.",
-          "slot_2_name": "Nome visualizzato sul termostato per la Fascia 2.",
-          "slot_2_start_time": "Orario di inizio della Fascia 2.",
-          "slot_3_enabled": "Se disattivata, la Fascia 3 viene saltata.",
-          "slot_3_name": "Nome visualizzato sul termostato per la Fascia 3.",
-          "slot_3_start_time": "Orario di inizio della Fascia 3.",
-          "slot_4_enabled": "Se disattivata, la Fascia 4 viene saltata.",
-          "slot_4_name": "Nome visualizzato sul termostato per la Fascia 4.",
-          "slot_4_start_time": "Orario di inizio della Fascia 4."
-        }
-      },
       "zones_select": {
-        "title": "5. Configurazione Zone / Piani",
-        "description": "Scegli il piano o la zona di cui vuoi modificare nome, valvola, sensore di temperatura, fasce, preset e finestre.\n\n[📖 Documentazione Sezione 5 — Zone e Piani]({doc_url})",
+        "title": "4. Configurazione Zone / Piani",
+        "description": "Scegli il piano o la zona di cui vuoi modificare nome, valvola, sensore di temperatura, preset e finestre, oppure aggiungi/rimuovi piani.\n\n[📖 Documentazione Sezione 4 — Zone e Piani]({doc_url})",
         "data": {
           "selected_zone_id": "Seleziona zona / piano"
         },
@@ -285,17 +220,13 @@
         }
       },
       "zone_config": {
-        "title": "5.1 Impostazioni Zona: {zone_name}",
-        "description": "Fasce configurate — 1) {slot_1_info} · 2) {slot_2_info} · 3) {slot_3_info} · 4) {slot_4_info}.\nConfigura hardware della zona, fasce attive, temperature fisse e gruppo sensori finestre.\n\n[📖 Documentazione Sezione 5 — Zone, Preset e Finestre]({doc_url})",
+        "title": "4.1 Impostazioni Zona: {zone_name}",
+        "description": "Nomi fasce — 1) {slot_1_info} · 2) {slot_2_info} · 3) {slot_3_info} · 4) {slot_4_info}.\nConfigura hardware della zona, temperature fisse e gruppo sensori finestre (gli orari settimanali si modificano dal pannello Smart Zone Heating).\n\n[📖 Documentazione Sezione 4 — Zone, Preset e Finestre]({doc_url})",
         "data": {
           "zone_name": "Nome del piano / zona",
           "valve_entity": "Switch valvola di zona",
           "temp_sensor": "Sensore di temperatura ambiente",
           "zone_schedule_enabled": "Abilita programmazione oraria su questo piano",
-          "slot_1_enabled": "Usa Fascia 1 su questo piano",
-          "slot_2_enabled": "Usa Fascia 2 su questo piano",
-          "slot_3_enabled": "Usa Fascia 3 su questo piano",
-          "slot_4_enabled": "Usa Fascia 4 su questo piano",
           "temp_slot_1": "Temperatura fissa Fascia 1 (°C)",
           "temp_slot_2": "Temperatura fissa Fascia 2 (°C)",
           "temp_slot_3": "Temperatura fissa Fascia 3 (°C)",
@@ -310,11 +241,7 @@
           "zone_name": "Nome visualizzato per questa zona / piano.",
           "valve_entity": "Switch dell'elettrovalvola di questa zona.",
           "temp_sensor": "Sensore di temperatura reale che guida il termostato di questo piano.",
-          "zone_schedule_enabled": "Se attivo, questo piano segue automaticamente le fasce orarie abilitate.",
-          "slot_1_enabled": "Abilita la Fascia 1 per questo piano.",
-          "slot_2_enabled": "Abilita la Fascia 2 per questo piano.",
-          "slot_3_enabled": "Abilita la Fascia 3 per questo piano.",
-          "slot_4_enabled": "Abilita la Fascia 4 per questo piano.",
+          "zone_schedule_enabled": "Se attivo, questo piano segue la programmazione settimanale.",
           "temp_slot_1": "Temperatura preimpostata per la Fascia 1 (non viene sovrascritta da cambi temporanei sul termostato).",
           "temp_slot_2": "Temperatura preimpostata per la Fascia 2.",
           "temp_slot_3": "Temperatura preimpostata per la Fascia 3.",
@@ -327,8 +254,8 @@
         }
       },
       "zone_add": {
-        "title": "5.2 Aggiungi Nuovo Piano / Zona",
-        "description": "Configura i sensori, la valvola di zona, le temperature delle 4 fasce e le eventuali finestre per il nuovo piano.\n\n[📖 Documentazione Sezione 5 — Zone / Piani]({doc_url})",
+        "title": "4.2 Aggiungi Nuovo Piano / Zona",
+        "description": "Configura i sensori, la valvola di zona, le temperature delle 4 fasce e le eventuali finestre per il nuovo piano.\n\n[📖 Documentazione Sezione 4 — Zone / Piani]({doc_url})",
         "data": {
           "zone_name": "Nome del piano / zona",
           "valve_entity": "Switch valvola di zona",
@@ -343,15 +270,15 @@
         }
       },
       "zone_remove": {
-        "title": "5.3 Rimuovi Piano / Zona",
-        "description": "Seleziona il piano o la zona da rimuovere dall'impianto. Le entità associate saranno pulite automaticamente (almeno 1 zona resta obbligatoria).\n\n[📖 Documentazione Sezione 5 — Zone / Piani]({doc_url})",
+        "title": "4.3 Rimuovi Piano / Zona",
+        "description": "Seleziona il piano o la zona da rimuovere dall'impianto. Le entità associate saranno pulite automaticamente (almeno 1 zona resta obbligatoria).\n\n[📖 Documentazione Sezione 4 — Zone / Piani]({doc_url})",
         "data": {
           "remove_zone_id": "Piano / zona da rimuovere"
         }
       },
       "notifications": {
-        "title": "6. Notifiche e Livello Avvisi",
-        "description": "Scegli su quale servizio Home Assistant inviare le notifiche [SZH], il livello minimo e la ripetizione automatica finché un Errore o Warning non viene risolto.\n\n[📖 Documentazione Sezione 6 — Notifiche e Livello]({doc_url})",
+        "title": "5. Notifiche e Livello Avvisi",
+        "description": "Scegli su quale servizio Home Assistant inviare le notifiche [SZH], il livello minimo e la ripetizione automatica finché un Errore o Warning non viene risolto.\n\n[📖 Documentazione Sezione 5 — Notifiche e Livello]({doc_url})",
         "data": {
           "notify_service": "Servizio notifiche (notify.*)",
           "notify_level": "Livello minimo notifiche",

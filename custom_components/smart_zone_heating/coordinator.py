@@ -818,6 +818,15 @@ class SmartZoneHeatingCoordinator:
         state = self.hass.states.get(entity_id)
         return state is not None and state.state == STATE_ON
 
+    @property
+    def is_heater_on(self) -> bool:
+        """Return True if the common heat generator switch is currently ON."""
+        return self._is_entity_on(self.heater_entity)
+
+    def is_zone_valve_on(self, zone: ZoneRuntimeState) -> bool:
+        """Return True if the given zone's motorized valve switch is currently ON."""
+        return self._is_entity_on(zone.valve_entity)
+
     def has_open_window(self, zone: ZoneRuntimeState) -> bool:
         """Return True if window control is enabled for zone and at least one window is open."""
         if not zone.window_enabled or not zone.window_sensors:

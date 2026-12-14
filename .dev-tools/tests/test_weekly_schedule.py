@@ -211,7 +211,14 @@ async def test_websocket_weekly_schedule_api(
     assert payload["entry_id"] == entry.entry_id
     assert payload["current_weekday"] == expected_day
     assert payload["current_slot_index"] == expected_idx
+    assert payload["master_enabled"] is True
+    assert isinstance(payload["heater_on"], bool)
+    assert payload["entity_ids"]["master_switch"] is not None
+    assert payload["tracked_entity_ids"]
     assert len(payload["zones"]) == 2
+    assert payload["zones"][0]["climate_entity_id"] is not None
+    assert isinstance(payload["zones"][0]["valve_on"], bool)
+    assert payload["zones"][0]["window_timer_minutes_left"] == 0
     assert payload["zones"][0]["has_custom_weekly"] is False
 
     # Paint a custom week on the CURRENT day/slot and apply to all zones

@@ -6,20 +6,21 @@
 
 ## 🚀 Roadmap v2.0.0
 
-### Milestone 1 — Visual Weekly Schedule (`Ore × Giorni`, 30-min, Per-Zona, Panel + Lovelace Card)
+### Milestone 1 — Dual-Tab Sidebar Panel (`Overview` + `Weekly Schedule`) & Config Streamlining
 - [x] **1.1 Backend Model & Migration (`const.py`, `models.py`, `coordinator.py`)**:
   - `WEEKDAYS` (`mon`..`sun`), 48 half-hour slots/day (`00:00..23:30`), canonical values (`slot_1`..`slot_4`, `away`, `off`).
-  - Automatic migration helper generating `weekly_schedule` from legacy/v1.2.0 4-slot times so upgrades remain seamless.
+  - Automatic migration helper generating `weekly_schedule` from legacy/default 4-slot times (`07:00`, `13:00`, `18:00`, `22:00`) so upgrades & fresh setups remain seamless.
   - Coordinator weekly evaluation with continuous-block temporary override preservation (`PRESET_NONE`) and `schedule_paused_hvac` for `"off"` blocks.
-- [x] **1.2 WebSocket API & Frontend Registration (`websocket_api.py`, `__init__.py`, `manifest.json`)**:
-  - Commands `smart_zone_heating/get_schedule`, `smart_zone_heating/set_schedule`, `smart_zone_heating/set_schedule_enabled`.
-  - Static serving (`/smart_zone_heating_static`) via `StaticPathConfig`, `add_extra_js_url`, and sidebar panel via `panel_custom.async_register_panel`.
-- [x] **1.3 Vanilla ES-Module UI (`frontend/szh-schedule-card.js`)**:
-  - Shared Web Component (`<szh-schedule-panel>` sidebar + `<szh-schedule-card>` dashboard card with visual Card Picker metadata).
-  - Zone selector tabs, colored preset palette (`Fascia 1..4` + `Fuori Casa` + `Spento`), 7×48 pointer click/drag painting, Feriali/Weekend/Copy/Apply-All shortcuts, dirty state & save/discard, current slot highlight, EN/IT UI, HA dark/light theme support, and XSS-safe DOM construction.
-- [x] **1.4 Weekly Schedule Tests & Live Sandbox Verification**:
-  - Full `pytest` coverage (`test_weekly_schedule.py`: `weekly_schedule` evaluation, `off`/`away` blocks, `PRESET_NONE` continuity, v1.2->v2.0 synthesis, WebSocket API).
-  - Live HTTP serving verification in `ha-smart-zone-test` (`http://localhost:8123/smart_zone_heating_static/szh-schedule-card.js`).
+- [x] **1.2 Streamlined 5-Section Gear Menu (`flow_helpers.py`, `config_flow.py`)**:
+  - Removed obsolete Wizard Step 1b (`schedule_hours`) and Gear Menu Section 4 (`schedule_slots`), automating default slot times and moving only the **4 optional preset names** (`slot_1_name`..`slot_4_name`) into Section 1 (`general_settings`).
+- [x] **1.3 WebSocket API & Frontend Registration (`websocket_api.py`, `__init__.py`, `manifest.json`)**:
+  - Commands `smart_zone_heating/get_schedule`, `smart_zone_heating/set_schedule`, `smart_zone_heating/set_schedule_enabled` plus live Overview telemetry (`entity_ids`, `tracked_entity_ids`, generator/Watt/window countdown).
+  - Static serving (`/smart_zone_heating_static`) via `StaticPathConfig`, `add_extra_js_url`, sidebar panel via `panel_custom.async_register_panel`, and guarded one-time listener unload cleanup (`_register_one_time_listener`).
+- [x] **1.4 Vanilla ES-Module UI (`frontend/szh-schedule-card.js`)**:
+  - Dual-tab `<szh-schedule-panel>` (`Overview` default tab with live system banner, quick toggles, & interactive floor cards + `Schedule` tab with 7×48 click/drag grid) and `<szh-schedule-card>` (default schedule card or optional `view: overview`), EN/IT UI, HA dark/light theme support, and XSS-safe DOM construction.
+- [x] **1.5 Weekly Schedule, Overview & Reload Tests**:
+  - `pytest` coverage (`test_weekly_schedule.py`, streamlined `test_config_flow.py`, `test_diagnostics_repairs_and_zones.py` including post-startup reload listener regression test).
+  - Live HTTP & reload verification in `ha-smart-zone-test`.
 
 ### Milestone 2 — HA `2026.12.2` Modernization, Quality Scale & Refactor
 - [x] **2.1 HA `2026.12.2` APIs & Code Quality**:

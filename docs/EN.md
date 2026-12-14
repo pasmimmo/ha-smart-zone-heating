@@ -11,7 +11,7 @@
 3. [Installation (HACS / Marketplace & Manual)](#-3-installation-hacs--marketplace--manual)
 4. [Initial Setup Wizard](#-4-initial-setup-wizard)
 5. [Device Page Guide (`Controls` & `Diagnostics`)](#-5-device-page-guide-controls--diagnostics)
-6. [System Configuration (Gear Menu `Configure` — 6 Sections)](#-6-system-configuration-gear-menu-configure--6-sections)
+6. [System Configuration (Gear Menu `Configure` — 5 Sections)](#-6-system-configuration-gear-menu-configure--5-sections)
 7. [Exclusive Switch Control](#-7-exclusive-switch-control)
 8. [Activity Logbook & Notification System](#-8-activity-logbook--notification-system)
 9. [Local Development, Editing & Testing](#-9-local-development-editing--testing)
@@ -199,10 +199,7 @@ Go to **Settings $\rightarrow$ Devices & Services $\rightarrow$ Add Integration*
 * **System name** (e.g., *Home Heating*).
 * **Number of thermal zones** ($1 \dots 10$).
 * **Cold tolerance (°C)** and **Hot tolerance (°C)** (`0.0 °C`–`2.0 °C`, step `0.1 °C`, default `0.3 °C`).
-* **Enable automatic 4-slot schedule** (if enabled, opens **Step 1b**).
-
-### Wizard Step 1b: Customizable Schedule Slots
-* Customize enable toggles (supports partial subsets), **custom preset names**, and **start times** for **Slot 1..4**.
+* **Enable automatic schedule** (initialized with default slots `07:00`, `13:00`, `18:00`, `22:00`, customizable visually later in the **Smart Zone Heating** sidebar panel).
 
 ### Wizard Step 2: Zone Thermostat and Windows
 Repeated for each zone ($1 \dots N$):
@@ -232,7 +229,9 @@ Under **Settings $\rightarrow$ Devices & Services $\rightarrow$ Smart Zone Heati
 3. **`[SZH] Fuori Casa` (`switch`)** *(Away Mode)*
    * One-click global **Away** mode across all zones.
 4. **`[SZH] Weekly Schedule` / `[SZH] Programmazione Oraria` (`switch`)**
-   * Enables or disables automatic schedule switching. For the interactive visual **Hours × Days** timetable (`30-min` blocks per floor with `Slot 1..4`, `Away`, and `Off` brushes), open the **Smart Zone Heating** sidebar panel or add the auto-registered **`custom:szh-schedule-card`** to any dashboard (slot names, toggles, and fallback start times remain editable inside the **Configure** gear menu).
+   * Enables or disables automatic schedule switching. Open the **Smart Zone Heating** sidebar panel for a two-tab workspace:
+     * **`Overview` tab:** live heat generator phase & Watt draw, quick toggle pills (*Enable Thermostats*, *Away Mode*, *Weekly Schedule*), unavailable sensor alerts, and interactive per-floor cards (`+/- 0.5°C`, preset chips, `HEAT/OFF`, valve state, and window status).
+     * **`Schedule` tab:** interactive visual **Hours × Days** timetable (`30-min` blocks per floor with `Slot 1..4`, `Away`, and `Off` brushes), also embeddable on any dashboard via the auto-registered **`custom:szh-schedule-card`** *(supports optional `view: overview` mode)*.
 
 ---
 
@@ -253,15 +252,16 @@ Under **Settings $\rightarrow$ Devices & Services $\rightarrow$ Smart Zone Heati
 
 ---
 
-## ⚙️ 6. System Configuration (Gear Menu `Configure` — 6 Sections)
+## ⚙️ 6. System Configuration (Gear Menu `Configure` — 5 Sections)
 
-Clicking the **gear icon (`Configure`)** on the Device page opens a direct **6-section menu** with one-click access to every setting:
+Clicking the **gear icon (`Configure`)** on the Device page opens a direct **5-section menu** with one-click access to every setting:
 
-### 1. General, Tolerances and Exclusive Control
+### 1. General, Tolerances, Slot Names and Exclusive Control
 * **System name** (`system_name`): updates the Device and ConfigEntry title in Home Assistant.
 * **Cold tolerance (°C)** (`cold_tolerance`, `0.0`–`2.0 °C`, step `0.1`, default `0.3 °C`): margin below target before starting heat demand.
 * **Hot tolerance (°C)** (`hot_tolerance`, `0.0`–`2.0 °C`, step `0.1`, default `0.3 °C`): margin above target before stopping heat demand.
 * **Exclusive switch control** (`exclusive_control`): hides managed physical switches and immediately reverts unauthorized manual toggles.
+* **Slot 1..4 name (optional)** (`slot_1_name`..`slot_4_name`): optional custom preset labels shown on thermostats and in the Weekly Schedule grid (leave blank to restore default `Fascia 1..4`).
 
 ### 2. Heat Generator and Residual Heat Dissipation
 * **Common heat generator switch** (`heater_entity`): selects the dry-contact / relay switch controlling the heat generator.
@@ -277,17 +277,13 @@ Clicking the **gear icon (`Configure`)** on the Device page opens a direct **6-s
 * **Enable manual ignition detection** (`manual_safety_enabled`): opens a safety valve and sends a `Warning` when Watts exceed the threshold while thermostats are idle.
 * **Manual ignition safety valve** (`manual_safety_zone_id`): zone valve to open when manual ignition is detected (can match or differ from the cooldown valve).
 
-### 4. Schedule Slots (Enable, Custom Names and Start Times)
-* **Enable global schedule** (`schedule_enabled`).
-* For each of the 4 slots (**Slot 1..4**): enable/disable toggle (supports partial subsets), **custom preset name**, and **start time**.
-
-### 5. Zones and Floors (Sensors, Fixed Presets and Windows)
+### 4. Zones and Floors (Sensors, Fixed Presets and Windows)
 Pick the floor/zone to edit, or select **`➕ Add new floor / zone`** / **`🗑️ Remove a floor / zone`** (with automatic Entity Registry cleanup and cooldown/safety valve rebinding):
 * **Zone Hardware:** **Floor / zone name**, **Zone valve switch**, and **Room temperature sensor** (automatically excludes SZH's own diagnostic mirror sensors).
-* **Schedule & Fixed Presets:** per-floor schedule toggle, individual `Slot 1..4` toggles, and fixed preset temperatures (`Slot 1..4` + `Away`) shared with both thermostat presets and the visual Weekly Schedule panel/card.
+* **Schedule & Fixed Presets:** per-floor schedule toggle and fixed preset temperatures (`Slot 1..4` + `Away`) shared with both thermostat presets and the visual Weekly Schedule panel/card.
 * **Window Sensor Group:** window monitoring toggle, multi-select `binary_sensor` entities, and **open-window shutdown delay while heating** (default `30 min`).
 
-### 6. Notifications and Alert Level
+### 5. Notifications and Alert Level
 * **Notification service (`notify.*`)** (`notify_service`): selects target service (e.g. mobile app or `notify.persistent_notification`), or `Off / None`.
 * **Minimum notification level** (`notify_level`): **Disabled (`Off`)**, **Errors Only (`Error`)**, **Warnings + Errors**, **Info + Warnings + Errors** (heater/valve/mode/slot/window events), or **All Events (`Debug`)**.
 * **Repeat alerts until resolved** (`notify_repeat_enabled`, enabled by default): periodically re-sends active critical notifications until resolved.

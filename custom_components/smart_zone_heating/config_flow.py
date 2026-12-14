@@ -62,14 +62,13 @@ from .flow_helpers import (
     ZONE_ACTION_ADD,
     ZONE_ACTION_REMOVE,
     apply_notifications_input,
-    apply_schedule_slots_input,
+    apply_slot_names_input,
     apply_zone_config_input,
     build_doc_url,
     build_general_settings_schema,
     build_generator_cooldown_schema,
     build_notifications_schema,
     build_power_and_safety_schema,
-    build_schedule_slots_schema,
     build_slot_placeholders,
     build_unique_zone_id,
     build_wizard_cooldown_schema,
@@ -85,7 +84,7 @@ from .flow_helpers import (
     remove_zone_entities,
     tolerance_selector,
     validate_power_and_safety,
-    validate_schedule_slots,
+    validate_slot_names,
 )
 
 __all__ = [
@@ -127,9 +126,6 @@ class SmartZoneHeatingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             self._zones = []
             self._current_zone_idx = 0
 
-            if schedule_on:
-                return await self.async_step_schedule_hours()
-
             for slot in SCHEDULE_SLOTS:
                 self._data[SLOT_ENABLE_KEYS[slot]] = True
                 self._data[SLOT_NAME_KEYS[slot]] = DEFAULT_SLOT_NAMES[slot]
@@ -162,28 +158,6 @@ class SmartZoneHeatingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             step_id="user",
             data_schema=schema,
             description_placeholders={"doc_url": build_doc_url(self.hass, "user")},
-        )
-
-    async def async_step_schedule_hours(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        """Step 1b (when schedule_enabled is True): 4 customizable slot toggles, names, and hours."""
-        errors: dict[str, str] = {}
-        if user_input is not None:
-            errors = validate_schedule_slots(user_input)
-            if not errors:
-                apply_schedule_slots_input(self._data, user_input)
-                return await self.async_step_zone()
-
-        return self.async_show_form(
-            step_id="schedule_hours",
-            data_schema=build_schedule_slots_schema(
-                {**self._data, **(user_input or {})}, include_master_toggle=False
-            ),
-            description_placeholders={
-                "doc_url": build_doc_url(self.hass, "schedule_hours")
-            },
-            errors=errors,
         )
 
     async def async_step_zone(
@@ -393,7 +367,7 @@ class SmartZoneHeatingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
 
 class SmartZoneHeatingOptionsFlow(config_entries.OptionsFlow):
-    """Unified 6-section Settings menu opened via the gear icon (Configura)."""
+    """Unified 5-section Settings menu opened via the gear icon (Configura)."""
 
     def __init__(self) -> None:
         """Initialize options flow."""
@@ -418,14 +392,13 @@ class SmartZoneHeatingOptionsFlow(config_entries.OptionsFlow):
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Main Gear Menu with direct 1-click access to all 6 configuration sections."""
+        """Main Gear Menu with direct 1-click access to all 5 configuration sections."""
         return self.async_show_menu(
             step_id="init",
             menu_options=[
                 "general_settings",
                 "generator_cooldown",
                 "power_and_safety",
-                "schedule_slots",
                 "zones_select",
                 "notifications",
             ],
@@ -437,30 +410,35 @@ class SmartZoneHeatingOptionsFlow(config_entries.OptionsFlow):
     async def async_step_general_settings(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Section 1: System name, cold/hot tolerances, and Exclusive Switch Control."""
+        """Section 1: System name, cold/hot tolerances, optional slot names, and Exclusive Control."""
         data = self._current_data()
+        errors: dict[str, str] = {}
         if user_input is not None:
-            system_name = str(user_input.get(CONF_SYSTEM_NAME, "")).strip()
-            self._pending[CONF_SYSTEM_NAME] = system_name or str(
-                data.get(CONF_SYSTEM_NAME, "Riscaldamento Casa")
-            )
-            self._pending[CONF_COLD_TOLERANCE] = float(
-                user_input.get(CONF_COLD_TOLERANCE, DEFAULT_COLD_TOLERANCE)
-            )
-            self._pending[CONF_HOT_TOLERANCE] = float(
-                user_input.get(CONF_HOT_TOLERANCE, DEFAULT_HOT_TOLERANCE)
-            )
-            self._pending[CONF_EXCLUSIVE_CONTROL] = bool(
-                user_input.get(CONF_EXCLUSIVE_CONTROL, False)
-            )
-            return self._save_options()
+            errors = validate_slot_names(user_input)
+            if not errors:
+                system_name = str(user_input.get(CONF_SYSTEM_NAME, "")).strip()
+                self._pending[CONF_SYSTEM_NAME] = system_name or str(
+                    data.get(CONF_SYSTEM_NAME, "Riscaldamento Casa")
+                )
+                self._pending[CONF_COLD_TOLERANCE] = float(
+                    user_input.get(CONF_COLD_TOLERANCE, DEFAULT_COLD_TOLERANCE)
+                )
+                self._pending[CONF_HOT_TOLERANCE] = float(
+                    user_input.get(CONF_HOT_TOLERANCE, DEFAULT_HOT_TOLERANCE)
+                )
+                self._pending[CONF_EXCLUSIVE_CONTROL] = bool(
+                    user_input.get(CONF_EXCLUSIVE_CONTROL, False)
+                )
+                apply_slot_names_input(self._pending, user_input)
+                return self._save_options()
 
         return self.async_show_form(
             step_id="general_settings",
-            data_schema=build_general_settings_schema(data),
+            data_schema=build_general_settings_schema({**data, **(user_input or {})}),
             description_placeholders={
                 "doc_url": build_doc_url(self.hass, "general_settings")
             },
+            errors=errors,
         )
 
     async def async_step_generator_cooldown(
@@ -545,36 +523,10 @@ class SmartZoneHeatingOptionsFlow(config_entries.OptionsFlow):
             errors=errors,
         )
 
-    async def async_step_schedule_slots(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        """Section 4: Global 4-slot schedule toggle, custom names, and start times."""
-        data = self._current_data()
-        errors: dict[str, str] = {}
-
-        if user_input is not None:
-            errors = validate_schedule_slots(user_input)
-            if not errors:
-                apply_schedule_slots_input(
-                    self._pending, user_input, include_master_toggle=True
-                )
-                return self._save_options()
-
-        return self.async_show_form(
-            step_id="schedule_slots",
-            data_schema=build_schedule_slots_schema(
-                {**data, **(user_input or {})}, include_master_toggle=True
-            ),
-            description_placeholders={
-                "doc_url": build_doc_url(self.hass, "schedule_slots")
-            },
-            errors=errors,
-        )
-
     async def async_step_zones_select(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Section 5: Select a zone/floor to configure, or add/remove a floor."""
+        """Section 4: Select a zone/floor to configure, or add/remove a floor."""
         data = self._current_data()
         zones = data.get(CONF_ZONES, [])
 
@@ -629,7 +581,7 @@ class SmartZoneHeatingOptionsFlow(config_entries.OptionsFlow):
 
         return self.async_show_form(
             step_id="zone_add",
-            data_schema=build_zone_setup_schema(self.hass, next_idx),
+            data_schema=build_zone_setup_schema(next_idx, next_idx),
             description_placeholders={
                 "doc_url": build_doc_url(self.hass, "zone_config"),
                 **build_slot_placeholders(data),

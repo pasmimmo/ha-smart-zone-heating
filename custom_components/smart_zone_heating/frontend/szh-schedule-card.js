@@ -1,6 +1,7 @@
 const CARD_TAG = "szh-schedule-card";
 const PANEL_TAG = "szh-schedule-panel";
 const EDITOR_TAG = "szh-schedule-editor";
+const OVERVIEW_TAG = "szh-overview-view";
 const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 const SLOTS_PER_DAY = 48;
 
@@ -53,6 +54,34 @@ const I18N = {
     currentPrefix: "Attuale:",
     hvacOff: "OFF",
     disabledTag: "Pausa",
+    tabOverview: "Panoramica",
+    tabSchedule: "Programmazione",
+    generatorOn: "Generatore ON",
+    generatorOff: "Generatore OFF",
+    cooldownRemaining: "Smaltimento:",
+    problemBanner: "Attenzione sensori / dispositivi non disponibili:",
+    masterToggle: "Abilita Termostati",
+    awayToggle: "Fuori Casa",
+    scheduleToggle: "Programmazione Oraria",
+    heatingBadge: "Riscaldamento",
+    cooldownBadge: "Smaltimento",
+    manualSafetyBadge: "Sicurezza manuale",
+    idleBadge: "In attesa",
+    offBadge: "Spento",
+    valveOpen: "Valvola aperta",
+    valveClosed: "Valvola chiusa",
+    currentTemp: "Ambiente",
+    targetTemp: "Target",
+    manualOverride: "Manuale",
+    winClosed: "Finestre chiuse",
+    winOpenPaused: "Finestra aperta (spento)",
+    winOpenCountdown: "Finestra aperta",
+    scheduleActive: "Programmazione attiva",
+    schedulePaused: "Pausa da fascia OFF",
+    scheduleDisabled: "Programmazione zona OFF",
+    editScheduleBtn: "Modifica orari →",
+    hvacHeat: "HEAT",
+    actionErr: "Errore invio comando:",
   },
   en: {
     title: "Weekly Schedule",
@@ -93,6 +122,34 @@ const I18N = {
     currentPrefix: "Now:",
     hvacOff: "OFF",
     disabledTag: "Paused",
+    tabOverview: "Overview",
+    tabSchedule: "Schedule",
+    generatorOn: "Generator ON",
+    generatorOff: "Generator OFF",
+    cooldownRemaining: "Dissipation:",
+    problemBanner: "Unavailable devices / sensors:",
+    masterToggle: "Enable Thermostats",
+    awayToggle: "Away Mode",
+    scheduleToggle: "Weekly Schedule",
+    heatingBadge: "Heating",
+    cooldownBadge: "Cooldown",
+    manualSafetyBadge: "Manual safety",
+    idleBadge: "Idle",
+    offBadge: "Off",
+    valveOpen: "Valve open",
+    valveClosed: "Valve closed",
+    currentTemp: "Room",
+    targetTemp: "Target",
+    manualOverride: "Manual",
+    winClosed: "Windows closed",
+    winOpenPaused: "Window open (off)",
+    winOpenCountdown: "Window open",
+    scheduleActive: "Schedule active",
+    schedulePaused: "Paused by OFF slot",
+    scheduleDisabled: "Floor schedule OFF",
+    editScheduleBtn: "Edit hours →",
+    hvacHeat: "HEAT",
+    actionErr: "Failed to send command:",
   },
 };
 
@@ -127,6 +184,42 @@ function el(tag, className, text) {
   if (className) node.className = className;
   if (text !== undefined && text !== null) node.textContent = String(text);
   return node;
+}
+
+function formatTempC(value) {
+  if (value === null || value === undefined || Number.isNaN(Number(value))) {
+    return "--.-°C";
+  }
+  return `${Number(value).toFixed(1)}°C`;
+}
+
+function computeTrackedSignature(hass, entry) {
+  const states = hass?.states;
+  if (!states) return "";
+  const tracked = entry?.tracked_entity_ids;
+  if (Array.isArray(tracked) && tracked.length > 0) {
+    return tracked
+      .map((eid) => `${eid}:${states[eid]?.last_updated || ""}`)
+      .toSorted((a, b) => a.localeCompare(b))
+      .join("|");
+  }
+  const parts = [];
+  for (const [eid, st] of Object.entries(states)) {
+    const attrs = st?.attributes || {};
+    const isZoneClimate =
+      eid.startsWith("climate.") && attrs.active_slot_key !== undefined;
+    const isScheduleSwitch =
+      eid.includes("programmazione_oraria") || eid.includes("schedule_enabled");
+    if (isZoneClimate || isScheduleSwitch) {
+      parts.push(`${eid}:${st.last_updated}`);
+    }
+  }
+  return parts.toSorted((a, b) => a.localeCompare(b)).join("|");
+}
+
+function formatErrorMessage(err, fallbackText) {
+  const detail = err?.message ? ` (${err.message})` : "";
+  return `${fallbackText}${detail}`;
 }
 
 const EDITOR_STYLES = `
@@ -409,9 +502,17 @@ class SzhScheduleEditor extends HTMLElement {
   }
 
   setConfig(config) {
+    const prevEntry = this._config?.entry_id;
     this._config = config || {};
-    if (this._config.zone_id) {
+    if (this._config.zone_id && !this._dirty) {
       this._selectedZoneId = this._config.zone_id;
+      const activeZone = this._getActiveZone();
+      if (activeZone) this._draftWeekly = cloneWeekly(activeZone.weekly_schedule);
+    }
+    if (this._config.entry_id && prevEntry && this._config.entry_id !== prevEntry) {
+      this._dirty = false;
+      this._entry = null;
+      void this._fetchSchedule();
     }
     this._render();
   }
@@ -429,25 +530,14 @@ class SzhScheduleEditor extends HTMLElement {
   }
 
   _computeSzhSignature(hass) {
-    const states = hass?.states;
-    if (!states) return "";
-    const parts = [];
-    for (const [eid, st] of Object.entries(states)) {
-      const attrs = st?.attributes || {};
-      const isZoneClimate =
-        eid.startsWith("climate.") && attrs.active_slot_key !== undefined;
-      const isScheduleSwitch =
-        eid.includes("programmazione_oraria") || eid.includes("schedule_enabled");
-      if (isZoneClimate || isScheduleSwitch) {
-        parts.push(`${eid}:${st.last_updated}`);
-      }
-    }
-    return parts.toSorted((a, b) => a.localeCompare(b)).join("|");
+    return computeTrackedSignature(hass, this._entry);
   }
 
   _setRequestError(err, fallbackText) {
-    const detail = err?.message ? ` (${err.message})` : "";
-    this._feedback = { kind: "err", text: `${fallbackText}${detail}` };
+    this._feedback = {
+      kind: "err",
+      text: formatErrorMessage(err, fallbackText),
+    };
   }
 
   async _fetchSchedule() {
@@ -573,6 +663,7 @@ class SzhScheduleEditor extends HTMLElement {
       this._draftWeekly = zone ? cloneWeekly(zone.weekly_schedule) : null;
       this._dirty = false;
       this._feedback = { kind: "ok", text: resetBase ? t.resetOk : t.savedOk };
+      this.dispatchEvent(new CustomEvent("szh-refresh", { bubbles: true, composed: true }));
     } catch (err) {
       this._setRequestError(err, t.saveErr);
     } finally {
@@ -591,6 +682,7 @@ class SzhScheduleEditor extends HTMLElement {
       };
       if (zoneId) msg.zone_id = zoneId;
       this._entry = await this._hass.connection.sendMessagePromise(msg);
+      this.dispatchEvent(new CustomEvent("szh-refresh", { bubbles: true, composed: true }));
     } catch (err) {
       this._setRequestError(err, getLangStrings(this._hass).saveErr);
     } finally {
@@ -927,20 +1019,666 @@ class SzhScheduleEditor extends HTMLElement {
   }
 }
 
+const OVERVIEW_STYLES = `
+:host {
+  display: block;
+  font-family: var(--paper-font-body1_-_font-family, Roboto, sans-serif);
+  color: var(--primary-text-color);
+}
+.ov-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.card {
+  background: var(--ha-card-background, var(--card-background-color, #fff));
+  border-radius: var(--ha-card-border-radius, 12px);
+  border: 1px solid var(--ha-card-border-color, var(--divider-color, #e2e8f0));
+  box-shadow: var(--ha-card-box-shadow, none);
+  padding: 16px;
+}
+.sys-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.sys-title-wrap {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.sys-title {
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+.phase-pill {
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+}
+.phase-pill.off {
+  background: rgba(100, 116, 139, 0.14);
+  color: var(--secondary-text-color);
+}
+.phase-pill.active {
+  background: rgba(245, 158, 11, 0.18);
+  color: #b45309;
+  border-color: rgba(245, 158, 11, 0.45);
+}
+.phase-pill.cooldown {
+  background: rgba(14, 165, 233, 0.16);
+  color: #0369a1;
+  border-color: rgba(14, 165, 233, 0.4);
+}
+.phase-pill.manual {
+  background: rgba(99, 102, 241, 0.16);
+  color: #4338ca;
+  border-color: rgba(99, 102, 241, 0.4);
+}
+.phase-pill.problem {
+  background: rgba(220, 38, 38, 0.15);
+  color: var(--error-color, #dc2626);
+  border-color: rgba(220, 38, 38, 0.45);
+}
+.telemetry-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.chip {
+  font-size: 0.78rem;
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: var(--secondary-background-color, rgba(127, 127, 127, 0.12));
+  color: var(--primary-text-color);
+  font-weight: 500;
+}
+.chip.hot {
+  background: rgba(239, 68, 68, 0.16);
+  color: #b91c1c;
+}
+.problem-alert {
+  margin-top: 10px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: rgba(220, 38, 38, 0.11);
+  border: 1px solid rgba(220, 38, 38, 0.35);
+  color: var(--error-color, #dc2626);
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+.switch-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.sw-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--divider-color, #cbd5e1);
+  background: var(--secondary-background-color, rgba(127, 127, 127, 0.1));
+  color: var(--primary-text-color);
+  font-size: 0.84rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+.sw-btn.on {
+  background: var(--primary-color, #03a9f4);
+  color: var(--text-primary-color, #fff);
+  border-color: var(--primary-color, #03a9f4);
+}
+.sw-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.zones-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+  gap: 14px;
+}
+.zone-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.zone-name {
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+.badges-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+.z-badge {
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--secondary-background-color, rgba(127, 127, 127, 0.14));
+  color: var(--secondary-text-color);
+}
+.z-badge.heat {
+  background: rgba(239, 68, 68, 0.16);
+  color: #dc2626;
+}
+.z-badge.cool {
+  background: rgba(14, 165, 233, 0.16);
+  color: #0284c7;
+}
+.z-badge.valve-open {
+  background: rgba(22, 163, 74, 0.16);
+  color: #15803d;
+}
+.hvac-btn {
+  padding: 5px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--divider-color, #cbd5e1);
+  background: var(--secondary-background-color, rgba(127, 127, 127, 0.1));
+  color: var(--primary-text-color);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.hvac-btn.heat {
+  background: rgba(245, 158, 11, 0.18);
+  border-color: rgba(245, 158, 11, 0.55);
+  color: #b45309;
+}
+.temp-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--secondary-background-color, rgba(127, 127, 127, 0.08));
+  margin-bottom: 10px;
+}
+.temp-readout {
+  display: flex;
+  gap: 16px;
+  align-items: baseline;
+}
+.temp-label {
+  font-size: 0.72rem;
+  color: var(--secondary-text-color);
+  display: block;
+}
+.temp-val {
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+.step-btns {
+  display: flex;
+  gap: 6px;
+}
+.step-btn {
+  width: 34px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid var(--divider-color, #cbd5e1);
+  background: var(--card-background-color, #fff);
+  color: var(--primary-text-color);
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.presets-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.preset-pill {
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--divider-color, #cbd5e1);
+  background: transparent;
+  color: var(--primary-text-color);
+  font-size: 0.76rem;
+  cursor: pointer;
+}
+.preset-pill.active {
+  background: var(--primary-color, #03a9f4);
+  border-color: var(--primary-color, #03a9f4);
+  color: var(--text-primary-color, #fff);
+  font-weight: 600;
+}
+.preset-pill.override {
+  border-style: dashed;
+  border-color: #d97706;
+  color: #d97706;
+  cursor: default;
+}
+.zone-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--divider-color, #e2e8f0);
+  font-size: 0.78rem;
+  color: var(--secondary-text-color);
+}
+.foot-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.win-warn {
+  color: #b45309;
+  font-weight: 600;
+}
+.link-btn {
+  padding: 4px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--divider-color, #cbd5e1);
+  background: transparent;
+  color: var(--primary-color, #03a9f4);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.err-line {
+  font-size: 0.82rem;
+  color: var(--error-color, #dc2626);
+  margin-top: 6px;
+}
+`;
+
+function resolvePhaseClass(entry) {
+  if (entry.problem_detected) return "problem";
+  if (entry.generator_phase === "stopping_cooldown" || entry.in_cooldown) {
+    return "cooldown";
+  }
+  if (entry.generator_phase === "manual_override") return "manual";
+  if (entry.generator_phase === "running" || entry.generator_phase === "starting") {
+    return "active";
+  }
+  return "off";
+}
+
+function resolveZoneStatusBadge(zone, t) {
+  if (zone.requesting_heat) return { cls: "z-badge heat", text: t.heatingBadge };
+  if (zone.forced_open_reason?.includes("smaltimento")) {
+    return { cls: "z-badge cool", text: t.cooldownBadge };
+  }
+  if (zone.forced_open_reason?.includes("manuale")) {
+    return { cls: "z-badge heat", text: t.manualSafetyBadge };
+  }
+  if (!zone.hvac_mode_enabled) return { cls: "z-badge", text: t.offBadge };
+  return { cls: "z-badge", text: t.idleBadge };
+}
+
+function resolveWindowText(zone, t) {
+  if (!zone.window_enabled || !zone.window_sensors_count) return "";
+  if (zone.open_window_count <= 0) return t.winClosed;
+  if (zone.window_timer_minutes_left > 0) {
+    return `${t.winOpenCountdown} (~${zone.window_timer_minutes_left}m)`;
+  }
+  return t.winOpenPaused;
+}
+
+class SzhOverviewView extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._hass = null;
+    this._entry = null;
+    this._busy = false;
+    this._error = "";
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    this._render();
+  }
+
+  set entry(entry) {
+    this._entry = entry;
+    this._render();
+  }
+
+  async _callService(domain, service, data) {
+    if (!this._hass || this._busy) return;
+    this._busy = true;
+    this._error = "";
+    this._render();
+    try {
+      await this._hass.callService(domain, service, data);
+      this.dispatchEvent(new CustomEvent("szh-refresh", { bubbles: true, composed: true }));
+    } catch (err) {
+      this._error = formatErrorMessage(err, getLangStrings(this._hass).actionErr);
+    } finally {
+      this._busy = false;
+      this._render();
+    }
+  }
+
+  _buildSystemBanner(t, entry) {
+    const card = el("div", "card");
+    const top = el("div", "sys-top");
+
+    const titleWrap = el("div", "sys-title-wrap");
+    titleWrap.appendChild(el("div", "sys-title", entry.system_name || "Smart Zone Heating"));
+    titleWrap.appendChild(
+      el("span", `phase-pill ${resolvePhaseClass(entry)}`, entry.system_state || "")
+    );
+    top.appendChild(titleWrap);
+
+    const telemetry = el("div", "telemetry-row");
+    telemetry.appendChild(
+      el("span", `chip ${entry.heater_on ? "hot" : ""}`.trim(), entry.heater_on ? t.generatorOn : t.generatorOff)
+    );
+    if (entry.use_power_sensor && entry.current_power_watt !== null) {
+      telemetry.appendChild(el("span", "chip", `${Math.round(entry.current_power_watt)} W`));
+    }
+    if (entry.in_cooldown && entry.cooldown_remaining_minutes > 0) {
+      telemetry.appendChild(
+        el("span", "chip", `${t.cooldownRemaining} ${entry.cooldown_remaining_minutes}m`)
+      );
+    }
+    top.appendChild(telemetry);
+    card.appendChild(top);
+
+    if (entry.problem_detected && entry.unavailable_labels?.length) {
+      card.appendChild(
+        el(
+          "div",
+          "problem-alert",
+          `${t.problemBanner} ${entry.unavailable_labels.join(", ")}`
+        )
+      );
+    }
+
+    const switches = el("div", "switch-row");
+    const ids = entry.entity_ids || {};
+    const switchDefs = [
+      { label: t.masterToggle, active: entry.master_enabled, eid: ids.master_switch },
+      { label: t.awayToggle, active: entry.global_away_mode, eid: ids.away_switch },
+      { label: t.scheduleToggle, active: entry.schedule_enabled, eid: ids.schedule_switch },
+    ];
+    for (const sw of switchDefs) {
+      if (!sw.eid) continue;
+      const btn = el("button", `sw-btn ${sw.active ? "on" : ""}`.trim(), sw.label);
+      btn.type = "button";
+      btn.disabled = this._busy;
+      btn.addEventListener("click", () => {
+        void this._callService("switch", sw.active ? "turn_off" : "turn_on", {
+          entity_id: sw.eid,
+        });
+      });
+      switches.appendChild(btn);
+    }
+    card.appendChild(switches);
+
+    if (this._error) {
+      card.appendChild(el("div", "err-line", this._error));
+    }
+    return card;
+  }
+
+  _buildZoneCard(t, entry, zone) {
+    const card = el("div", "card");
+    const head = el("div", "zone-head");
+    const left = el("div");
+    left.appendChild(el("div", "zone-name", zone.name));
+
+    const badges = el("div", "badges-wrap");
+    const statusBadge = resolveZoneStatusBadge(zone, t);
+    badges.appendChild(el("span", statusBadge.cls, statusBadge.text));
+    badges.appendChild(
+      el(
+        "span",
+        `z-badge ${zone.valve_on ? "valve-open" : ""}`.trim(),
+        zone.valve_on ? t.valveOpen : t.valveClosed
+      )
+    );
+    left.appendChild(badges);
+    head.appendChild(left);
+
+    if (zone.climate_entity_id) {
+      const nextMode = zone.hvac_mode_enabled ? "off" : "heat";
+      const hvacBtn = el(
+        "button",
+        `hvac-btn ${zone.hvac_mode_enabled ? "heat" : ""}`.trim(),
+        zone.hvac_mode_enabled ? t.hvacHeat : t.hvacOff
+      );
+      hvacBtn.type = "button";
+      hvacBtn.disabled = this._busy;
+      hvacBtn.addEventListener("click", () => {
+        void this._callService("climate", "set_hvac_mode", {
+          entity_id: zone.climate_entity_id,
+          hvac_mode: nextMode,
+        });
+      });
+      head.appendChild(hvacBtn);
+    }
+    card.appendChild(head);
+
+    card.appendChild(this._buildZoneTempBox(t, zone));
+    card.appendChild(this._buildZonePresets(t, entry, zone));
+    card.appendChild(this._buildZoneFooter(t, zone));
+    return card;
+  }
+
+  _buildZoneTempBox(t, zone) {
+    const box = el("div", "temp-box");
+    const readout = el("div", "temp-readout");
+
+    const currWrap = el("div");
+    currWrap.appendChild(el("span", "temp-label", t.currentTemp));
+    currWrap.appendChild(el("span", "temp-val", formatTempC(zone.current_temp)));
+    readout.appendChild(currWrap);
+
+    const targWrap = el("div");
+    targWrap.appendChild(el("span", "temp-label", t.targetTemp));
+    targWrap.appendChild(el("span", "temp-val", formatTempC(zone.target_temp)));
+    readout.appendChild(targWrap);
+    box.appendChild(readout);
+
+    if (zone.climate_entity_id) {
+      const steps = el("div", "step-btns");
+      for (const delta of [-0.5, 0.5]) {
+        const btn = el("button", "step-btn", delta < 0 ? "−" : "+");
+        btn.type = "button";
+        btn.disabled = this._busy;
+        btn.addEventListener("click", () => {
+          const base = Number(zone.target_temp ?? 20.0);
+          const next = Math.min(30.0, Math.max(5.0, Math.round((base + delta) * 2) / 2));
+          void this._callService("climate", "set_temperature", {
+            entity_id: zone.climate_entity_id,
+            temperature: next,
+          });
+        });
+        steps.appendChild(btn);
+      }
+      box.appendChild(steps);
+    }
+    return box;
+  }
+
+  _buildZonePresets(t, entry, zone) {
+    const row = el("div", "presets-row");
+    if (zone.preset_mode === "none") {
+      row.appendChild(el("span", "preset-pill override", t.manualOverride));
+    }
+    for (const slot of entry.slots || []) {
+      if (!slot.enabled || !zone.slots_enabled?.[slot.key]) continue;
+      const temp = zone.slot_temps?.[slot.key];
+      const label = temp !== undefined ? `${slot.name} · ${temp}°` : slot.name;
+      const btn = el(
+        "button",
+        `preset-pill ${zone.preset_mode === slot.key ? "active" : ""}`.trim(),
+        label
+      );
+      btn.type = "button";
+      btn.disabled = this._busy || !zone.climate_entity_id;
+      btn.addEventListener("click", () => {
+        void this._callService("climate", "set_preset_mode", {
+          entity_id: zone.climate_entity_id,
+          preset_mode: slot.name,
+        });
+      });
+      row.appendChild(btn);
+    }
+    const awayTemp = zone.slot_temps?.away;
+    const awayLabel = awayTemp !== undefined ? `${t.away} · ${awayTemp}°` : t.away;
+    const awayBtn = el(
+      "button",
+      `preset-pill ${zone.preset_mode === "away" ? "active" : ""}`.trim(),
+      awayLabel
+    );
+    awayBtn.type = "button";
+    awayBtn.disabled = this._busy || !zone.climate_entity_id;
+    awayBtn.addEventListener("click", () => {
+      void this._callService("climate", "set_preset_mode", {
+        entity_id: zone.climate_entity_id,
+        preset_mode: "away",
+      });
+    });
+    row.appendChild(awayBtn);
+    return row;
+  }
+
+  _buildZoneFooter(t, zone) {
+    const foot = el("div", "zone-foot");
+    const tags = el("div", "foot-tags");
+    const winText = resolveWindowText(zone, t);
+    if (winText) {
+      const cls = zone.open_window_count > 0 ? "win-warn" : "";
+      tags.appendChild(el("span", cls, winText));
+    }
+    let schedText = t.scheduleActive;
+    if (!zone.zone_schedule_enabled) {
+      schedText = t.scheduleDisabled;
+    } else if (zone.schedule_paused_hvac) {
+      schedText = t.schedulePaused;
+    }
+    tags.appendChild(el("span", "", schedText));
+    foot.appendChild(tags);
+
+    const editBtn = el("button", "link-btn", t.editScheduleBtn);
+    editBtn.type = "button";
+    editBtn.addEventListener("click", () => {
+      this.dispatchEvent(
+        new CustomEvent("szh-open-schedule", {
+          detail: { zoneId: zone.zone_id },
+          bubbles: true,
+          composed: true,
+        })
+      );
+    });
+    foot.appendChild(editBtn);
+    return foot;
+  }
+
+  _render() {
+    if (!this.shadowRoot) return;
+    const t = getLangStrings(this._hass);
+    this.shadowRoot.replaceChildren(el("style", "", OVERVIEW_STYLES));
+
+    if (!this._entry) {
+      this.shadowRoot.appendChild(el("div", "card", t.loading));
+      return;
+    }
+    if (!this._entry.zones?.length) {
+      this.shadowRoot.appendChild(el("div", "card", t.empty));
+      return;
+    }
+
+    const stack = el("div", "ov-stack");
+    stack.appendChild(this._buildSystemBanner(t, this._entry));
+    const grid = el("div", "zones-grid");
+    for (const zone of this._entry.zones) {
+      grid.appendChild(this._buildZoneCard(t, this._entry, zone));
+    }
+    stack.appendChild(grid);
+    this.shadowRoot.appendChild(stack);
+  }
+}
+
 class SzhScheduleCard extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
-    this._editor = document.createElement(EDITOR_TAG);
-    this.shadowRoot.appendChild(this._editor);
+    this._config = {};
+    this._hass = null;
+    this._entry = null;
+    this._lastSig = "";
+    this._fetching = false;
+    this._viewEl = null;
   }
 
   setConfig(config) {
-    this._editor.setConfig(config);
+    this._config = config || {};
+    this._ensureView();
+    if (this._config.view !== "overview" && this._viewEl?.setConfig) {
+      this._viewEl.setConfig(this._config);
+    }
+  }
+
+  _ensureView() {
+    if (!this.shadowRoot) return;
+    const wantTag = this._config.view === "overview" ? OVERVIEW_TAG : EDITOR_TAG;
+    if (this._viewEl && this._viewEl.tagName.toLowerCase() === wantTag) return;
+    this._viewEl = document.createElement(wantTag);
+    this.shadowRoot.replaceChildren(this._viewEl);
   }
 
   set hass(hass) {
-    this._editor.hass = hass;
+    const first = !this._hass && Boolean(hass);
+    this._hass = hass;
+    this._ensureView();
+    if (!this._viewEl) return;
+    if (this._config.view !== "overview") {
+      this._viewEl.hass = hass;
+      return;
+    }
+    this._viewEl.hass = hass;
+    const sig = computeTrackedSignature(hass, this._entry);
+    if (first || sig !== this._lastSig) {
+      this._lastSig = sig;
+      void this._fetchOverview();
+    }
+  }
+
+  async _fetchOverview() {
+    if (!this._hass || this._fetching) return;
+    this._fetching = true;
+    try {
+      const msg = { type: "smart_zone_heating/get_schedule" };
+      if (this._config.entry_id) msg.entry_id = this._config.entry_id;
+      const resp = await this._hass.connection.sendMessagePromise(msg);
+      this._entry = resp?.entries?.[0] || null;
+      if (this._viewEl && this._config.view === "overview") {
+        this._viewEl.entry = this._entry;
+      }
+    } catch (err) {
+      console.warn("[SZH] Overview fetch failed:", err);
+      if (this._viewEl && this._config.view === "overview") {
+        this._viewEl.entry = null;
+      }
+    } finally {
+      this._fetching = false;
+    }
   }
 
   getCardSize() {
@@ -960,14 +1698,58 @@ const PANEL_STYLES = `
 }
 .topbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
   gap: 12px;
-  height: 56px;
-  padding: 0 16px;
+  min-height: 56px;
+  padding: 6px 16px;
   background: var(--app-header-background-color, var(--primary-color));
   color: var(--app-header-text-color, #fff);
-  font-size: 1.15rem;
+}
+.topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 1.12rem;
   font-weight: 500;
+}
+.topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.panel-tabs {
+  display: inline-flex;
+  background: rgba(0, 0, 0, 0.16);
+  border-radius: 999px;
+  padding: 3px;
+  gap: 4px;
+}
+.panel-tab {
+  border: none;
+  background: transparent;
+  color: inherit;
+  padding: 6px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+  font-size: 0.86rem;
+  font-weight: 500;
+  opacity: 0.86;
+}
+.panel-tab.active {
+  background: rgba(255, 255, 255, 0.94);
+  color: #0f172a;
+  font-weight: 600;
+  opacity: 1;
+}
+.entry-select {
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(0, 0, 0, 0.18);
+  color: inherit;
+  font-size: 0.84rem;
 }
 .content {
   max-width: 1280px;
@@ -983,21 +1765,38 @@ class SzhSchedulePanel extends HTMLElement {
     this._hass = null;
     this._narrow = false;
     this._rendered = false;
+    this._activeTab = "overview";
+    this._entries = [];
+    this._selectedEntryId = null;
+    this._selectedZoneId = null;
+    this._fetching = false;
+    this._lastSig = "";
+    this._overview = null;
     this._editor = null;
     this._menuBtn = null;
     this._titleEl = null;
+    this._tabOverviewBtn = null;
+    this._tabScheduleBtn = null;
+    this._entrySelect = null;
   }
 
   set hass(hass) {
+    const first = !this._hass && Boolean(hass);
     this._hass = hass;
     this._ensureRendered();
-    if (this._editor) this._editor.hass = hass;
     if (this._menuBtn) {
       this._menuBtn.hass = hass;
       this._menuBtn.narrow = this._narrow;
     }
-    if (this._titleEl) {
-      this._titleEl.textContent = `Smart Zone Heating — ${getLangStrings(hass).title}`;
+    this._syncHeaderLabels();
+    if (this._overview) this._overview.hass = hass;
+    if (this._editor) this._editor.hass = hass;
+
+    const currentEntry = this._getCurrentEntry();
+    const sig = computeTrackedSignature(hass, currentEntry);
+    if (first || sig !== this._lastSig) {
+      this._lastSig = sig;
+      void this._fetchEntries();
     }
   }
 
@@ -1006,31 +1805,152 @@ class SzhSchedulePanel extends HTMLElement {
     if (this._menuBtn) this._menuBtn.narrow = this._narrow;
   }
 
+  _getCurrentEntry() {
+    if (!this._entries.length) return null;
+    return (
+      this._entries.find((e) => e.entry_id === this._selectedEntryId) ||
+      this._entries[0]
+    );
+  }
+
+  async _fetchEntries() {
+    if (!this._hass || this._fetching) return;
+    this._fetching = true;
+    try {
+      const resp = await this._hass.connection.sendMessagePromise({
+        type: "smart_zone_heating/get_schedule",
+      });
+      this._entries = resp?.entries || [];
+      if (
+        this._entries.length &&
+        !this._entries.some((e) => e.entry_id === this._selectedEntryId)
+      ) {
+        this._selectedEntryId = this._entries[0].entry_id;
+      }
+      this._syncViews();
+    } catch (err) {
+      console.warn("[SZH] Panel entries fetch failed:", err);
+      if (this._overview) this._overview.entry = null;
+    } finally {
+      this._fetching = false;
+    }
+  }
+
+  _switchTab(tab, zoneId = null) {
+    this._activeTab = tab;
+    if (zoneId) this._selectedZoneId = zoneId;
+    this._syncViews();
+  }
+
+  _syncHeaderLabels() {
+    const t = getLangStrings(this._hass);
+    if (this._titleEl) {
+      const sub = this._activeTab === "overview" ? t.tabOverview : t.tabSchedule;
+      this._titleEl.textContent = `Smart Zone Heating — ${sub}`;
+    }
+    if (this._tabOverviewBtn) {
+      this._tabOverviewBtn.textContent = t.tabOverview;
+      this._tabOverviewBtn.className = `panel-tab ${this._activeTab === "overview" ? "active" : ""}`.trim();
+    }
+    if (this._tabScheduleBtn) {
+      this._tabScheduleBtn.textContent = t.tabSchedule;
+      this._tabScheduleBtn.className = `panel-tab ${this._activeTab === "schedule" ? "active" : ""}`.trim();
+    }
+  }
+
+  _syncViews() {
+    this._syncHeaderLabels();
+    const entry = this._getCurrentEntry();
+    if (this._entrySelect) {
+      this._entrySelect.style.display = this._entries.length > 1 ? "" : "none";
+      const opts = this._entries.map((e) => {
+        const opt = el("option", "", e.system_name || e.entry_id);
+        opt.value = e.entry_id;
+        opt.selected = e.entry_id === entry?.entry_id;
+        return opt;
+      });
+      this._entrySelect.replaceChildren(...opts);
+    }
+    if (!this._overview || !this._editor) return;
+    this._overview.style.display = this._activeTab === "overview" ? "block" : "none";
+    this._editor.style.display = this._activeTab === "schedule" ? "block" : "none";
+    this._overview.entry = entry;
+    if (entry) {
+      const cfg = { entry_id: entry.entry_id };
+      if (this._selectedZoneId) cfg.zone_id = this._selectedZoneId;
+      this._editor.setConfig(cfg);
+      if (this._hass) this._editor.hass = this._hass;
+    }
+  }
+
   _ensureRendered() {
     if (this._rendered || !this.shadowRoot) return;
     this._rendered = true;
     this.shadowRoot.appendChild(el("style", "", PANEL_STYLES));
 
     const topbar = el("div", "topbar");
+    const left = el("div", "topbar-left");
     const menuBtn = document.createElement("ha-menu-button");
     menuBtn.hass = this._hass;
     menuBtn.narrow = this._narrow;
     this._menuBtn = menuBtn;
-    topbar.appendChild(menuBtn);
+    left.appendChild(menuBtn);
 
     this._titleEl = el("div", "", "Smart Zone Heating");
-    topbar.appendChild(this._titleEl);
+    left.appendChild(this._titleEl);
+    topbar.appendChild(left);
+
+    const right = el("div", "topbar-right");
+    const sel = el("select", "entry-select");
+    sel.style.display = "none";
+    sel.addEventListener("change", () => {
+      this._selectedEntryId = sel.value;
+      this._selectedZoneId = null;
+      this._syncViews();
+    });
+    this._entrySelect = sel;
+    right.appendChild(sel);
+
+    const tabs = el("div", "panel-tabs");
+    this._tabOverviewBtn = el("button", "panel-tab active", "Overview");
+    this._tabOverviewBtn.type = "button";
+    this._tabOverviewBtn.addEventListener("click", () => this._switchTab("overview"));
+    this._tabScheduleBtn = el("button", "panel-tab", "Schedule");
+    this._tabScheduleBtn.type = "button";
+    this._tabScheduleBtn.addEventListener("click", () => this._switchTab("schedule"));
+    tabs.appendChild(this._tabOverviewBtn);
+    tabs.appendChild(this._tabScheduleBtn);
+    right.appendChild(tabs);
+
+    topbar.appendChild(right);
     this.shadowRoot.appendChild(topbar);
 
     const content = el("div", "content");
+    this._overview = document.createElement(OVERVIEW_TAG);
+    this._overview.addEventListener("szh-open-schedule", (ev) => {
+      this._switchTab("schedule", ev.detail?.zoneId || null);
+    });
+    this._overview.addEventListener("szh-refresh", () => {
+      void this._fetchEntries();
+    });
+    content.appendChild(this._overview);
+
     this._editor = document.createElement(EDITOR_TAG);
     this._editor.setConfig({});
-    if (this._hass) this._editor.hass = this._hass;
+    this._editor.style.display = "none";
+    this._editor.addEventListener("szh-refresh", () => {
+      void this._fetchEntries();
+    });
     content.appendChild(this._editor);
+
     this.shadowRoot.appendChild(content);
+    this._syncViews();
   }
 }
 
+if (!customElements.get(OVERVIEW_TAG)) {
+  customElements.define(OVERVIEW_TAG, SzhOverviewView);
+}
 if (!customElements.get(EDITOR_TAG)) {
   customElements.define(EDITOR_TAG, SzhScheduleEditor);
 }

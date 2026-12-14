@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 
+import pytest
 from conftest import (
     TEMP_ZONE_1,
     VALVE_ZONE_1,
@@ -12,8 +13,8 @@ from conftest import (
     build_default_entry_data,
 )
 from freezegun.api import FrozenDateTimeFactory
-from homeassistant.const import STATE_UNAVAILABLE
-from homeassistant.core import HomeAssistant
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, STATE_UNAVAILABLE
+from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
@@ -211,3 +212,29 @@ async def test_options_flow_add_and_remove_zone_dynamically(
         )
         is None
     )
+
+
+async def test_setup_while_booting_then_reload_has_no_listener_error(
+    hass: HomeAssistant,
+    mock_hardware: MockHardwareTracker,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Verify reloading an entry after EVENT_HOMEASSISTANT_STARTED logs zero unknown listener errors."""
+    hass.set_state(CoreState.starting)
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Riscaldamento Reload",
+        data=build_default_entry_data(),
+        entry_id="test_reload_listener",
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    hass.set_state(CoreState.running)
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await hass.async_block_till_done()
+
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert "Unable to remove unknown job listener" not in caplog.text
