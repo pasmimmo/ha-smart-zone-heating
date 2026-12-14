@@ -17,7 +17,8 @@
 
 | File | Responsibility |
 | :--- | :--- |
-| `__init__.py` | Entry lifecycle (`async_setup_entry`, `_async_update_listener`, `async_unload_entry`), `SmartZoneConfigEntry` (`entry.runtime_data`), `PLATFORMS = [CLIMATE, SWITCH, SENSOR, BINARY_SENSOR]`, and static JS & sidebar panel setup (`_async_ensure_frontend_registered`). |
+| `__init__.py` | Entry lifecycle (`async_migrate_entry`, `async_setup_entry`, `_async_update_listener`, `async_unload_entry`), `SmartZoneConfigEntry` (`entry.runtime_data`), `PLATFORMS = [CLIMATE, SWITCH, SENSOR, BINARY_SENSOR]`, and static JS & sidebar panel setup (`_async_ensure_frontend_registered`). |
+| `migration.py` | Isolated `v1.x -> v2.0.0` `ConfigEntry` upgrade normalization (`migrate_v1_to_v2_data`), `LEGACY_PRESET_ALIASES` for `RestoreEntity` compatibility, and obsolete entity registry purge (`cleanup_legacy_entities`). |
 | `const.py` | Domain constants, `GeneratorPhase` (`StrEnum`), 4-slot & 7×48 weekly grid constants (`WEEKDAYS`, `WEEKLY_SLOTS_PER_DAY`, `WEEKLY_PRESET_OFF`), and tolerance/notification/lookahead defaults. |
 | `models.py` | `ZoneRuntimeState` dataclass + config/time/weekly-schedule & 1h Lookahead helpers (`build_weekly_schedule_from_slots`, `normalize_weekly_schedule`, `resolve_effective_weekly_cell`, `should_start_heating`, `resolve_lookahead_next_hour`, `should_skip_by_lookahead`, `slot_index_for_datetime`, `update_from_config`). |
 | `coordinator.py` | `SmartZoneHeatingCoordinator` (`SmartZoneConfigEntry` owner): composes `self.notifier`, `self.switches`, `self.lifecycle`; orchestrates tolerances, 2-pass 1h Gestione Anticipata (`lookahead_enabled`, bypassed when stove active for another floor), weekly/4-slot transitions, windows, Watt safety, hydraulics, `sync_unavailable_repair_issue`, and live updates (`apply_options_in_place`, `async_set_zone_weekly_schedule`). |
@@ -29,7 +30,7 @@
 | `diagnostics.py` | Native HA Diagnostics (`async_get_config_entry_diagnostics` + `async_redact_data`). |
 | `repairs.py` | Native HA Repairs (`sync_unavailable_repair_issue` via `issue_registry`). |
 | `flow_helpers.py` | Shared schemas, selectors, validators, dynamic zone add/remove helpers (`build_unique_zone_id`, `remove_zone_entities`), and `DOC_SECTION_ANCHORS` / `build_doc_url()`. |
-| `config_flow.py` | `SmartZoneHeatingConfigFlow` (initial wizard with default schedule slots + Step 4 notifications) and `SmartZoneHeatingOptionsFlow` (native `self.config_entry`, 5-section Gear Menu + `zone_add`/`zone_remove`). |
+| `config_flow.py` | `SmartZoneHeatingConfigFlow` (`VERSION = 2`, initial wizard with default schedule slots + Step 4 notifications) and `SmartZoneHeatingOptionsFlow` (native `self.config_entry`, 5-section thematic Gear Menu: `general_settings`, `zones_select`, `generator_power`, `plant_safety`, `notifications` + `zone_add`/`zone_remove`). |
 | `entity.py` | `SmartZoneBaseEntity` and `SmartZoneEntity` (shared `DeviceInfo`, `_attr_has_entity_name = True`, `Context` tracking). |
 | `climate.py` | `SmartZoneThermostat` (`PARALLEL_UPDATES = 0`, `_attr_translation_key`, `translation_placeholders`): HA `2026.12.2` native temp properties + temporary `PRESET_NONE` override. |
 | `switch.py` | Device Controls (`PARALLEL_UPDATES = 0`, `_attr_translation_key`): `MasterHeatingSwitch`, `GlobalAwaySwitch`, `ScheduleEnabledSwitch`. |
@@ -40,7 +41,7 @@
 
 ## 3. Non-Negotiable Technical & Domain Invariants
 
-1. **Clean Device Page (No `EntityCategory.CONFIG` Entities)**: All system and per-zone settings live strictly inside the Setup Wizard and the 5-section Gear Menu (`OptionsFlow`), updating live via `apply_options_in_place()` without creating `number`, `select`, or `time` entities. Weekly timetables live in the sidebar panel (`<szh-schedule-panel>`), while Section 1 (`general_settings`) exposes `lookahead_enabled` alongside tolerances, exclusive control, and optional custom preset names (`slot_1..4_name`).
+1. **Clean Device Page (No `EntityCategory.CONFIG` Entities)**: All system and per-zone settings live strictly inside the Setup Wizard and the 5-section thematic Gear Menu (`OptionsFlow`), updating live via `apply_options_in_place()` without creating `number`, `select`, or `time` entities. Weekly timetables live in the sidebar panel (`<szh-schedule-panel>`), while Section 1 (`general_settings`) exposes tolerances, `lookahead_enabled`, and optional custom preset names (`slot_1..4_name`), and Section 4 (`plant_safety`) owns cooldown, manual ignition safety, and `exclusive_control`.
 2. **Hydraulic Safety Ordering**: Always open required zone valves *before* turning on the heat generator; always turn off the heat generator *before* closing valves; never start the generator if all demanding valves are `unavailable`.
 3. **Presets vs. Temporary Override**: Saved slot/away preset temperatures (`slot_1`..`slot_4`, `away`) are fixed in configuration; adjusting temperature on the thermostat card applies a temporary override with `preset_mode = PRESET_NONE` until the next slot transition or preset selection (manual `PRESET_NONE` also bypasses 1-hour Gestione Anticipata).
 4. **Window Groups Behavior**: Open window + floor idle -> turn thermostat `OFF` immediately and auto-restore `HEAT` when closed; open window + floor heating -> emit `Warning` and start `window_delay_minutes` countdown before turning `OFF` (cancels if closed early; manual `OFF` during pause never auto-resumes).

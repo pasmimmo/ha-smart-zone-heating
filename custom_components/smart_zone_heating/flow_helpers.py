@@ -95,24 +95,24 @@ DOC_SECTION_ANCHORS: dict[str, tuple[str, str]] = {
         "-6-system-configuration-gear-menu-configure--5-sections",
     ),
     "general_settings": (
-        "1-generale-tolleranze-nomi-fasce-e-controllo-esclusivo",
-        "1-general-tolerances-slot-names-and-exclusive-control",
-    ),
-    "generator_cooldown": (
-        "2-generatore-di-calore-e-smaltimento-residuo",
-        "2-heat-generator-and-residual-heat-dissipation",
-    ),
-    "power_and_safety": (
-        "3-sensore-watt-ciclo-vita-e-accensione-manuale",
-        "3-watt-sensor-lifecycle-and-manual-ignition-safety",
+        "1-impianto-tolleranze-e-fasce",
+        "1-system-tolerances-and-schedule-slots",
     ),
     "zone_config": (
-        "4-zone-e-piani-sensori-preset-fissi-e-finestre",
-        "4-zones-and-floors-sensors-fixed-presets-and-windows",
+        "2-zone-piani-preset-e-finestre",
+        "2-zones-floors-presets-and-windows",
+    ),
+    "generator_power": (
+        "3-generatore-di-calore-e-sensore-watt",
+        "3-heat-generator-and-watt-sensor",
+    ),
+    "plant_safety": (
+        "4-sicurezza-idraulica-e-protezione-switch",
+        "4-plant-safety-and-switch-protection",
     ),
     "notifications": (
-        "5-notifiche-e-livello-avvisi",
-        "5-notifications-and-alert-level",
+        "5-notifiche-e-promemoria",
+        "5-notifications-and-reminders",
     ),
 }
 
@@ -293,10 +293,22 @@ def validate_slot_names(user_input: Mapping[str, Any]) -> dict[str, str]:
     return errors
 
 
-def validate_power_and_safety(user_input: Mapping[str, Any]) -> dict[str, str]:
+def validate_generator_power(user_input: Mapping[str, Any]) -> dict[str, str]:
     """Validate Watt monitoring form (power_sensor required when use_power_sensor is active)."""
     if user_input.get(CONF_USE_POWER_SENSOR) and not user_input.get(CONF_POWER_SENSOR):
         return {CONF_POWER_SENSOR: "power_sensor_required"}
+    return {}
+
+
+def validate_plant_safety(
+    user_input: Mapping[str, Any], data: Mapping[str, Any]
+) -> dict[str, str]:
+    """Ensure manual ignition protection is enabled only when Watt sensor monitoring is configured."""
+    has_power_sensor = bool(
+        data.get(CONF_USE_POWER_SENSOR) and data.get(CONF_POWER_SENSOR)
+    )
+    if user_input.get(CONF_MANUAL_SAFETY_ENABLED) and not has_power_sensor:
+        return {CONF_MANUAL_SAFETY_ENABLED: "manual_safety_requires_watt"}
     return {}
 
 
@@ -347,7 +359,7 @@ def build_zone_dict_from_setup(
 
 
 def build_general_settings_schema(data: Mapping[str, Any]) -> vol.Schema:
-    """Build OptionsFlow schema for General Settings, Cold/Hot Tolerances, Slot Names, and Exclusive Control."""
+    """Build OptionsFlow Section 1 schema: System, Cold/Hot Tolerances, Lookahead, and Slot Names."""
     tol_sel = tolerance_selector()
     fields: dict[Any, Any] = {
         vol.Required(
@@ -366,10 +378,6 @@ def build_general_settings_schema(data: Mapping[str, Any]) -> vol.Schema:
             CONF_LOOKAHEAD_ENABLED,
             default=bool(data.get(CONF_LOOKAHEAD_ENABLED, DEFAULT_LOOKAHEAD_ENABLED)),
         ): selector.BooleanSelector(),
-        vol.Required(
-            CONF_EXCLUSIVE_CONTROL,
-            default=bool(data.get(CONF_EXCLUSIVE_CONTROL, False)),
-        ): selector.BooleanSelector(),
     }
     for slot in SCHEDULE_SLOTS:
         fields[
@@ -381,61 +389,13 @@ def build_general_settings_schema(data: Mapping[str, Any]) -> vol.Schema:
     return vol.Schema(fields)
 
 
-def build_generator_cooldown_schema(
-    zones: list[dict[str, Any]], data: Mapping[str, Any]
-) -> vol.Schema:
-    """Build OptionsFlow schema for Heat Generator switch and Residual Heat Dissipation."""
-    zone_options = build_zone_select_options(zones)
-    default_zone_id = zones[0][CONF_ZONE_ID] if zones else ""
+def build_generator_power_schema(data: Mapping[str, Any]) -> vol.Schema:
+    """Build OptionsFlow Section 3 schema: Heat Generator switch and Watt Power Sensor."""
     heater_default = data.get(CONF_HEATER_ENTITY)
     heater_key = (
         vol.Required(CONF_HEATER_ENTITY, default=heater_default)
         if heater_default
         else vol.Required(CONF_HEATER_ENTITY)
-    )
-    return vol.Schema(
-        {
-            heater_key: selector.EntitySelector(
-                selector.EntitySelectorConfig(domain=["switch", "input_boolean"])
-            ),
-            vol.Required(
-                CONF_COOLDOWN_ENABLED,
-                default=bool(data.get(CONF_COOLDOWN_ENABLED, True)),
-            ): selector.BooleanSelector(),
-            vol.Required(
-                CONF_COOLDOWN_ZONE_ID,
-                default=data.get(CONF_COOLDOWN_ZONE_ID, default_zone_id),
-            ): selector.SelectSelector(
-                selector.SelectSelectorConfig(
-                    options=zone_options,
-                    mode=selector.SelectSelectorMode.DROPDOWN,
-                )
-            ),
-            vol.Required(
-                CONF_COOLDOWN_MINUTES,
-                default=int(data.get(CONF_COOLDOWN_MINUTES, DEFAULT_COOLDOWN_MINUTES)),
-            ): selector.NumberSelector(
-                selector.NumberSelectorConfig(
-                    min=1,
-                    max=240,
-                    step=5,
-                    unit_of_measurement="min",
-                    mode=selector.NumberSelectorMode.BOX,
-                )
-            ),
-        }
-    )
-
-
-def build_power_and_safety_schema(
-    zones: list[dict[str, Any]], data: Mapping[str, Any]
-) -> vol.Schema:
-    """Build OptionsFlow schema for Watt Power Monitoring and Manual Ignition Safety."""
-    zone_options = build_zone_select_options(zones)
-    default_manual_zone = (
-        data.get(CONF_MANUAL_SAFETY_ZONE_ID)
-        or data.get(CONF_COOLDOWN_ZONE_ID)
-        or (zones[0][CONF_ZONE_ID] if zones else "")
     )
     current_power_sensor = data.get(CONF_POWER_SENSOR) or None
     power_key = (
@@ -451,6 +411,9 @@ def build_power_and_safety_schema(
     )
     return vol.Schema(
         {
+            heater_key: selector.EntitySelector(
+                selector.EntitySelectorConfig(domain=["switch", "input_boolean"])
+            ),
             vol.Required(
                 CONF_USE_POWER_SENSOR,
                 default=default_use_power,
@@ -486,9 +449,58 @@ def build_power_and_safety_schema(
                     mode=selector.NumberSelectorMode.BOX,
                 )
             ),
+        }
+    )
+
+
+def build_plant_safety_schema(
+    zones: list[dict[str, Any]], data: Mapping[str, Any]
+) -> vol.Schema:
+    """Build OptionsFlow Section 4 schema: Hydraulic Cooldown, Manual Ignition Safety, and Exclusive Control."""
+    zone_options = build_zone_select_options(zones)
+    default_zone_id = zones[0][CONF_ZONE_ID] if zones else ""
+    default_cooldown_zone = data.get(CONF_COOLDOWN_ZONE_ID) or default_zone_id
+    default_manual_zone = (
+        data.get(CONF_MANUAL_SAFETY_ZONE_ID)
+        or default_cooldown_zone
+        or default_zone_id
+    )
+    has_power_sensor = bool(
+        data.get(CONF_USE_POWER_SENSOR) and data.get(CONF_POWER_SENSOR)
+    )
+    default_manual_safety = has_power_sensor and bool(
+        data.get(CONF_MANUAL_SAFETY_ENABLED, True)
+    )
+    return vol.Schema(
+        {
+            vol.Required(
+                CONF_COOLDOWN_ENABLED,
+                default=bool(data.get(CONF_COOLDOWN_ENABLED, True)),
+            ): selector.BooleanSelector(),
+            vol.Required(
+                CONF_COOLDOWN_ZONE_ID,
+                default=default_cooldown_zone,
+            ): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=zone_options,
+                    mode=selector.SelectSelectorMode.DROPDOWN,
+                )
+            ),
+            vol.Required(
+                CONF_COOLDOWN_MINUTES,
+                default=int(data.get(CONF_COOLDOWN_MINUTES, DEFAULT_COOLDOWN_MINUTES)),
+            ): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=1,
+                    max=240,
+                    step=5,
+                    unit_of_measurement="min",
+                    mode=selector.NumberSelectorMode.BOX,
+                )
+            ),
             vol.Required(
                 CONF_MANUAL_SAFETY_ENABLED,
-                default=bool(data.get(CONF_MANUAL_SAFETY_ENABLED, True)),
+                default=default_manual_safety,
             ): selector.BooleanSelector(),
             vol.Required(
                 CONF_MANUAL_SAFETY_ZONE_ID,
@@ -499,6 +511,10 @@ def build_power_and_safety_schema(
                     mode=selector.SelectSelectorMode.DROPDOWN,
                 )
             ),
+            vol.Required(
+                CONF_EXCLUSIVE_CONTROL,
+                default=bool(data.get(CONF_EXCLUSIVE_CONTROL, False)),
+            ): selector.BooleanSelector(),
         }
     )
 

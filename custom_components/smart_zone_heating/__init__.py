@@ -19,6 +19,7 @@ from homeassistant.helpers import event as ha_event
 
 from .const import DOMAIN, INTEGRATION_VERSION
 from .coordinator import SmartZoneConfigEntry, SmartZoneHeatingCoordinator
+from .migration import cleanup_legacy_entities, migrate_v1_to_v2_data
 from .repairs import sync_unavailable_repair_issue
 from .websocket_api import async_register_websocket_commands
 
@@ -85,6 +86,26 @@ def _register_one_time_listener(
             pending.pop()()
 
     entry.async_on_unload(_cleanup)
+
+
+async def async_migrate_entry(
+    hass: HomeAssistant, entry: SmartZoneConfigEntry
+) -> bool:
+    """Migrate Smart Zone Heating v1.x entries to v2.0.0 schema and purge legacy entities."""
+    if entry.version > 2:
+        return False
+    if entry.version < 2:
+        merged = {**entry.data, **entry.options}
+        migrated = migrate_v1_to_v2_data(merged)
+        migrated_options = dict(migrated) if entry.options else {}
+        hass.config_entries.async_update_entry(
+            entry,
+            data=migrated,
+            options=migrated_options,
+            version=2,
+        )
+        cleanup_legacy_entities(hass, entry)
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: SmartZoneConfigEntry) -> bool:

@@ -33,7 +33,6 @@ from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 from custom_components.smart_zone_heating.const import (
     CONF_COLD_TOLERANCE,
     CONF_COOLDOWN_ENABLED,
-    CONF_EXCLUSIVE_CONTROL,
     CONF_HOT_TOLERANCE,
     CONF_LOOKAHEAD_ENABLED,
     CONF_NOTIFY_LEVEL,
@@ -397,7 +396,6 @@ async def test_lookahead_options_flow_section_1_toggle(
             CONF_COLD_TOLERANCE: 0.5,
             CONF_HOT_TOLERANCE: 0.5,
             CONF_LOOKAHEAD_ENABLED: False,
-            CONF_EXCLUSIVE_CONTROL: False,
             CONF_SLOT_1_NAME: "Fascia 1",
             CONF_SLOT_2_NAME: "Fascia 2",
             CONF_SLOT_3_NAME: "Fascia 3",

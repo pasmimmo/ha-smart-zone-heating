@@ -11,16 +11,17 @@
   - `WEEKDAYS` (`mon`..`sun`), 48 half-hour slots/day (`00:00..23:30`), canonical values (`slot_1`..`slot_4`, `away`, `off`).
   - Synthesis helper generating `weekly_schedule` from default 4-slot times (`07:00`, `13:00`, `18:00`, `22:00`) cleanly.
   - Coordinator weekly evaluation with continuous-block temporary override preservation (`PRESET_NONE`) and `schedule_paused_hvac` for `"off"` blocks.
-- [x] **1.2 Streamlined 5-Section Gear Menu (`flow_helpers.py`, `config_flow.py`)**:
-  - Removed obsolete Wizard Step 1b (`schedule_hours`) and Gear Menu Section 4 (`schedule_slots`), automating default slot times and moving only the **4 optional preset names** (`slot_1_name`..`slot_4_name`) plus `lookahead_enabled` into Section 1 (`general_settings`).
+- [x] **1.2 Streamlined 5-Section Thematic Gear Menu (`flow_helpers.py`, `config_flow.py`)**:
+  - Removed obsolete Wizard Step 1b (`schedule_hours`) and Gear Menu Section 4 (`schedule_slots`), automating default slot times and reorganizing `OptionsFlow` by functional theme (`1. general_settings`, `2. zones_select`, `3. generator_power`, `4. plant_safety` with Watt dependency validation & `exclusive_control`, `5. notifications`).
 - [x] **1.3 WebSocket API & Frontend Registration (`websocket_api.py`, `__init__.py`, `manifest.json`)**:
   - Commands `smart_zone_heating/get_schedule`, `smart_zone_heating/set_schedule`, `smart_zone_heating/set_schedule_enabled` plus live Overview telemetry (`entity_ids`, `tracked_entity_ids`, generator/Watt/window countdown).
   - Static serving (`/smart_zone_heating_static`) via `StaticPathConfig`, `add_extra_js_url`, sidebar panel via `panel_custom.async_register_panel`, and guarded one-time listener unload cleanup (`_register_one_time_listener`).
 - [x] **1.4 Vanilla ES-Module UI (`frontend/szh-schedule-card.js`)**:
   - Dual-tab `<szh-schedule-panel>` (`Overview` default tab with live system banner, quick toggles, & interactive floor cards + `Schedule` tab with 7×48 click/drag grid) and `<szh-schedule-card>` (default schedule card or optional `view: overview`), EN/IT UI, HA dark/light theme support, and XSS-safe DOM construction.
-- [x] **1.5 1-Hour Gestione Anticipata (`const.py`, `models.py`, `coordinator.py`, `config_flow.py`, UI & Docs)**:
-  - `lookahead_enabled` toggle (default `True`) integrated into Gear Menu Section 1 (`general_settings`) — clean 5-section menu without legacy fallback shims.
+- [x] **1.5 1-Hour Gestione Anticipata & v1->v2 Migration (`const.py`, `models.py`, `migration.py`, `coordinator.py`, `config_flow.py`, UI & Docs)**:
+  - `lookahead_enabled` toggle (default `True`) integrated into Gear Menu Section 1 (`general_settings`).
   - Removed active Smart Piggyback and 30m cutoff in favor of inspecting the next hour (2× 30-min cells / 60-min transition) before cold starts: skips ignition with one `Info` notification when `Off` arrives or `current_temp > (future_target - cold_tolerance)`, ignored whenever another floor already keeps the generator active.
+  - Added isolated `migration.py` + `async_migrate_entry` (`VERSION = 2`) migrating `v1.0`/`v1.1`/`v1.2` config entries cleanly onto `v2.0`, cleaning obsolete `number`/`select`/`time`/`switch` registry entities, and preserving `RestoreEntity` legacy preset compatibility.
 - [x] **1.6 Weekly Schedule, Overview & Reload Tests**:
   - `pytest` coverage (`test_weekly_schedule.py`, streamlined `test_config_flow.py`, `test_diagnostics_repairs_and_zones.py` including post-startup reload listener regression test).
   - Live HTTP & reload verification in `ha-smart-zone-test`.
@@ -34,7 +35,7 @@
 - [x] **2.2 Native HA Diagnostics, Repairs & Dynamic Zones**:
   - Added `diagnostics.py` (`async_get_config_entry_diagnostics` + `async_redact_data`).
   - Added Home Assistant Repairs (`repairs.py` / `issue_registry`) for unavailable critical entities.
-  - Added `zone_add` / `zone_remove` inside Gear Menu Section 5 with registry cleanup & cooldown/manual safety re-binding (`test_diagnostics_repairs_and_zones.py`).
+  - Added `zone_add` / `zone_remove` inside Gear Menu Section 2 (`zones_select`) with registry cleanup & cooldown/manual safety re-binding (`test_diagnostics_repairs_and_zones.py`).
 - [x] **2.3 Full EN/IT `i18n` & Mixin Architecture Refactor**:
   - Converted `strings.json` to English source aligned with `translations/en.json` & `translations/it.json`, added `_attr_translation_key` + `_attr_translation_placeholders` and `SensorDeviceClass.ENUM` states while preserving existing `unique_id`s.
   - Decoupled `CoordinatorNotificationMixin`, `CoordinatorSwitchMixin`, `CoordinatorGeneratorLifecycleMixin` into typed collaborators (`NotificationManager`, `SwitchController`, `GeneratorLifecycleManager` + `Protocol`s) with zero `NotImplementedError` stubs.

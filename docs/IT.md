@@ -223,6 +223,8 @@ sequenceDiagram
 1. Copia la cartella `custom_components/smart_zone_heating` dentro `/config/custom_components/smart_zone_heating` della tua istanza Home Assistant.
 2. **Riavvia Home Assistant**.
 
+> 🔄 **Aggiornamento da `v1.0.x` / `v1.1.x` / `v1.2.x`:** al primo riavvio su `v2.0.0`, Home Assistant esegue automaticamente la migrazione nativa del ConfigEntry (`VERSION = 2`), convertendo `hysteresis`, fasce `Giorno`/`Notte`/`Mattina..Notte` e orari storici nello schema `slot_1..4` con **Gestione Anticipata** attiva e rimuovendo eventuali vecchie entità `number`/`select`/`time` obsolete senza perdere la configurazione.
+
 ---
 
 ## 🧙‍♂️ 4. Wizard di Prima Configurazione
@@ -288,37 +290,37 @@ Aprendo **Impostazioni $\rightarrow$ Dispositivi e servizi $\rightarrow$ Smart Z
 
 ## ⚙️ 6. Configurazione Impianto (Menu Ingranaggio `Configura` — 5 Sezioni)
 
-Cliccando sull'icona dell'**ingranaggio (`Configura`)** nella pagina del dispositivo si apre un menu diretto a **5 sezioni indipendenti** (accesso in un clic senza percorsi a cascata):
+Cliccando sull'icona dell'**ingranaggio (`Configura`)** nella pagina del dispositivo si apre un menu diretto a **5 sezioni tematiche** (accesso in un clic senza percorsi a cascata):
 
-### 1. Generale, Tolleranze, Nomi Fasce e Controllo Esclusivo
+### 1. Impianto, Tolleranze e Fasce
 * **Nome dell'impianto** (`system_name`): rinomina dispositivo e titolo dell'integrazione in Home Assistant.
 * **Tolleranza freddo (°C)** (`cold_tolerance`, `0.0`–`2.0 °C`, passo `0.1`, default `0.3 °C`): scarto sotto il target prima di avviare la richiesta di calore.
 * **Tolleranza caldo (°C)** (`hot_tolerance`, `0.0`–`2.0 °C`, passo `0.1`, default `0.3 °C`): scarto sopra il target oltre il quale fermare la richiesta di calore.
 * **Abilita Gestione Anticipata (prossima ora)** (`lookahead_enabled`, default attivo): prima di accendere da freddo una zona spenta, legge le **prossime 2 caselle (`<= 60 minuti`)** e salta l'accensione (con 1 notifica `Info`) se passa a `Spento` o se `temp_attuale > (target_futuro - tolleranza_freddo)`. **Non viene applicata se la stufa/generatore è già accesa per un altro piano**, non interrompe cicli già avviati e non modifica le regole sulle finestre aperte.
-* **Controllo esclusivo degli switch** (`exclusive_control`): se attivo, nasconde gli switch fisici gestiti e annulla istantaneamente eventuali modifiche manuali non conformi.
 * **Nome Fascia 1..4 (opzionale)** (`slot_1_name`..`slot_4_name`): etichette opzionali mostrate sui termostati e nella griglia settimanale (lasciando vuoto ripristina il default `Fascia 1..4`).
 
-### 2. Generatore di Calore e Smaltimento Residuo
-* **Generatore di calore comune** (`heater_entity`): seleziona lo switch (contatto pulito / relè) che comanda il generatore di calore.
-* **Gestisci smaltimento calore residuo** (`cooldown_enabled`): se attivo, mantiene aperta la valvola selezionata dopo lo spegnimento del generatore.
-* **Valvola di smaltimento calore** (`cooldown_zone_id`): quale valvola di zona aprire durante lo smaltimento calore.
-* **Timer chiusura / paracadute (minuti)** (`cooldown_minutes`, default `60 min`): durata massima apertura valvola (o paracadute di sicurezza quando è attivo il sensore Watt).
-
-### 3. Sensore Watt, Ciclo Vita e Accensione Manuale
-* **Abilita monitoraggio generatore via Watt** (`use_power_sensor`): attiva/disattiva la stima del ciclo vita (`Spento`, `In avvio`, `In funzione`, `Smaltimento calore`, `Acceso manualmente`).
-* **Sensore potenza generatore (Watt)** (`power_sensor`): presa smart / sensore elettrico in Watt associato al generatore.
-* **Soglia funzionamento in Watt** (`power_threshold_watt`, default `10 W`): soglia sopra la quale il generatore è considerato attivo.
-* **Attesa stabilizzazione lettura (secondi)** (`power_grace_seconds`, default `15 s`): attesa iniziale allo spegnimento prima di controllare i Watt.
-* **Attiva rilevamento accensione manuale** (`manual_safety_enabled`): apre automaticamente una valvola di sicurezza e invia un `Warning` se rileva consumo oltre soglia a termostati spenti.
-* **Valvola di sicurezza accensione manuale** (`manual_safety_zone_id`): valvola da aprire in caso di accensione manuale (può coincidere o differire da quella di smaltimento).
-
-### 4. Zone e Piani (Sensori, Preset Fissi e Finestre)
+### 2. Zone, Piani, Preset e Finestre
 Seleziona la zona/piano da modificare oppure scegli **`➕ Aggiungi nuovo piano / zona`** / **`🗑️ Rimuovi un piano / zona`** (con pulizia automatica delle entità e riallineamento delle valvole di smaltimento/sicurezza):
 * **Hardware zona:** **Nome del piano/zona**, **Switch valvola di zona** e **Sensore di temperatura ambiente** (con filtro automatico che esclude i sensori diagnostici di SZH).
 * **Programmazione & Preset Fissi:** abilitazione programmazione sul piano e temperature fisse di ciascuna fascia (`Fascia 1..4` + `Fuori Casa`, condivise con i preset del termostato e con il pannello settimanale **Smart Zone Heating**).
 * **Gruppo Finestre:** abilitazione controllo finestre, selezione multipla dei `binary_sensor` finestra/porta e **ritardo spegnimento a riscaldamento acceso** (default `30 min`).
 
-### 5. Notifiche e Livello Avvisi
+### 3. Generatore di Calore e Sensore Watt
+* **Generatore di calore comune** (`heater_entity`): seleziona lo switch (contatto pulito / relè) che comanda il generatore di calore.
+* **Abilita monitoraggio generatore via Watt** (`use_power_sensor`): attiva/disattiva la stima del ciclo vita (`Spento`, `In avvio`, `In funzione`, `Smaltimento calore`, `Acceso manualmente`).
+* **Sensore potenza generatore (Watt)** (`power_sensor`): presa smart / sensore elettrico in Watt associato al generatore (obbligatorio se il monitoraggio via Watt è attivo).
+* **Soglia funzionamento in Watt** (`power_threshold_watt`, default `10 W`): soglia sopra la quale il generatore è considerato attivo.
+* **Attesa stabilizzazione lettura (secondi)** (`power_grace_seconds`, default `15 s`): attesa iniziale allo spegnimento prima di controllare i Watt.
+
+### 4. Sicurezza Idraulica e Protezione Switch
+* **Gestisci smaltimento calore residuo** (`cooldown_enabled`): se attivo, mantiene aperta la valvola selezionata dopo lo spegnimento del generatore.
+* **Valvola di smaltimento calore** (`cooldown_zone_id`): quale valvola di zona aprire durante lo smaltimento calore.
+* **Timer chiusura / paracadute (minuti)** (`cooldown_minutes`, default `60 min`): durata massima apertura valvola (o paracadute di sicurezza quando è attivo il sensore Watt).
+* **Attiva rilevamento accensione manuale** (`manual_safety_enabled`): apre automaticamente una valvola di sicurezza e invia un `Warning` se rileva consumo oltre soglia a termostati spenti (**richiede monitoraggio via Watt attivo in Sezione 3**).
+* **Valvola di sicurezza accensione manuale** (`manual_safety_zone_id`): valvola da aprire in caso di accensione manuale (può coincidere o differire da quella di smaltimento).
+* **Controllo esclusivo degli switch** (`exclusive_control`): se attivo, nasconde gli switch fisici gestiti e annulla istantaneamente eventuali modifiche manuali non conformi.
+
+### 5. Notifiche e Promemoria
 * **Servizio notifiche (`notify.*`)** (`notify_service`): seleziona il destinatario delle notifiche (es. app mobile o `notify.persistent_notification`) oppure `Off / None`.
 * **Livello minimo notifiche** (`notify_level`): scegli tra **Disabilitate (`Off`)**, **Solo Errori (`Error`)**, **Warning + Errori**, **Info + Warning + Errori** (accensioni/spegnimenti/cambi fascia/ripristino finestre) e **Tutti gli eventi (`Debug`)**.
 * **Ripeti notifiche finché non risolte** (`notify_repeat_enabled`, default attivo): abilita l'invio periodico di promemoria finché un evento critico resta aperto.

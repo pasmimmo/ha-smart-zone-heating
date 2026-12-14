@@ -1,4 +1,4 @@
-"""Tests for Smart Zone Heating ConfigFlow and 5-section OptionsFlow gear menu."""
+"""Tests for Smart Zone Heating ConfigFlow, 5-section thematic Gear Menu, and v1->v2 migration."""
 from __future__ import annotations
 
 from conftest import (
@@ -66,6 +66,7 @@ from custom_components.smart_zone_heating.const import (
     CONF_WINDOW_ENABLED,
     CONF_WINDOW_SENSORS,
     CONF_ZONE_COUNT,
+    CONF_ZONE_ID,
     CONF_ZONE_NAME,
     CONF_ZONE_SCHEDULE_ENABLED,
     CONF_ZONES,
@@ -74,6 +75,7 @@ from custom_components.smart_zone_heating.const import (
     SLOT_1,
     SLOT_2,
     SLOT_3,
+    SLOT_4,
 )
 
 
@@ -226,13 +228,17 @@ async def test_options_flow_general_generator_and_empty_config_box(
         f"{entry.entry_id}_schedule_enabled",
     }
 
-    # 1. General Settings, Cold/Hot tolerances, optional slot names, and Exclusive Control in 1 click
+    # 1. System, Tolerances & Schedule Slots (Section 1) in 1 click
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert result["type"] == FlowResultType.MENU
     assert result["step_id"] == "init"
-    assert len(result["menu_options"]) == 5
-    assert "schedule_slots" not in result["menu_options"]
-    assert "lookahead_control" not in result["menu_options"]
+    assert list(result["menu_options"]) == [
+        "general_settings",
+        "zones_select",
+        "generator_power",
+        "plant_safety",
+        "notifications",
+    ]
 
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"next_step_id": "general_settings"}
@@ -244,7 +250,6 @@ async def test_options_flow_general_generator_and_empty_config_box(
             CONF_SYSTEM_NAME: "Casa Rinnovata",
             CONF_COLD_TOLERANCE: 0.6,
             CONF_HOT_TOLERANCE: 0.1,
-            CONF_EXCLUSIVE_CONTROL: True,
             CONF_SLOT_1_NAME: "Giorno",
             CONF_SLOT_2_NAME: "",
             CONF_SLOT_3_NAME: "Sera",
@@ -259,24 +264,48 @@ async def test_options_flow_general_generator_and_empty_config_box(
     assert coordinator.system_name == "Casa Rinnovata"
     assert coordinator.cold_tolerance == 0.6
     assert coordinator.hot_tolerance == 0.1
-    assert coordinator.exclusive_control is True
     assert coordinator.get_slot_name(SLOT_1) == "Giorno"
     assert coordinator.get_slot_name(SLOT_2) == "Fascia 2"
     assert coordinator.get_slot_name(SLOT_3) == "Sera"
 
-    # 2. Heat Generator & Cooldown settings in 1 click
+    # 3. Heat Generator & Watt Sensor (Section 3) in 1 click
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"next_step_id": "generator_cooldown"}
+        result["flow_id"], {"next_step_id": "generator_power"}
     )
-    assert result["step_id"] == "generator_cooldown"
+    assert result["step_id"] == "generator_power"
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
         {
             CONF_HEATER_ENTITY: HEATER_SWITCH,
+            CONF_USE_POWER_SENSOR: True,
+            CONF_POWER_SENSOR: POWER_SENSOR,
+            CONF_POWER_THRESHOLD_WATT: 12.0,
+            CONF_POWER_GRACE_SECONDS: 20,
+        },
+    )
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+
+    coordinator = entry.runtime_data
+    assert coordinator.power_threshold_watt == 12.0
+    assert coordinator.power_grace_seconds == 20
+
+    # 4. Plant Safety & Switch Protection (Section 4) in 1 click
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "plant_safety"}
+    )
+    assert result["step_id"] == "plant_safety"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
             CONF_COOLDOWN_ENABLED: False,
             CONF_COOLDOWN_ZONE_ID: ZONE_2_ID,
             CONF_COOLDOWN_MINUTES: 20,
+            CONF_MANUAL_SAFETY_ENABLED: False,
+            CONF_MANUAL_SAFETY_ZONE_ID: ZONE_2_ID,
+            CONF_EXCLUSIVE_CONTROL: True,
         },
     )
     assert result["type"] == FlowResultType.CREATE_ENTRY
@@ -286,61 +315,113 @@ async def test_options_flow_general_generator_and_empty_config_box(
     assert coordinator.cooldown_enabled is False
     assert coordinator.cooldown_zone_id == ZONE_2_ID
     assert coordinator.cooldown_minutes == 20
+    assert coordinator.exclusive_control is True
 
 
 async def test_options_flow_power_and_manual_safety_direct_and_validation(
     hass: HomeAssistant,
     mock_hardware: MockHardwareTracker,
 ) -> None:
-    """Test 1-screen power_and_safety settings, missing sensor error, and disabling Watt monitoring."""
+    """Test validation across generator_power (Section 3) and plant_safety (Section 4)."""
     entry = MockConfigEntry(
         domain=DOMAIN,
         title="Riscaldamento Test",
-        data=build_default_entry_data(),
+        data=build_default_entry_data(
+            **{CONF_USE_POWER_SENSOR: False, CONF_POWER_SENSOR: None}
+        ),
         entry_id="test_opt_watt_direct",
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
 
-    coordinator = entry.runtime_data
-    assert coordinator.power_threshold_watt == 10.0
+    # Enabling manual safety in Section 4 without active Watt sensor in Section 3 is rejected cleanly
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "plant_safety"}
+    )
+    assert result["step_id"] == "plant_safety"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            CONF_COOLDOWN_ENABLED: True,
+            CONF_COOLDOWN_ZONE_ID: ZONE_1_ID,
+            CONF_COOLDOWN_MINUTES: 60,
+            CONF_MANUAL_SAFETY_ENABLED: True,
+            CONF_MANUAL_SAFETY_ZONE_ID: ZONE_2_ID,
+            CONF_EXCLUSIVE_CONTROL: False,
+        },
+    )
+    assert result["type"] == FlowResultType.FORM
+    assert result["errors"][CONF_MANUAL_SAFETY_ENABLED] == "manual_safety_requires_watt"
+
+    # Submitting Section 4 with manual_safety_enabled=False works without Watt sensor
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            CONF_COOLDOWN_ENABLED: True,
+            CONF_COOLDOWN_ZONE_ID: ZONE_1_ID,
+            CONF_COOLDOWN_MINUTES: 45,
+            CONF_MANUAL_SAFETY_ENABLED: False,
+            CONF_MANUAL_SAFETY_ZONE_ID: ZONE_1_ID,
+            CONF_EXCLUSIVE_CONTROL: False,
+        },
+    )
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert entry.runtime_data.cooldown_minutes == 45
 
     mock_hardware.set_power(4.0)
     await hass.async_block_till_done()
-    assert coordinator.manual_safety_active is False
+    assert entry.runtime_data.manual_safety_active is False
     assert hass.states.get(VALVE_ZONE_1).state == STATE_OFF
 
-    # Validation error if use_power_sensor=True with empty power_sensor
+    # Section 3: Validation error if use_power_sensor=True with empty power_sensor
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"next_step_id": "power_and_safety"}
+        result["flow_id"], {"next_step_id": "generator_power"}
     )
-    assert result["step_id"] == "power_and_safety"
+    assert result["step_id"] == "generator_power"
 
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
         {
+            CONF_HEATER_ENTITY: HEATER_SWITCH,
             CONF_USE_POWER_SENSOR: True,
             CONF_POWER_THRESHOLD_WATT: 3.0,
             CONF_POWER_GRACE_SECONDS: 15,
-            CONF_MANUAL_SAFETY_ENABLED: True,
-            CONF_MANUAL_SAFETY_ZONE_ID: ZONE_2_ID,
         },
     )
     assert result["type"] == FlowResultType.FORM
     assert result["errors"][CONF_POWER_SENSOR] == "power_sensor_required"
 
-    # Valid submission with power sensor + separate manual valve Zone 2 + threshold 3W
+    # Valid Section 3 submission with Watt sensor -> enable separate manual safety valve in Section 4
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
         {
+            CONF_HEATER_ENTITY: HEATER_SWITCH,
             CONF_USE_POWER_SENSOR: True,
             CONF_POWER_SENSOR: POWER_SENSOR,
             CONF_POWER_THRESHOLD_WATT: 3.0,
             CONF_POWER_GRACE_SECONDS: 15,
+        },
+    )
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "plant_safety"}
+    )
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            CONF_COOLDOWN_ENABLED: True,
+            CONF_COOLDOWN_ZONE_ID: ZONE_1_ID,
+            CONF_COOLDOWN_MINUTES: 45,
             CONF_MANUAL_SAFETY_ENABLED: True,
             CONF_MANUAL_SAFETY_ZONE_ID: ZONE_2_ID,
+            CONF_EXCLUSIVE_CONTROL: False,
         },
     )
     assert result["type"] == FlowResultType.CREATE_ENTRY
@@ -349,24 +430,24 @@ async def test_options_flow_power_and_manual_safety_direct_and_validation(
     coordinator = entry.runtime_data
     assert coordinator.power_threshold_watt == 3.0
     assert coordinator.manual_safety_zone_id == ZONE_2_ID
+    assert coordinator.use_separate_manual_zone is True
     assert coordinator.manual_safety_active is True
     assert hass.states.get(VALVE_ZONE_2).state == STATE_ON
     assert "3W" in coordinator.zones[ZONE_2_ID].forced_open_reason
 
-    # Disabling use_power_sensor stops Watt monitoring & manual safety even if power_sensor string kept
+    # Disabling use_power_sensor in Section 3 stops Watt monitoring & manual safety cleanly
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"next_step_id": "power_and_safety"}
+        result["flow_id"], {"next_step_id": "generator_power"}
     )
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
         {
+            CONF_HEATER_ENTITY: HEATER_SWITCH,
             CONF_USE_POWER_SENSOR: False,
             CONF_POWER_SENSOR: POWER_SENSOR,
             CONF_POWER_THRESHOLD_WATT: 3.0,
             CONF_POWER_GRACE_SECONDS: 15,
-            CONF_MANUAL_SAFETY_ENABLED: True,
-            CONF_MANUAL_SAFETY_ZONE_ID: ZONE_2_ID,
         },
     )
     assert result["type"] == FlowResultType.CREATE_ENTRY
@@ -413,7 +494,6 @@ async def test_options_flow_slot_names_zone_hardware_and_notifications(
             CONF_SYSTEM_NAME: "Riscaldamento Test",
             CONF_COLD_TOLERANCE: 0.3,
             CONF_HOT_TOLERANCE: 0.3,
-            CONF_EXCLUSIVE_CONTROL: False,
             CONF_SLOT_1_NAME: "Mattina",
             CONF_SLOT_2_NAME: "Mattina",
             CONF_SLOT_3_NAME: "Sera",
@@ -429,7 +509,6 @@ async def test_options_flow_slot_names_zone_hardware_and_notifications(
             CONF_SYSTEM_NAME: "Riscaldamento Test",
             CONF_COLD_TOLERANCE: 0.3,
             CONF_HOT_TOLERANCE: 0.3,
-            CONF_EXCLUSIVE_CONTROL: False,
             CONF_SLOT_1_NAME: "Mattina",
             CONF_SLOT_2_NAME: "Pranzo",
             CONF_SLOT_3_NAME: "",
@@ -535,3 +614,137 @@ async def test_options_flow_slot_names_zone_hardware_and_notifications(
     assert coordinator.notify_repeat_enabled is False
     assert coordinator.notify_error_repeat_minutes == 5
     assert coordinator.notify_warning_repeat_minutes == 20
+
+
+async def test_v11_config_entry_migration_and_entity_cleanup(
+    hass: HomeAssistant,
+    mock_hardware: MockHardwareTracker,
+) -> None:
+    """Verify v1.1.x entries (day/night + hysteresis + obsolete entities) migrate cleanly to v2."""
+    legacy_data = {
+        CONF_SYSTEM_NAME: "Legacy Casa",
+        CONF_HEATER_ENTITY: HEATER_SWITCH,
+        CONF_EXCLUSIVE_CONTROL: False,
+        "hysteresis": 0.4,
+        CONF_SCHEDULE_ENABLED: True,
+        "day_start_time": "07:30:00",
+        "night_start_time": "22:30:00",
+        CONF_ZONE_COUNT: 1,
+        CONF_ZONES: [
+            {
+                CONF_ZONE_ID: ZONE_1_ID,
+                CONF_ZONE_NAME: "Piano 1",
+                CONF_VALVE_ENTITY: VALVE_ZONE_1,
+                CONF_TEMP_SENSOR: TEMP_ZONE_1,
+                "temp_day": 21.0,
+                "temp_night": 18.0,
+                CONF_TEMP_AWAY: 16.0,
+            }
+        ],
+    }
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=1,
+        title="Legacy Casa",
+        data=legacy_data,
+        entry_id="test_legacy_v11",
+    )
+    entry.add_to_hass(hass)
+
+    ent_reg = er.async_get(hass)
+    ent_reg.async_get_or_create("number", DOMAIN, f"{entry.entry_id}_cold_tolerance", config_entry=entry)
+    ent_reg.async_get_or_create("select", DOMAIN, f"{entry.entry_id}_notify_service_select", config_entry=entry)
+    ent_reg.async_get_or_create("time", DOMAIN, f"{entry.entry_id}_day_start_time", config_entry=entry)
+    ent_reg.async_get_or_create("switch", DOMAIN, f"{entry.entry_id}_exclusive_control", config_entry=entry)
+
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert entry.version == 2
+    assert "hysteresis" not in entry.data
+    assert "day_start_time" not in entry.data
+    assert entry.data[CONF_COLD_TOLERANCE] == 0.4
+    assert entry.data[CONF_HOT_TOLERANCE] == 0.4
+
+    remaining = er.async_entries_for_config_entry(ent_reg, entry.entry_id)
+    assert not any(e.domain in ("number", "select", "time") for e in remaining)
+    assert not any(e.unique_id == f"{entry.entry_id}_exclusive_control" for e in remaining)
+
+    coordinator = entry.runtime_data
+    assert coordinator.cold_tolerance == 0.4
+    assert coordinator.hot_tolerance == 0.4
+    assert coordinator.lookahead_enabled is True
+    assert coordinator.get_slot_start_time(SLOT_1).strftime("%H:%M") == "07:30"
+    assert coordinator.get_slot_start_time(SLOT_4).strftime("%H:%M") == "22:30"
+    assert coordinator.zones[ZONE_1_ID].slot_temps[SLOT_1] == 21.0
+    assert coordinator.zones[ZONE_1_ID].slot_temps[SLOT_2] == 21.0
+    assert coordinator.zones[ZONE_1_ID].slot_temps[SLOT_3] == 21.0
+    assert coordinator.zones[ZONE_1_ID].slot_temps[SLOT_4] == 18.0
+    assert coordinator.resolve_preset_key("Giorno") == SLOT_1
+    assert coordinator.resolve_preset_key("Notte") == SLOT_4
+
+
+async def test_v12_and_pre_v2_options_migration_preserves_custom_settings(
+    hass: HomeAssistant,
+    mock_hardware: MockHardwareTracker,
+) -> None:
+    """Verify v1.2 / pre-v2 entries with options migrate morning..night & smart_management_enabled."""
+    legacy_data = {
+        CONF_SYSTEM_NAME: "Casa v1.2",
+        CONF_HEATER_ENTITY: HEATER_SWITCH,
+        CONF_COLD_TOLERANCE: 0.5,
+        CONF_HOT_TOLERANCE: 0.2,
+        CONF_SCHEDULE_ENABLED: True,
+        "smart_management_enabled": False,
+        "morning_start_time": "06:30:00",
+        "night_start_time": "23:00:00",
+        "slot_morning_enabled": True,
+        "slot_night_enabled": False,
+        CONF_ZONE_COUNT: 1,
+        CONF_ZONES: [
+            {
+                CONF_ZONE_ID: ZONE_1_ID,
+                CONF_ZONE_NAME: "Piano 1",
+                CONF_VALVE_ENTITY: VALVE_ZONE_1,
+                CONF_TEMP_SENSOR: TEMP_ZONE_1,
+                "temp_morning": 20.5,
+                "temp_night": 17.0,
+                CONF_TEMP_AWAY: 15.5,
+            }
+        ],
+    }
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=1,
+        title="Casa v1.2",
+        data=legacy_data,
+        options=dict(legacy_data),
+        entry_id="test_legacy_v12",
+    )
+    entry.add_to_hass(hass)
+
+    ent_reg = er.async_get(hass)
+    ent_reg.async_get_or_create("switch", DOMAIN, f"{entry.entry_id}_slot_morning_enabled", config_entry=entry)
+
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert entry.version == 2
+    assert "smart_management_enabled" not in entry.data
+    assert "smart_management_enabled" not in entry.options
+    assert "morning_start_time" not in entry.options
+    assert not any(
+        e.unique_id == f"{entry.entry_id}_slot_morning_enabled"
+        for e in er.async_entries_for_config_entry(ent_reg, entry.entry_id)
+    )
+
+    coordinator = entry.runtime_data
+    assert coordinator.lookahead_enabled is False
+    assert coordinator.is_slot_enabled(SLOT_1) is True
+    assert coordinator.is_slot_enabled(SLOT_4) is False
+    assert coordinator.get_slot_start_time(SLOT_1).strftime("%H:%M") == "06:30"
+    assert coordinator.get_slot_start_time(SLOT_4).strftime("%H:%M") == "23:00"
+    assert coordinator.zones[ZONE_1_ID].slot_temps[SLOT_1] == 20.5
+    assert coordinator.zones[ZONE_1_ID].slot_temps[SLOT_4] == 17.0
+    assert coordinator.resolve_preset_key("Mattina") == SLOT_1
+    assert coordinator.resolve_preset_key("evening") == SLOT_3

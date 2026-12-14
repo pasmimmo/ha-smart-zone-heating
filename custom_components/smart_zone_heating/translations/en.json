@@ -135,29 +135,29 @@
     "error": {
       "reserved_slot_name": "This name is reserved by the system (avoid 'None' or 'Away').",
       "duplicate_slot_name": "Each schedule slot must have a unique name.",
-      "power_sensor_required": "Select a Watt power sensor or disable Watt power monitoring."
+      "power_sensor_required": "Select a Watt power sensor or disable Watt power monitoring.",
+      "manual_safety_requires_watt": "Enable Watt power monitoring in Section 3 (Heat Generator & Watt Sensor) before activating manual ignition protection."
     },
     "step": {
       "init": {
         "title": "System Settings (Configure Menu)",
-        "description": "All configuration parameters are organized here into 5 direct sections, keeping the Device page clean and weekly hours managed in the Smart Zone Heating sidebar panel.\n\n[📖 Full Manual (Sections 1–5)]({doc_url})",
+        "description": "All configuration parameters are organized here into 5 thematic sections, keeping the Device page clean and weekly hours managed in the Smart Zone Heating sidebar panel.\n\n[📖 Full Manual (Sections 1–5)]({doc_url})",
         "menu_options": {
-          "general_settings": "1. General, Tolerances, Slot Names & Exclusive Control",
-          "generator_cooldown": "2. Heat Generator & Residual Heat Dissipation",
-          "power_and_safety": "3. Watt Sensor, Lifecycle & Manual Ignition Safety",
-          "zones_select": "4. Zones / Floors (Sensors, Fixed Presets & Windows)",
-          "notifications": "5. Notifications & Alert Level"
+          "general_settings": "1. System, Tolerances & Schedule Slots",
+          "zones_select": "2. Zones / Floors, Presets & Windows",
+          "generator_power": "3. Heat Generator & Watt Sensor",
+          "plant_safety": "4. Plant Safety & Switch Protection",
+          "notifications": "5. Notifications & Reminders"
         }
       },
       "general_settings": {
-        "title": "1. General, Tolerances, Slot Names & Exclusive Control",
-        "description": "Configure the system name, thermostat tolerances, 1-hour Lookahead Management, physical switch exclusive protection, and optional custom names for the 4 schedule presets (leave blank for defaults).\n\n[📖 Section 1 Docs — General & Slot Names]({doc_url})",
+        "title": "1. System, Tolerances & Schedule Slots",
+        "description": "Configure the system name, thermostat tolerances, 1-hour Lookahead Management, and optional custom names for the 4 schedule presets (leave blank for defaults).\n\n[📖 Section 1 Docs — System & Schedule Slots]({doc_url})",
         "data": {
           "system_name": "System name",
           "cold_tolerance": "Cold tolerance (°C)",
           "hot_tolerance": "Hot tolerance (°C)",
           "lookahead_enabled": "Enable Lookahead Management (next hour)",
-          "exclusive_control": "Exclusive switch control",
           "slot_1_name": "Slot 1 name (optional)",
           "slot_2_name": "Slot 2 name (optional)",
           "slot_3_name": "Slot 3 name (optional)",
@@ -168,52 +168,15 @@
           "cold_tolerance": "Margin below target temperature in °C before turning heating ON (default 0.3 °C).",
           "hot_tolerance": "Margin above target temperature in °C before turning heating OFF (default 0.3 °C).",
           "lookahead_enabled": "Before starting an idle zone from cold, inspects the next hour (next 2 weekly cells): skips ignition and logs an Info alert if Off arrives or current_temp > (future_target - cold_tolerance). Not used when the generator is already ON for another floor.",
-          "exclusive_control": "If enabled, hides managed physical switches and immediately reverts unauthorized manual toggles.",
           "slot_1_name": "Optional custom label for Slot 1 on thermostats and in the Weekly Schedule grid (default: Fascia 1).",
           "slot_2_name": "Optional custom label for Slot 2 on thermostats and in the Weekly Schedule grid (default: Fascia 2).",
           "slot_3_name": "Optional custom label for Slot 3 on thermostats and in the Weekly Schedule grid (default: Fascia 3).",
           "slot_4_name": "Optional custom label for Slot 4 on thermostats and in the Weekly Schedule grid (default: Fascia 4)."
         }
       },
-      "generator_cooldown": {
-        "title": "2. Heat Generator & Residual Heat Dissipation",
-        "description": "Configure the common heat generator switch and post-shutdown residual heat dissipation.\n\n[📖 Section 2 Docs — Generator & Dissipation]({doc_url})",
-        "data": {
-          "heater_entity": "Common heat generator switch",
-          "cooldown_enabled": "Enable residual heat dissipation",
-          "cooldown_zone_id": "Heat dissipation zone valve",
-          "cooldown_minutes": "Closing / fallback timer (minutes)"
-        },
-        "data_description": {
-          "heater_entity": "Dry-contact / relay switch controlling the heat generator.",
-          "cooldown_enabled": "If enabled, keeps a zone valve open after generator shutdown to dissipate residual heat.",
-          "cooldown_zone_id": "Which zone valve to keep open during residual heat dissipation.",
-          "cooldown_minutes": "Maximum valve open time in minutes (used as a safety fallback when Watt monitoring is enabled)."
-        }
-      },
-      "power_and_safety": {
-        "title": "3. Watt Sensor, Lifecycle & Manual Ignition Safety",
-        "description": "Configure generator lifecycle estimation via Watts and automatic manual-ignition safety protection in one screen.\n\n[📖 Section 3 Docs — Watt Sensor & Safety]({doc_url})",
-        "data": {
-          "use_power_sensor": "Enable generator monitoring via Watts",
-          "power_sensor": "Generator power sensor (Watts)",
-          "power_threshold_watt": "Operating threshold in Watts",
-          "power_grace_seconds": "Reading stabilization delay (seconds)",
-          "manual_safety_enabled": "Enable manual ignition detection",
-          "manual_safety_zone_id": "Manual ignition safety valve"
-        },
-        "data_description": {
-          "use_power_sensor": "Estimate generator phases (Off, Starting, Running, Cooldown, Manual Override) from Watt power draw.",
-          "power_sensor": "Watt power sensor attached to the heat generator (required when Watt monitoring is active).",
-          "power_threshold_watt": "Power threshold in Watts above which the generator is considered active (default 10 W).",
-          "power_grace_seconds": "Initial wait seconds after shutdown before evaluating Watts (default 15 s).",
-          "manual_safety_enabled": "If power draw exceeds the threshold while thermostats are idle, opens a safety valve and alerts.",
-          "manual_safety_zone_id": "Zone valve to open automatically if manual ignition is detected."
-        }
-      },
       "zones_select": {
-        "title": "4. Zones / Floors Configuration",
-        "description": "Select the floor or zone to edit its name, valve, temperature sensor, fixed preset temperatures, and window sensors, or add/remove floors.\n\n[📖 Section 4 Docs — Zones & Floors]({doc_url})",
+        "title": "2. Zones / Floors, Presets & Windows",
+        "description": "Select the floor or zone to edit its name, valve, temperature sensor, fixed preset temperatures, and window sensors, or add/remove floors.\n\n[📖 Section 2 Docs — Zones, Presets & Windows]({doc_url})",
         "data": {
           "selected_zone_id": "Select zone / floor"
         },
@@ -222,8 +185,8 @@
         }
       },
       "zone_config": {
-        "title": "4.1 Zone Settings: {zone_name}",
-        "description": "Preset names: 1) {slot_1_info} · 2) {slot_2_info} · 3) {slot_3_info} · 4) {slot_4_info}.\nConfigure zone hardware, fixed preset temperatures, and window sensors for this floor (edit weekly hours in the Smart Zone Heating panel).\n\n[📖 Section 4 Docs — Zones, Presets & Windows]({doc_url})",
+        "title": "2.1 Zone Settings: {zone_name}",
+        "description": "Preset names: 1) {slot_1_info} · 2) {slot_2_info} · 3) {slot_3_info} · 4) {slot_4_info}.\nConfigure zone hardware, fixed preset temperatures, and window sensors for this floor (edit weekly hours in the Smart Zone Heating panel).\n\n[📖 Section 2 Docs — Zones, Presets & Windows]({doc_url})",
         "data": {
           "zone_name": "Floor / zone name",
           "valve_entity": "Zone valve switch",
@@ -256,8 +219,8 @@
         }
       },
       "zone_add": {
-        "title": "4.2 Add New Floor / Zone",
-        "description": "Configure the valve switch, temperature sensor, 4-slot preset temperatures, and optional window sensors for the new floor.\n\n[📖 Section 4 Docs — Floors / Zones]({doc_url})",
+        "title": "2.2 Add New Floor / Zone",
+        "description": "Configure the valve switch, temperature sensor, 4-slot preset temperatures, and optional window sensors for the new floor.\n\n[📖 Section 2 Docs — Floors / Zones]({doc_url})",
         "data": {
           "zone_name": "Floor / zone name",
           "valve_entity": "Zone valve switch",
@@ -272,15 +235,53 @@
         }
       },
       "zone_remove": {
-        "title": "4.3 Remove Floor / Zone",
-        "description": "Select the floor or zone to remove from this heating system. Its entities will be cleaned up automatically (at least 1 zone must remain).\n\n[📖 Section 4 Docs — Floors / Zones]({doc_url})",
+        "title": "2.3 Remove Floor / Zone",
+        "description": "Select the floor or zone to remove from this heating system. Its entities will be cleaned up automatically (at least 1 zone must remain).\n\n[📖 Section 2 Docs — Floors / Zones]({doc_url})",
         "data": {
           "remove_zone_id": "Floor / zone to remove"
         }
       },
+      "generator_power": {
+        "title": "3. Heat Generator & Watt Sensor",
+        "description": "Configure the common heat generator switch and optional Watt power monitoring for real-time generator phase estimation.\n\n[📖 Section 3 Docs — Generator & Watt Sensor]({doc_url})",
+        "data": {
+          "heater_entity": "Common heat generator switch",
+          "use_power_sensor": "Enable generator monitoring via Watts",
+          "power_sensor": "Generator power sensor (Watts)",
+          "power_threshold_watt": "Operating threshold in Watts",
+          "power_grace_seconds": "Reading stabilization delay (seconds)"
+        },
+        "data_description": {
+          "heater_entity": "Dry-contact / relay switch controlling the heat generator.",
+          "use_power_sensor": "Estimate generator phases (Off, Starting, Running, Cooldown, Manual Override) from Watt power draw.",
+          "power_sensor": "Watt power sensor attached to the heat generator (required when Watt monitoring is active).",
+          "power_threshold_watt": "Power threshold in Watts above which the generator is considered active (default 10 W).",
+          "power_grace_seconds": "Initial wait seconds after shutdown before evaluating Watts (default 15 s)."
+        }
+      },
+      "plant_safety": {
+        "title": "4. Plant Safety & Switch Protection",
+        "description": "Configure residual heat dissipation, automatic manual-ignition protection (requires active Watt monitoring in Section 3), and physical switch protection.\n\n[📖 Section 4 Docs — Plant Safety & Switch Protection]({doc_url})",
+        "data": {
+          "cooldown_enabled": "Enable residual heat dissipation",
+          "cooldown_zone_id": "Heat dissipation zone valve",
+          "cooldown_minutes": "Closing / fallback timer (minutes)",
+          "manual_safety_enabled": "Enable manual ignition detection",
+          "manual_safety_zone_id": "Manual ignition safety valve",
+          "exclusive_control": "Exclusive switch control"
+        },
+        "data_description": {
+          "cooldown_enabled": "If enabled, keeps a zone valve open after generator shutdown to dissipate residual heat.",
+          "cooldown_zone_id": "Which zone valve to keep open during residual heat dissipation.",
+          "cooldown_minutes": "Maximum valve open time in minutes (used as a safety fallback when Watt monitoring is enabled).",
+          "manual_safety_enabled": "If power draw exceeds the threshold while thermostats are idle, opens a safety valve and alerts (requires active Watt monitoring in Section 3).",
+          "manual_safety_zone_id": "Zone valve to open automatically if manual ignition is detected.",
+          "exclusive_control": "If enabled, hides managed physical switches and immediately reverts unauthorized manual toggles."
+        }
+      },
       "notifications": {
-        "title": "5. Notifications & Alert Level",
-        "description": "Choose which Home Assistant service receives [SZH] notifications, set the minimum severity level, and configure automatic repeat intervals until Errors or Warnings are resolved.\n\n[📖 Section 5 Docs — Notifications & Alert Level]({doc_url})",
+        "title": "5. Notifications & Reminders",
+        "description": "Choose which Home Assistant service receives [SZH] notifications, set the minimum severity level, and configure automatic repeat intervals until Errors or Warnings are resolved.\n\n[📖 Section 5 Docs — Notifications & Reminders]({doc_url})",
         "data": {
           "notify_service": "Notification service (notify.*)",
           "notify_level": "Minimum notification level",

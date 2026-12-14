@@ -69,6 +69,7 @@ from .const import (
     GeneratorPhase,
 )
 from .generator_lifecycle import GeneratorLifecycleManager
+from .migration import LEGACY_PRESET_ALIASES
 from .models import (
     LOGBOOK_NAME,
     NOTIFY_PREFIX,
@@ -508,7 +509,7 @@ class SmartZoneHeatingCoordinator:
         for slot in SCHEDULE_SLOTS:
             if self.get_slot_name(slot).strip().lower() == lowered:
                 return slot
-        return None
+        return LEGACY_PRESET_ALIASES.get(lowered)
 
     def get_slot_start_time(self, slot: str) -> time:
         """Return configured start time for a schedule slot."""

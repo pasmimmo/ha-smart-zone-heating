@@ -223,6 +223,8 @@ sequenceDiagram
 1. Copy the `custom_components/smart_zone_heating` folder into `/config/custom_components/smart_zone_heating` of your Home Assistant instance.
 2. **Restart Home Assistant**.
 
+> 🔄 **Upgrading from `v1.0.x` / `v1.1.x` / `v1.2.x`:** on first restart after upgrading to `v2.0.0`, Home Assistant automatically runs native ConfigEntry migration (`VERSION = 2`), converting `hysteresis`, `Day`/`Night`/`Morning..Night` labels, and legacy slot times into canonical `slot_1..4` settings with **Lookahead Management** enabled and purging obsolete `number`/`select`/`time` entities without data loss.
+
 ---
 
 ## 🧙‍♂️ 4. Initial Setup Wizard
@@ -288,37 +290,37 @@ Under **Settings $\rightarrow$ Devices & Services $\rightarrow$ Smart Zone Heati
 
 ## ⚙️ 6. System Configuration (Gear Menu `Configure` — 5 Sections)
 
-Clicking the **gear icon (`Configure`)** on the Device page opens a direct **5-section menu** with one-click access to every setting:
+Clicking the **gear icon (`Configure`)** on the Device page opens a direct **5-section thematic menu** with one-click access to every setting:
 
-### 1. General, Tolerances, Slot Names and Exclusive Control
+### 1. System, Tolerances and Schedule Slots
 * **System name** (`system_name`): updates the Device and ConfigEntry title in Home Assistant.
 * **Cold tolerance (°C)** (`cold_tolerance`, `0.0`–`2.0 °C`, step `0.1`, default `0.3 °C`): margin below target before starting heat demand.
 * **Hot tolerance (°C)** (`hot_tolerance`, `0.0`–`2.0 °C`, step `0.1`, default `0.3 °C`): margin above target before stopping heat demand.
 * **Enable Lookahead Management (next hour)** (`lookahead_enabled`, enabled by default): before cold-starting an idle zone, checks the **next 2 weekly cells (`<= 60 minutes`)** and skips ignition (emitting 1 `Info` alert) if `Off` arrives or `current_temp > (future_target - cold_tolerance)`. **Ignored when the generator is already active for another floor**, never cuts off an already running cycle, and leaves open-window rules untouched.
-* **Exclusive switch control** (`exclusive_control`): hides managed physical switches and immediately reverts unauthorized manual toggles.
 * **Slot 1..4 name (optional)** (`slot_1_name`..`slot_4_name`): optional custom preset labels shown on thermostats and in the Weekly Schedule grid (leave blank to restore default `Fascia 1..4`).
 
-### 2. Heat Generator and Residual Heat Dissipation
-* **Common heat generator switch** (`heater_entity`): selects the dry-contact / relay switch controlling the heat generator.
-* **Enable residual heat dissipation** (`cooldown_enabled`): keeps a zone valve open after generator shutdown to dissipate residual heat.
-* **Heat dissipation zone valve** (`cooldown_zone_id`): zone valve to keep open during cooldown.
-* **Closing / fallback timer (minutes)** (`cooldown_minutes`, default `60 min`): maximum valve duration (acts as a safety fallback when Watt monitoring is enabled).
-
-### 3. Watt Sensor, Lifecycle and Manual Ignition Safety
-* **Enable generator monitoring via Watts** (`use_power_sensor`): toggles generator lifecycle estimation (`OFF`, `STARTING`, `RUNNING`, `STOPPING_COOLDOWN`, `MANUAL_OVERRIDE`).
-* **Generator power sensor (Watts)** (`power_sensor`): smart plug or electrical power sensor in Watts.
-* **Operating threshold in Watts** (`power_threshold_watt`, default `10 W`): threshold above which the generator is considered active.
-* **Reading stabilization delay (seconds)** (`power_grace_seconds`, default `15 s`): stabilization delay after shutdown before evaluating Watts.
-* **Enable manual ignition detection** (`manual_safety_enabled`): opens a safety valve and sends a `Warning` when Watts exceed the threshold while thermostats are idle.
-* **Manual ignition safety valve** (`manual_safety_zone_id`): zone valve to open when manual ignition is detected (can match or differ from the cooldown valve).
-
-### 4. Zones and Floors (Sensors, Fixed Presets and Windows)
+### 2. Zones, Floors, Presets and Windows
 Pick the floor/zone to edit, or select **`➕ Add new floor / zone`** / **`🗑️ Remove a floor / zone`** (with automatic Entity Registry cleanup and cooldown/safety valve rebinding):
 * **Zone Hardware:** **Floor / zone name**, **Zone valve switch**, and **Room temperature sensor** (automatically excludes SZH's own diagnostic mirror sensors).
 * **Schedule & Fixed Presets:** per-floor schedule toggle and fixed preset temperatures (`Slot 1..4` + `Away`) shared with both thermostat presets and the visual Weekly Schedule panel/card.
 * **Window Sensor Group:** window monitoring toggle, multi-select `binary_sensor` entities, and **open-window shutdown delay while heating** (default `30 min`).
 
-### 5. Notifications and Alert Level
+### 3. Heat Generator and Watt Sensor
+* **Common heat generator switch** (`heater_entity`): selects the dry-contact / relay switch controlling the heat generator.
+* **Enable generator monitoring via Watts** (`use_power_sensor`): toggles generator lifecycle estimation (`OFF`, `STARTING`, `RUNNING`, `STOPPING_COOLDOWN`, `MANUAL_OVERRIDE`).
+* **Generator power sensor (Watts)** (`power_sensor`): smart plug or electrical power sensor in Watts (required when Watt monitoring is enabled).
+* **Operating threshold in Watts** (`power_threshold_watt`, default `10 W`): threshold above which the generator is considered active.
+* **Reading stabilization delay (seconds)** (`power_grace_seconds`, default `15 s`): stabilization delay after shutdown before evaluating Watts.
+
+### 4. Plant Safety and Switch Protection
+* **Enable residual heat dissipation** (`cooldown_enabled`): keeps a zone valve open after generator shutdown to dissipate residual heat.
+* **Heat dissipation zone valve** (`cooldown_zone_id`): zone valve to keep open during cooldown.
+* **Closing / fallback timer (minutes)** (`cooldown_minutes`, default `60 min`): maximum valve duration (acts as a safety fallback when Watt monitoring is enabled).
+* **Enable manual ignition detection** (`manual_safety_enabled`): opens a safety valve and sends a `Warning` when Watts exceed the threshold while thermostats are idle (**requires active Watt monitoring in Section 3**).
+* **Manual ignition safety valve** (`manual_safety_zone_id`): zone valve to open when manual ignition is detected (can match or differ from the cooldown valve).
+* **Exclusive switch control** (`exclusive_control`): hides managed physical switches and immediately reverts unauthorized manual toggles.
+
+### 5. Notifications and Reminders
 * **Notification service (`notify.*`)** (`notify_service`): selects target service (e.g. mobile app or `notify.persistent_notification`), or `Off / None`.
 * **Minimum notification level** (`notify_level`): **Disabled (`Off`)**, **Errors Only (`Error`)**, **Warnings + Errors**, **Info + Warnings + Errors** (heater/valve/mode/slot/window events), or **All Events (`Debug`)**.
 * **Repeat alerts until resolved** (`notify_repeat_enabled`, enabled by default): periodically re-sends active critical notifications until resolved.
