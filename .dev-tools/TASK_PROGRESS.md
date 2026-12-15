@@ -1,10 +1,22 @@
-# Task Progress & Architectural Tracking (`develop` — v2.0.0)
+# Task Progress & Architectural Tracking (`develop`)
 
-> Milestone roadmap approved by user on 2026-12-14 targeting **v2.0.0** (minimum Home Assistant **`2026.12.2`**, Python **`3.14.10`**).
+> Milestone `v2.0.0` released (`64be7c2`, 2026-12-15). Active post-v2 work on `develop` tracks CI test coverage and SonarCloud CI-based integration.
 
 ---
 
-## 🚀 Roadmap v2.0.0
+## 🔄 Active Work (`develop`)
+
+### CI Coverage & SonarCloud CI-Based Analysis
+- [x] Replaced `.sonarcloud.properties` with `sonar-project.properties` enabling `sonar.python.coverage.reportPaths=coverage.xml` and scoping `python:S7503` exclusions to Home Assistant Core's 6 required async entry points (`__init__.py`, `climate.py`, `switch.py`, `sensor.py`, `binary_sensor.py`, `diagnostics.py`).
+- [x] Added `pytest-cov` to `.dev-tools/Dockerfile.test` and `.dev-tools/docker-compose.test.yml` and ignored `.venv/` / `.coverage*` / `coverage.xml` in `.gitignore`.
+- [x] Added `.github/workflows/sonar.yml` (`Pytest Coverage & SonarCloud`) running tests + XML coverage on `develop`/`main`/PRs with `SONAR_TOKEN`.
+- [x] Verified first live CI pytest + Cobertura XML coverage ingestion (`37 passed`, `92%` coverage) into SonarCloud (`591c995`).
+
+---
+
+## 🚀 Completed Milestones
+
+### Milestone `v2.0.0` (Released 2026-12-15)
 
 ### Milestone 1 — Dual-Tab Sidebar Panel (`Overview` + `Weekly Schedule`) & Config Streamlining
 - [x] **1.1 Backend Model & Migration (`const.py`, `models.py`, `coordinator.py`)**:

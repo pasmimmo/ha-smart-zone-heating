@@ -14,9 +14,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN pip install --no-cache-dir uv==0.13.7 && \
     uv pip install --system --prerelease=allow \
     "pytest-homeassistant==2026.12.2" \
+    "pytest-cov>=6.0.0" \
     "ruff==0.17.4"
 
 WORKDIR /workspace
 ENV PYTHONPATH=/workspace
 
-CMD ["pytest", "-c", ".dev-tools/pytest.ini", ".dev-tools/tests", "-v"]
+CMD ["pytest", "-c", ".dev-tools/pytest.ini", ".dev-tools/tests", "--cov=custom_components/smart_zone_heating", "--cov-report=term-missing", "-v"]

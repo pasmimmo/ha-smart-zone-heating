@@ -2,6 +2,14 @@
 
 All notable changes to **Smart Zone Heating** are documented in this file.
 
+## [Unreleased]
+
+### Added
+- **CI Test Coverage & SonarCloud CI-Based Analysis (`sonar.yml`, `sonar-project.properties`)**:
+  - Added `.github/workflows/sonar.yml` executing the full `pytest` suite (`Python 3.14.10` / `pytest-homeassistant==2026.12.2`) with `pytest-cov` (`coverage.xml`) on every `develop`/`main` push and Pull Request before uploading coverage and analysis to SonarCloud.
+  - Added `pytest-cov` into `.dev-tools/Dockerfile.test` and `.dev-tools/docker-compose.test.yml` so local `test-runner` runs display per-module coverage metrics directly.
+  - Replaced `.sonarcloud.properties` with `sonar-project.properties` configured for `sonar.python.coverage.reportPaths=coverage.xml` and targeted `python:S7503` exclusions for the 6 mandatory Home Assistant Core async entry points.
+
 ## [2.0.0] - 2026-12-15
 
 ### ⚠️ Breaking / Requirements

@@ -49,6 +49,7 @@
 6. **Collaborator Composition Rule (No Stubs or Runtime MRO)**: `SmartZoneHeatingCoordinator` uses explicit composition (`self.notifier`, `self.switches`, `self.lifecycle`) backed by `typing.Protocol` contracts (`NotificationHostProtocol`, `SwitchControllerHostProtocol`, `GeneratorLifecycleHostProtocol`). Keep state fields on the coordinator and NEVER reintroduce multiple inheritance or runtime `NotImplementedError` stubs. Also keep frontend JS DOM construction XSS-safe (`createElement` + `textContent`, never `innerHTML`).
 7. **SonarCloud, SonarLint & Ruff Quality Gates**:
    - Local VS Code **SonarLint Connected Mode** is bound via [`.vscode/settings.json`](.vscode/settings.json) (`pasmimmo_ha-smart-zone-heating`) so issues surface locally before pushing.
+   - CI runs pytest + XML coverage (`coverage.xml`) and uploads to SonarCloud via `.github/workflows/sonar.yml` + `sonar-project.properties` (`python:S7503` scoped strictly to HA Core's 6 required `async` entry points).
    - Follow [`.ruff.toml`](.ruff.toml) (`E`, `F`, `W`, `I`, `UP`, `SIM`, `RUF`, max line 120, `E501`/`RUF001` ignored) and keep extended Ruff (`B, C90, ASYNC, PIE, PT, RET, PERF, PL, RUF`) clean with zero `# NOSONAR`.
    - Keep function **cognitive complexity <= 15** (`python:S3776` & `javascript:S3776`), avoid `== 0.0` float equality (`python:S1244`, use `<= 0.0`), avoid nested ternaries (`python:S3358` & `javascript:S3358`), avoid unnecessary `async` (`python:S7503`) or `list(...)` (`python:S7504`), rename unused framework callback args (`_hass`, `python:S1172`), handle JS promises explicitly (`void` / `await`, `javascript:S9383`), use `.toSorted((a, b) => a.localeCompare(b))` (`javascript:S4043` / `S2871`), handle `catch (err)` cleanly (`javascript:S2486`), and keep new duplicated lines `< 3%`.
 8. **Docs & Diagrams**: Update `README.md`, `docs/IT.md`, `docs/EN.md` together using **native Mermaid** diagrams (`flowchart`, `stateDiagram-v2`, `sequenceDiagram`)—do not reintroduce static `.svg` diagram files.
@@ -62,7 +63,7 @@
 - **Documentation & Tracking**: Maintain `.dev-tools/TASK_PROGRESS.md` on multi-step work. Write `CHANGELOG.md`, PR summaries, and Release Notes in **English**.
 
 ```powershell
-# 1. Full local quality gate (Python 3.14.10 / HA 2026.12.2): compile + Ruff E/F/W + 31+ pytest scenarios
+# 1. Full local quality gate (Python 3.14.10 / HA 2026.12.2): compile + Ruff E/F/W + pytest scenarios + coverage
 docker compose -f .dev-tools/docker-compose.test.yml run --rm test-runner
 
 # 2. Strict Ruff check matching GitHub Super-Linter (.ruff.toml)

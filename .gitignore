@@ -3,6 +3,10 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 .ruff_cache/
+.venv/
+.coverage
+.coverage.*
+coverage.xml
 .dev-tools/.pytest_cache/
 
 # Home Assistant local sandbox runtime files (keep only configuration.yaml)
