@@ -138,25 +138,30 @@ _V1_SLOT_ALIASES: dict[str, str] = {
     "notte": _LEGACY_SLOT_4,
 }
 
+_LEGACY_P1 = "preset_1"
+_LEGACY_P2 = "preset_2"
+_LEGACY_P3 = "preset_3"
+_LEGACY_P4 = "preset_4"
+
 LEGACY_PRESET_ALIASES: dict[str, str] = {
-    "day": "preset_1",
-    "giorno": "preset_1",
-    "morning": "preset_1",
-    "mattina": "preset_1",
-    "slot_1": "preset_1",
-    "fascia 1": "preset_1",
-    "afternoon": "preset_2",
-    "pomeriggio": "preset_2",
-    "slot_2": "preset_2",
-    "fascia 2": "preset_2",
-    "evening": "preset_3",
-    "sera": "preset_3",
-    "slot_3": "preset_3",
-    "fascia 3": "preset_3",
-    "night": "preset_4",
-    "notte": "preset_4",
-    "slot_4": "preset_4",
-    "fascia 4": "preset_4",
+    "day": _LEGACY_P1,
+    "giorno": _LEGACY_P1,
+    "morning": _LEGACY_P1,
+    "mattina": _LEGACY_P1,
+    "slot_1": _LEGACY_P1,
+    "fascia 1": _LEGACY_P1,
+    "afternoon": _LEGACY_P2,
+    "pomeriggio": _LEGACY_P2,
+    "slot_2": _LEGACY_P2,
+    "fascia 2": _LEGACY_P2,
+    "evening": _LEGACY_P3,
+    "sera": _LEGACY_P3,
+    "slot_3": _LEGACY_P3,
+    "fascia 3": _LEGACY_P3,
+    "night": _LEGACY_P4,
+    "notte": _LEGACY_P4,
+    "slot_4": _LEGACY_P4,
+    "fascia 4": _LEGACY_P4,
 }
 
 _LEGACY_SWITCH_SUFFIXES: tuple[str, ...] = (

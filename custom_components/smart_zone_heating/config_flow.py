@@ -115,6 +115,10 @@ __all__ = [
     "SmartZoneHeatingOptionsFlow",
 ]
 
+_STEP_PRESETS_SELECT = "presets_select"
+_PLACEHOLDER_PRESETS_SUMMARY = "presets_summary"
+_KEY_PRESET_COUNT = "preset_count"
+
 
 class SmartZoneHeatingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Handle initial setup wizard for Smart Zone Heating."""
@@ -276,7 +280,7 @@ class SmartZoneHeatingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             description_placeholders={
                 "zone_num": str(zone_num),
                 "zone_total": str(self._zone_count),
-                "presets_summary": build_preset_summary(self._presets),
+                _PLACEHOLDER_PRESETS_SUMMARY: build_preset_summary(self._presets),
                 "doc_url": build_doc_url(self.hass, "zone"),
             },
         )
@@ -500,12 +504,12 @@ class SmartZoneHeatingOptionsFlow(config_entries.OptionsFlow):
         )
 
     async def async_step_general_settings(
-        self, user_input: dict[str, Any] | None = None
+        self, _user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Section 1 Submenu: System tolerances/Away vs global dynamic presets (1..10)."""
         return self.async_show_menu(
             step_id="general_settings",
-            menu_options=["system_settings", "presets_select"],
+            menu_options=["system_settings", _STEP_PRESETS_SELECT],
             description_placeholders={
                 "doc_url": build_doc_url(self.hass, "general_settings")
             },
@@ -578,12 +582,12 @@ class SmartZoneHeatingOptionsFlow(config_entries.OptionsFlow):
             }
         )
         return self.async_show_form(
-            step_id="presets_select",
+            step_id=_STEP_PRESETS_SELECT,
             data_schema=schema,
             description_placeholders={
-                "preset_count": str(len(presets)),
-                "presets_summary": build_preset_summary(presets),
-                "doc_url": build_doc_url(self.hass, "presets_select"),
+                _KEY_PRESET_COUNT: str(len(presets)),
+                _PLACEHOLDER_PRESETS_SUMMARY: build_preset_summary(presets),
+                "doc_url": build_doc_url(self.hass, _STEP_PRESETS_SELECT),
             },
         )
 
@@ -630,7 +634,7 @@ class SmartZoneHeatingOptionsFlow(config_entries.OptionsFlow):
             data_schema=build_preset_form_schema(name_default, temp_default),
             description_placeholders={
                 "preset_name": str(preset_data[CONF_PRESET_NAME]),
-                "doc_url": build_doc_url(self.hass, "presets_select"),
+                "doc_url": build_doc_url(self.hass, _STEP_PRESETS_SELECT),
             },
             errors=errors,
         )
@@ -683,8 +687,8 @@ class SmartZoneHeatingOptionsFlow(config_entries.OptionsFlow):
             step_id="preset_add",
             data_schema=build_preset_form_schema(name_default, temp_default),
             description_placeholders={
-                "preset_count": str(len(presets)),
-                "doc_url": build_doc_url(self.hass, "presets_select"),
+                _KEY_PRESET_COUNT: str(len(presets)),
+                "doc_url": build_doc_url(self.hass, _STEP_PRESETS_SELECT),
             },
             errors=errors,
         )
@@ -726,7 +730,7 @@ class SmartZoneHeatingOptionsFlow(config_entries.OptionsFlow):
             step_id="preset_remove",
             data_schema=schema,
             description_placeholders={
-                "doc_url": build_doc_url(self.hass, "presets_select")
+                "doc_url": build_doc_url(self.hass, _STEP_PRESETS_SELECT)
             },
         )
 
@@ -879,7 +883,7 @@ class SmartZoneHeatingOptionsFlow(config_entries.OptionsFlow):
             step_id="zone_add",
             data_schema=build_zone_setup_schema(next_idx, next_idx),
             description_placeholders={
-                "presets_summary": build_preset_summary(presets),
+                _PLACEHOLDER_PRESETS_SUMMARY: build_preset_summary(presets),
                 "doc_url": build_doc_url(self.hass, "zone_config"),
             },
         )
@@ -960,7 +964,7 @@ class SmartZoneHeatingOptionsFlow(config_entries.OptionsFlow):
             ),
             description_placeholders={
                 "zone_name": str(zone_data.get(CONF_ZONE_NAME, target_id)),
-                "presets_summary": build_preset_summary(presets),
+                _PLACEHOLDER_PRESETS_SUMMARY: build_preset_summary(presets),
                 "doc_url": build_doc_url(self.hass, "zone_config"),
             },
         )

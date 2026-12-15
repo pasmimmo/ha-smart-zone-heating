@@ -8,6 +8,7 @@ const SLOTS_PER_DAY = 48;
 const SPECIAL_PRESET_META = {
   away: { color: "#3a6f92", text: "#ffffff" },
   off: { color: "#64748b", text: "#ffffff" },
+  fallback: { color: "#c2520e", text: "#ffffff" },
 };
 
 const TRANSLATION_PAIRS = {
@@ -651,11 +652,19 @@ class SzhScheduleEditor extends HTMLElement {
     if (key === "off") return SPECIAL_PRESET_META.off;
     const preset = this._entry?.presets?.find((p) => p.id === key);
     if (preset) {
-      return { color: preset.color || "#c2520e", text: preset.text_color || "#ffffff" };
+      return {
+        color: preset.color || SPECIAL_PRESET_META.fallback.color,
+        text: preset.text_color || SPECIAL_PRESET_META.fallback.text,
+      };
     }
-    return this._entry?.presets?.[0]
-      ? { color: this._entry.presets[0].color || "#c2520e", text: this._entry.presets[0].text_color || "#ffffff" }
-      : SPECIAL_PRESET_META.off;
+    const first = this._entry?.presets?.[0];
+    if (first) {
+      return {
+        color: first.color || SPECIAL_PRESET_META.fallback.color,
+        text: first.text_color || SPECIAL_PRESET_META.fallback.text,
+      };
+    }
+    return SPECIAL_PRESET_META.off;
   }
 
   _presetLabel(key, t) {
