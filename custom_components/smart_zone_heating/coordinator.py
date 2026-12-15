@@ -317,6 +317,28 @@ class SmartZoneHeatingCoordinator:
                 else (self.cooldown_zone_id or first_zone_id)
             )
 
+    def _sync_zones_from_options(self, data: Mapping[str, Any]) -> None:
+        """Synchronize zone runtime state and preset fallbacks after options updates."""
+        zones_cfg_by_id = {
+            z_cfg["zone_id"]: z_cfg
+            for z_cfg in data.get(CONF_ZONES, [])
+            if isinstance(z_cfg, Mapping) and "zone_id" in z_cfg
+        }
+        valid_modes = (*self.preset_ids, PRESET_AWAY, PRESET_NONE)
+        for zone_id, zone in self.zones.items():
+            if zone_id in zones_cfg_by_id:
+                zone.update_from_config(
+                    dict(zones_cfg_by_id[zone_id]),
+                    preset_temps=self.preset_temps,
+                    temp_away=self.temp_away,
+                )
+            else:
+                zone.sync_global_presets(self.preset_temps, self.temp_away)
+            if zone.preset_mode not in valid_modes:
+                zone.last_scheduled_period = None
+                if not (self.schedule_enabled and zone.zone_schedule_enabled):
+                    zone.apply_preset(self.default_preset_id)
+
     @callback
     def apply_options_in_place(self, data: Mapping[str, Any]) -> None:
         """Immediately apply updated OptionsFlow settings to the running coordinator."""
@@ -329,28 +351,7 @@ class SmartZoneHeatingCoordinator:
             self.current_power_watt = None
             self.manual_safety_active = False
             self._was_manual_safety_active = False
-        zones_cfg_by_id = {
-            z_cfg["zone_id"]: z_cfg
-            for z_cfg in data.get(CONF_ZONES, [])
-            if isinstance(z_cfg, Mapping) and "zone_id" in z_cfg
-        }
-        for zone_id, zone in self.zones.items():
-            if zone_id in zones_cfg_by_id:
-                zone.update_from_config(
-                    dict(zones_cfg_by_id[zone_id]),
-                    preset_temps=self.preset_temps,
-                    temp_away=self.temp_away,
-                )
-            else:
-                zone.sync_global_presets(self.preset_temps, self.temp_away)
-            if zone.preset_mode not in (
-                *self.preset_ids,
-                PRESET_AWAY,
-                PRESET_NONE,
-            ):
-                zone.last_scheduled_period = None
-                if not (self.schedule_enabled and zone.zone_schedule_enabled):
-                    zone.apply_preset(self.default_preset_id)
+        self._sync_zones_from_options(data)
         if not self._is_stopping and not self.hass.is_stopping:
             self.apply_exclusive_control_visibility()
             self.apply_dynamic_config_visibility()

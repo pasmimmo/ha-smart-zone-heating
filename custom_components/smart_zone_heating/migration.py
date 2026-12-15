@@ -389,7 +389,8 @@ def _build_presets_from_v2_slots(
             if len(presets) >= MAX_PRESETS:
                 pool = slot_presets or presets
                 nearest = min(
-                    pool, key=lambda p: abs(float(p[CONF_PRESET_TEMP]) - temp_val)
+                    pool,
+                    key=lambda p, target=temp_val: abs(float(p[CONF_PRESET_TEMP]) - target),
                 )
                 slot_temp_map[(slot, temp_val)] = str(nearest[CONF_PRESET_ID])
                 continue
