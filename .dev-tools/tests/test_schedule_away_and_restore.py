@@ -59,6 +59,7 @@ from custom_components.smart_zone_heating.const import (
     CONF_WINDOW_SENSORS,
     CONF_ZONES,
     DOMAIN,
+    NOTIFY_LEVEL_DEBUG,
     NOTIFY_LEVEL_ERROR,
     NOTIFY_LEVEL_INFO,
     NOTIFY_LEVEL_WARNING,
@@ -583,6 +584,14 @@ async def test_repeat_notifications_for_unresolved_error_and_warning(
     await coordinator.async_evaluate()
     await hass.async_block_till_done()
     assert sum("🚨[SZH] -" in n["title"] for n in mock_hardware.notifications) == 1
+    first_err = next(n for n in mock_hardware.notifications if "🚨[SZH] -" in n["title"])
+    assert first_err["data"]["channel"] == "SZH Error"
+    assert first_err["data"]["importance"] == "high"
+    assert first_err["data"]["priority"] == "high"
+    assert first_err["data"]["ttl"] == 0
+    assert first_err["data"]["push"] == {"interruption-level": "time-sensitive"}
+    assert first_err["data"]["tag"] == "szh-error"
+    assert first_err["data"]["group"] == "smart-zone-heating"
 
     # Advance 9 minutes -> not yet 10 min, no repeat!
     mock_hardware.clear_log()
@@ -593,7 +602,7 @@ async def test_repeat_notifications_for_unresolved_error_and_warning(
     await hass.async_block_till_done()
     assert not any("🚨[SZH] -" in n["title"] for n in mock_hardware.notifications)
 
-    # Advance 1 more minute (10 min elapsed) -> repeat ERROR fires!
+    # Advance 1 more minute (10 min elapsed) -> repeat ERROR fires with Info delivery settings!
     t10 = dt_util.utcnow() + timedelta(minutes=1)
     freezer.move_to(t10)
     async_fire_time_changed(hass, t10)
@@ -601,12 +610,24 @@ async def test_repeat_notifications_for_unresolved_error_and_warning(
     await hass.async_block_till_done()
     assert sum("🚨[SZH] -" in n["title"] for n in mock_hardware.notifications) == 1
     assert any("promemoria dispositivo ancora indisponibile" in n["message"] for n in mock_hardware.notifications)
+    repeat_err = next(n for n in mock_hardware.notifications if "🚨[SZH] -" in n["title"])
+    assert repeat_err["data"]["channel"] == "SZH Info"
+    assert repeat_err["data"]["importance"] == "default"
+    assert "priority" not in repeat_err["data"]
+    assert "ttl" not in repeat_err["data"]
+    assert repeat_err["data"]["push"] == {"interruption-level": "active"}
+    assert repeat_err["data"]["tag"] == "szh-error-reminder"
 
-    # Resolve sensor -> RECOVERY fires and future 15m advance sends NO repeat ERROR
+    # Resolve sensor -> RECOVERY fires (Info channel settings) and future 15m advance sends NO repeat ERROR
     mock_hardware.clear_log()
     mock_hardware.set_temp(TEMP_ZONE_1, 21.0)
     await hass.async_block_till_done()
     assert any("✅[SZH] -" in n["title"] for n in mock_hardware.notifications)
+    rec = next(n for n in mock_hardware.notifications if "✅[SZH] -" in n["title"])
+    assert rec["data"]["channel"] == "SZH Info"
+    assert rec["data"]["importance"] == "default"
+    assert rec["data"]["push"] == {"interruption-level": "active"}
+    assert rec["data"]["tag"] == "szh-recovery"
 
     mock_hardware.clear_log()
     t25 = dt_util.utcnow() + timedelta(minutes=15)
@@ -616,11 +637,18 @@ async def test_repeat_notifications_for_unresolved_error_and_warning(
     await hass.async_block_till_done()
     assert not any("🚨[SZH] -" in n["title"] for n in mock_hardware.notifications)
 
-    # 2. Manual ignition -> initial WARNING, no repeat at +20m, repeats at +30m, stops on resolve
+    # 2. Manual ignition -> initial WARNING (default delivery), repeats at +30m, stops on resolve
     mock_hardware.clear_log()
     mock_hardware.set_power(150.0)
     await hass.async_block_till_done()
     assert sum("⚠️[SZH] -" in n["title"] for n in mock_hardware.notifications) == 1
+    warn_first = next(n for n in mock_hardware.notifications if "⚠️[SZH] -" in n["title"])
+    assert warn_first["data"]["channel"] == "SZH Warning"
+    assert warn_first["data"]["importance"] == "default"
+    assert "priority" not in warn_first["data"]
+    assert "ttl" not in warn_first["data"]
+    assert warn_first["data"]["push"] == {"interruption-level": "active"}
+    assert warn_first["data"]["tag"] == "szh-manual-safety"
 
     mock_hardware.clear_log()
     t45 = dt_util.utcnow() + timedelta(minutes=20)
@@ -637,6 +665,10 @@ async def test_repeat_notifications_for_unresolved_error_and_warning(
     await hass.async_block_till_done()
     assert sum("⚠️[SZH] -" in n["title"] for n in mock_hardware.notifications) == 1
     assert any("promemoria sicurezza" in n["message"] for n in mock_hardware.notifications)
+    warn_rep = next(n for n in mock_hardware.notifications if "⚠️[SZH] -" in n["title"])
+    assert warn_rep["data"]["channel"] == "SZH Warning"
+    assert warn_rep["data"]["importance"] == "default"
+    assert warn_rep["data"]["tag"] == "szh-manual-safety"
 
     # Disabling notify_repeat_enabled stops further repeats even if still active
     coordinator.notify_repeat_enabled = False
@@ -650,3 +682,138 @@ async def test_repeat_notifications_for_unresolved_error_and_warning(
 
     mock_hardware.set_power(0.0)
     await hass.async_block_till_done()
+
+
+async def test_mobile_app_notification_channels_ios_android_and_non_mobile(
+    hass: HomeAssistant,
+    mock_hardware: MockHardwareTracker,
+) -> None:
+    """Verify Android, Apple iOS, Info/Debug, and non-mobile notification payloads."""
+    ios_entry = MockConfigEntry(
+        domain="mobile_app",
+        title="iPhone Marco",
+        data={
+            "device_name": "iPhone Marco",
+            "manufacturer": "Apple",
+            "os_name": "iOS",
+        },
+        entry_id="mobile_ios_1",
+    )
+    android_entry = MockConfigEntry(
+        domain="mobile_app",
+        title="Pixel 8",
+        data={
+            "device_name": "Pixel 8",
+            "manufacturer": "Google",
+            "os_name": "Android",
+        },
+        entry_id="mobile_android_1",
+    )
+    ios_entry.add_to_hass(hass)
+    android_entry.add_to_hass(hass)
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Riscaldamento Test",
+        data=build_default_entry_data(
+            **{
+                CONF_NOTIFY_SERVICE: "notify.mobile_app_pixel_8",
+                CONF_NOTIFY_LEVEL: NOTIFY_LEVEL_DEBUG,
+            }
+        ),
+        entry_id="test_mobile_channels",
+        version=3,
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    coordinator = entry.runtime_data
+
+    # 1. Android device: Info -> default channel; Debug -> silent ('min'); Error -> high + ttl:0, no iOS 'push'
+    mock_hardware.clear_log()
+    await coordinator.async_record_action(
+        entity_id=HEATER_SWITCH,
+        action_desc="-> on, avvio test",
+        level=NOTIFY_LEVEL_INFO,
+    )
+    await coordinator.async_record_action(
+        entity_id=VALVE_ZONE_1,
+        action_desc="ripristino stato -> off, controllo esclusivo",
+        level=NOTIFY_LEVEL_DEBUG,
+    )
+    await coordinator.async_record_action(
+        entity_id=TEMP_ZONE_1,
+        action_desc="-> on, errore test sensore",
+        level=NOTIFY_LEVEL_ERROR,
+        tag="szh-error",
+    )
+    info_n, debug_n, err_n = mock_hardware.notifications
+    assert info_n["data"]["channel"] == "SZH Info"
+    assert info_n["data"]["importance"] == "default"
+    assert "push" not in info_n["data"]
+
+    assert debug_n["data"]["channel"] == "SZH Debug"
+    assert debug_n["data"]["importance"] == "min"
+    assert "push" not in debug_n["data"]
+
+    assert err_n["data"]["channel"] == "SZH Error"
+    assert err_n["data"]["importance"] == "high"
+    assert err_n["data"]["priority"] == "high"
+    assert err_n["data"]["ttl"] == 0
+    assert "push" not in err_n["data"]
+
+    # 2. iOS Apple device: pushes interruption-level (time-sensitive / active / passive), no Android keys
+    coordinator.notify_service = "notify.mobile_app_iphone_marco"
+    mock_hardware.clear_log()
+    await coordinator.async_record_action(
+        entity_id=TEMP_ZONE_1,
+        action_desc="-> on, errore test ios",
+        level=NOTIFY_LEVEL_ERROR,
+        tag="szh-error",
+    )
+    await coordinator.async_record_action(
+        entity_id=HEATER_SWITCH,
+        action_desc="-> on, warning ios",
+        level=NOTIFY_LEVEL_WARNING,
+        tag="szh-manual-safety",
+    )
+    await coordinator.async_record_action(
+        entity_id=HEATER_SWITCH,
+        action_desc="-> on, info ios",
+        level=NOTIFY_LEVEL_INFO,
+    )
+    await coordinator.async_record_action(
+        entity_id=VALVE_ZONE_1,
+        action_desc="-> off, debug ios",
+        level=NOTIFY_LEVEL_DEBUG,
+    )
+    ios_err, ios_warn, ios_info, ios_dbg = mock_hardware.notifications
+    assert ios_err["data"]["push"] == {"interruption-level": "time-sensitive"}
+    assert "channel" not in ios_err["data"]
+    assert ios_warn["data"]["push"] == {"interruption-level": "active"}
+    assert ios_warn["data"]["tag"] == "szh-manual-safety"
+    assert ios_info["data"]["push"] == {"interruption-level": "active"}
+    assert ios_dbg["data"]["push"] == {"interruption-level": "passive"}
+    assert "channel" not in ios_dbg["data"]
+
+    # 3. persistent_notification and generic non-mobile notify.* receive NO Companion App 'data'
+    coordinator.notify_service = "notify.persistent_notification"
+    mock_hardware.clear_log()
+    await coordinator.async_record_action(
+        entity_id=HEATER_SWITCH,
+        action_desc="-> on, test persistent",
+        level=NOTIFY_LEVEL_INFO,
+    )
+    assert mock_hardware.notifications[0]["service"] == "persistent_notification.create"
+    assert mock_hardware.notifications[0]["has_data"] is False
+
+    coordinator.notify_service = "notify.telegram_home"
+    mock_hardware.clear_log()
+    await coordinator.async_record_action(
+        entity_id=HEATER_SWITCH,
+        action_desc="-> on, test telegram",
+        level=NOTIFY_LEVEL_WARNING,
+    )
+    assert mock_hardware.notifications[0]["service"] == "notify.telegram_home"
+    assert mock_hardware.notifications[0]["has_data"] is False

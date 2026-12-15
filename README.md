@@ -1,7 +1,7 @@
 # <img src="custom_components/smart_zone_heating/brand/icon.png" width="48" height="48" align="absmiddle" alt="Smart Zone Heating Icon" /> Smart Zone Heating for Home Assistant
 
 [![HACS Validation](https://img.shields.io/github/actions/workflow/status/pasmimmo/ha-smart-zone-heating/validate.yml?label=HACS%20%26%20Hassfest)](https://github.com/pasmimmo/ha-smart-zone-heating/actions)
-[![Version](https://img.shields.io/badge/version-2.1.0-brightgreen.svg)](https://github.com/pasmimmo/ha-smart-zone-heating/releases)
+[![Version](https://img.shields.io/badge/version-2.2.0-brightgreen.svg)](https://github.com/pasmimmo/ha-smart-zone-heating/releases)
 [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2026.12.2%2B-41BDF5.svg)](https://www.home-assistant.io/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Quality gate status](https://sonarcloud.io/api/project_badges/measure?project=pasmimmo_ha-smart-zone-heating&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=pasmimmo_ha-smart-zone-heating)
@@ -65,6 +65,7 @@ flowchart LR
 | **[Gestione Anticipata (1 Ora)](docs/IT.md#35-gestione-anticipata-orizzonte-1-ora)** | Evita avvii a freddo inutili se entro 1 ora arriva `Spento` o un target inferiore già coperto (`T > target_futuro - tolleranza_freddo`), ignorata se la stufa è già accesa per un altro piano. |
 | **Sicurezza manuale & Fail-Safe** | Apre una valvola di sfogo in caso di accensione manuale (via Watt), blocca il generatore su valvole indisponibili e crea segnalazioni in *Home Assistant Repairs*. |
 | **Dispositivo pulito & Menu Ingranaggio** | Solo controlli quotidiani e diagnostica sul Dispositivo; configurazione ordinata in 5 sezioni tematiche, aggiunta/rimozione dinamica di preset e zone e migrazione automatica da `v1.x`/`v2.0`. |
+| **Notifiche Mobile App & Logbook** | Registro attività causale (`[SZH]`) e canali Companion App dedicati (`SZH Error` alta priorità sul 1° errore, promemoria e `Info`/`Warning` default, `Debug` silenzioso). |
 
 ### Installazione Rapida (HACS)
 1. **HACS** → menu in alto a destra → **Repository personalizzati** → aggiungi `https://github.com/pasmimmo/ha-smart-zone-heating` (**Integrazione**).
@@ -125,6 +126,7 @@ flowchart LR
 | **[Lookahead Management (1h Horizon)](docs/EN.md#35-lookahead-management-1-hour-horizon)** | Defers pointless cold starts when `Off` or a colder target covered by current room temp arrives within 1 hour (`T > future_target - cold_tolerance`); bypassed if another floor keeps the stove ON. |
 | **Manual ignition & Fail-Safe** | Opens a relief valve if the generator is lit manually (via Watt draw), blocks unsafe startups, and creates native *Home Assistant Repairs* issues & redacted Diagnostics. |
 | **Clean Device Page & Gear Menu** | Keeps only daily Controls and Diagnostics on the Device page; organizes all configuration into 5 thematic Gear Menu sections with dynamic presets/zones management and automatic `v1.x`/`v2.0 -> v2.1` migration. |
+| **Companion App Notification Channels** | Causal Logbook (`[SZH]`) and dedicated Android/iOS channels (`SZH Error` urgent on 1st error, `Info`/`Warning`/reminders at default delivery, `Debug` always silent). |
 
 ---
 

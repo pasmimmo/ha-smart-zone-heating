@@ -4,7 +4,7 @@ from __future__ import annotations
 from enum import StrEnum
 
 DOMAIN = "smart_zone_heating"
-INTEGRATION_VERSION = "2.1.0"
+INTEGRATION_VERSION = "2.2.0"
 
 CONF_SYSTEM_NAME = "system_name"
 CONF_HEATER_ENTITY = "heater_entity"

@@ -58,6 +58,7 @@ class GeneratorLifecycleHostProtocol(Protocol):
         action_desc: str,
         context: Context | None = None,
         level: str = NOTIFY_LEVEL_DEBUG,
+        tag: str | None = None,
     ) -> Context: ...
 
     async def async_evaluate(self) -> None: ...
@@ -226,6 +227,7 @@ class GeneratorLifecycleManager:
                 ),
                 context=trigger_ctx,
                 level=NOTIFY_LEVEL_WARNING,
+                tag="szh-cooldown-fallback",
             )
             self._coord.mark_alert_sent("cooldown_fallback", now)
 
@@ -286,6 +288,7 @@ class GeneratorLifecycleManager:
                 ),
                 context=trigger_ctx,
                 level=NOTIFY_LEVEL_WARNING,
+                tag="szh-manual-safety",
             )
             self._coord.mark_alert_sent("manual_safety", now)
         elif (

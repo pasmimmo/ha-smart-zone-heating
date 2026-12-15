@@ -119,7 +119,7 @@
       },
       "notifications": {
         "title": "Step 4: Notifications (Optional)",
-        "description": "Optionally choose a Home Assistant notify service, minimum alert level, and automatic repeat intervals while Errors or Warnings remain unresolved. You can change this anytime via the Configure gear menu.\n\n[📖 Notifications Documentation]({doc_url})",
+        "description": "Optionally choose a Home Assistant notify service, minimum alert level, and automatic repeat intervals while Errors or Warnings remain unresolved (mobile_app targets automatically receive per-level channels/priorities). You can change this anytime via the Configure gear menu.\n\n[📖 Notifications Documentation]({doc_url})",
         "data": {
           "notify_service": "Notification service (notify.*)",
           "notify_level": "Minimum notification level",
@@ -321,7 +321,7 @@
       },
       "notifications": {
         "title": "5. Notifications & Reminders",
-        "description": "Choose which Home Assistant service receives [SZH] notifications, set the minimum severity level, and configure automatic repeat intervals until Errors or Warnings are resolved.\n\n[📖 Section 5 Docs — Notifications & Reminders]({doc_url})",
+        "description": "Choose which Home Assistant service receives [SZH] notifications, set the minimum severity level, and configure automatic repeat intervals until Errors or Warnings are resolved (mobile_app targets automatically use dedicated Android/iOS channels and priorities).\n\n[📖 Section 5 Docs — Notifications & Reminders]({doc_url})",
         "data": {
           "notify_service": "Notification service (notify.*)",
           "notify_level": "Minimum notification level",

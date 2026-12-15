@@ -4,6 +4,17 @@ All notable changes to **Smart Zone Heating** are documented in this file.
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-15
+
+### Added
+- **Companion App Notification Channels & Platform-Aware Priorities (`notifier.py`, `coordinator.py`, `generator_lifecycle.py`)**:
+  - Automatically detects `notify.mobile_app_*` targets (identifying Android vs. Apple iOS via `mobile_app` config entries / device registry, with safe cross-platform fallback) while keeping non-mobile targets (`persistent_notification`, etc.) clean without mobile-only `data` keys.
+  - **First `Error` alert (`🚨`)**: delivered on `SZH Error` (`importance: high`, `priority: high`, `ttl: 0` on Android; `push.interruption-level: time-sensitive` on iOS) with `tag: "szh-error"`.
+  - **Repeated `Error` reminders & `Recovery` (`✅`)**: downgraded to `Info` delivery settings (`SZH Info`, `importance: default`, iOS `active`) using separate non-colliding replacement tags (`szh-error-reminder`, `szh-recovery`).
+  - **`Warning` (`⚠️`) & `Info` (`ℹ️`)**: follow platform default delivery (`SZH Warning` / `SZH Info`, `importance: default`, iOS `active`), with per-condition replacement tags (`szh-window-<zone_id>`, `szh-manual-safety`, `szh-cooldown-fallback`) on persistent Warning reminders.
+  - **`Debug` (`🔧`)**: always silent (`SZH Debug`, `importance: min` on Android; `push.interruption-level: passive` on iOS).
+  - Groups all Companion App alerts under `group: "smart-zone-heating"`.
+
 ## [2.1.0] - 2026-12-15
 
 ### Added

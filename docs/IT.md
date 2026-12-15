@@ -290,6 +290,15 @@ flowchart TD
     * **`Info` (`ℹ️`):** accensioni/spegnimenti operativi di generatore e valvole, cambi modalità o preset, gestione anticipata, chiusura finestre.
     * **`Debug` (`🔧`):** ogni evento diagnostico di dettaglio e interventi di ripristino del Controllo Esclusivo.
   * **Ripetizione automatica promemoria:** opzionalmente re-invia a intervalli configurabili le notifiche di **`Error`** (default `10 min`) e **`Warning`** (default `30 min`) finché la condizione critica non viene risolta (impostare `0` per disabilitare la singola categoria).
+  * **Canali automatici Companion App (`notify.mobile_app_*`):** quando il servizio selezionato è un dispositivo mobile, l'integrazione rileva automaticamente la piattaforma (Android / iOS) e applica canali, priorità e raggruppamenti dedicati (`group: smart-zone-heating`) senza interferire con servizi diversi come `persistent_notification`:
+    | Evento / Livello | Android (`channel` / `importance`) | iOS (`interruption-level`) | Tag aggiornamento |
+    | :--- | :--- | :--- | :--- |
+    | **1ª notifica `Error` (`🚨`)** | `SZH Error` · `importance: high` · `priority: high` · `ttl: 0` | `time-sensitive` *(supera Focus/DND standard)* | `szh-error` |
+    | **Promemoria `Error` (`🚨`)** | `SZH Info` · `importance: default` | `active` *(comportamento default)* | `szh-error-reminder` |
+    | **`Recovery` (`✅`)** | `SZH Info` · `importance: default` | `active` *(comportamento default)* | `szh-recovery` |
+    | **`Warning` (`⚠️`)** | `SZH Warning` · `importance: default` | `active` *(comportamento default)* | Per evento (`szh-window-*`, ecc.) |
+    | **`Info` (`ℹ️`)** | `SZH Info` · `importance: default` | `active` *(comportamento default)* | — |
+    | **`Debug` (`🔧`)** | `SZH Debug` · `importance: min` *(sempre silenzioso)* | `passive` *(sempre silenzioso)* | — |
 * **Dove si configura:** in **[Sezione 5 — Notifiche e Promemoria](#5-notifiche-e-promemoria)** del menu Ingranaggio (oppure al Passo 4 del Wizard).
 
 ```text

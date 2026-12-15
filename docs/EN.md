@@ -290,6 +290,15 @@ flowchart TD
     * **`Info` (`ℹ️`):** generator/valve transitions, mode/preset updates, lookahead deferrals, window cancellations/restorations.
     * **`Debug` (`🔧`):** full diagnostic details including exclusive-control switch reverts.
   * **Configurable repeat reminders:** periodically re-sends unresolved **`Error`** alerts (default `10 min`) and active **`Warning`** alerts (default `30 min`) until cleared (set either interval to `0` to disable that category).
+  * **Automatic Companion App channels (`notify.mobile_app_*`):** when targeting a mobile device, the integration detects Android vs. iOS automatically and applies tailored channels, priorities, and stacking (`group: smart-zone-heating`), leaving non-mobile services such as `persistent_notification` untouched:
+    | Event / Level | Android (`channel` / `importance`) | iOS (`interruption-level`) | Replacement Tag |
+    | :--- | :--- | :--- | :--- |
+    | **First `Error` (`🚨`)** | `SZH Error` · `importance: high` · `priority: high` · `ttl: 0` | `time-sensitive` *(breaks standard Focus/DND)* | `szh-error` |
+    | **Repeated `Error` (`🚨`)** | `SZH Info` · `importance: default` | `active` *(standard default delivery)* | `szh-error-reminder` |
+    | **`Recovery` (`✅`)** | `SZH Info` · `importance: default` | `active` *(standard default delivery)* | `szh-recovery` |
+    | **`Warning` (`⚠️`)** | `SZH Warning` · `importance: default` | `active` *(standard default delivery)* | Per alert (`szh-window-*`, etc.) |
+    | **`Info` (`ℹ️`)** | `SZH Info` · `importance: default` | `active` *(standard default delivery)* | — |
+    | **`Debug` (`🔧`)** | `SZH Debug` · `importance: min` *(always silent)* | `passive` *(always silent)* | — |
 * **Where to configure:** Gear Menu **[Section 5 — Notifications & Reminders](#5-notifications-and-reminders)** or Wizard Step 4.
 
 ```text

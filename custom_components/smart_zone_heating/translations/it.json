@@ -119,7 +119,7 @@
       },
       "notifications": {
         "title": "Passo 4: Notifiche (Opzionale)",
-        "description": "Scegli opzionalmente il servizio di notifica, il livello minimo e l'eventuale ripetizione finché Errori o Warning restano attivi. Potrai modificarli in qualsiasi momento dall'ingranaggio Configura.\n\n[📖 Guida Notifiche]({doc_url})",
+        "description": "Scegli opzionalmente il servizio di notifica, il livello minimo e l'eventuale ripetizione finché Errori o Warning restano attivi (i target notify.mobile_app_* ricevono automaticamente canali e priorità per livello). Potrai modificarli in qualsiasi momento dall'ingranaggio Configura.\n\n[📖 Guida Notifiche]({doc_url})",
         "data": {
           "notify_service": "Servizio notifiche (notify.*)",
           "notify_level": "Livello minimo notifiche",
@@ -321,7 +321,7 @@
       },
       "notifications": {
         "title": "5. Notifiche e Promemoria",
-        "description": "Scegli su quale servizio Home Assistant inviare le notifiche [SZH], il livello minimo e la ripetizione automatica finché un Errore o Warning non viene risolto.\n\n[📖 Documentazione Sezione 5 — Notifiche e Promemoria]({doc_url})",
+        "description": "Scegli su quale servizio Home Assistant inviare le notifiche [SZH], il livello minimo e la ripetizione automatica finché un Errore o Warning non viene risolto (i target notify.mobile_app_* utilizzano automaticamente canali e priorità Android/iOS dedicati).\n\n[📖 Documentazione Sezione 5 — Notifiche e Promemoria]({doc_url})",
         "data": {
           "notify_service": "Servizio notifiche (notify.*)",
           "notify_level": "Livello minimo notifiche",
