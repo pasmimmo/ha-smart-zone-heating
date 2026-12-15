@@ -33,12 +33,12 @@ jobs:
 
       - name: Install test and coverage dependencies
         run: |
-          uv venv .venv --python 3.14.10
-          uv pip install --python .venv/bin/python --prerelease=allow "pytest-homeassistant==2026.12.2" "pytest-cov>=6.0.0"
+          uv venv "${{ runner.temp }}/szh-venv" --python 3.14.10
+          uv pip install --python "${{ runner.temp }}/szh-venv/bin/python" --prerelease=allow "pytest-homeassistant==2026.12.2" "pytest-cov>=6.0.0"
 
       - name: Run tests with coverage report
         run: |
-          PYTHONPATH=. .venv/bin/pytest -c .dev-tools/pytest.ini .dev-tools/tests --cov=custom_components/smart_zone_heating --cov-report=xml:coverage.xml --cov-report=term-missing -v
+          PYTHONPATH=. "${{ runner.temp }}/szh-venv/bin/pytest" -c .dev-tools/pytest.ini .dev-tools/tests --cov=custom_components/smart_zone_heating --cov-report=xml:coverage.xml --cov-report=term-missing -v
 
       - name: SonarCloud Scan
         uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
