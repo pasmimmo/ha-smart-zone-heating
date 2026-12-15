@@ -23,6 +23,7 @@ from homeassistant.const import ATTR_ENTITY_ID, STATE_OFF, STATE_ON
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.smart_zone_heating.const import (
@@ -78,6 +79,7 @@ from custom_components.smart_zone_heating.flow_helpers import (
     PRESET_ACTION_ADD,
     PRESET_ACTION_REMOVE,
 )
+from custom_components.smart_zone_heating.models import slot_index_for_datetime
 
 
 async def test_full_config_flow_wizard(
@@ -573,9 +575,11 @@ async def test_options_flow_dynamic_presets_zone_hardware_and_notifications(
     assert coordinator.get_preset_name("preset_4") == "Studio"
     assert coordinator.get_preset_temp("preset_4") == 22.0
 
-    # Paint "preset_4" in Zone 1 calendar & activate it on Zone 1 thermostat
+    # Paint "preset_4" in Zone 1 calendar (including the current slot to test reload-to-OFF regression)
+    cur_day, cur_idx = slot_index_for_datetime(dt_util.now())
     custom_z1 = coordinator.get_effective_weekly_schedule(coordinator.zones[ZONE_1_ID])
     custom_z1["mon"][10] = "preset_4"
+    custom_z1[cur_day][cur_idx] = "preset_4"
     await coordinator.async_set_zone_weekly_schedule(ZONE_1_ID, custom_z1)
     clim1_eid = ent_reg.async_get_entity_id(
         CLIMATE_DOMAIN, DOMAIN, f"{entry.entry_id}_{ZONE_1_ID}_climate"
@@ -588,7 +592,7 @@ async def test_options_flow_dynamic_presets_zone_hardware_and_notifications(
     )
     assert coordinator.zones[ZONE_1_ID].preset_mode == "preset_4"
 
-    # 1c. Remove "preset_4" -> remaps referencing calendar cell to "off" cleanly
+    # 1c. Remove active "preset_4" -> remaps calendar cells to "off" and reloads cleanly without crash
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"next_step_id": "general_settings"}
@@ -606,10 +610,17 @@ async def test_options_flow_dynamic_presets_zone_hardware_and_notifications(
     assert result["type"] == FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
 
+    # Also test explicit config entry reload with "off" mapped on the current weekly slot
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+
     coordinator = entry.runtime_data
     assert len(coordinator.presets) == 3
     assert "preset_4" not in coordinator.preset_ids
     assert coordinator.zones[ZONE_1_ID].weekly_schedule["mon"][10] == WEEKLY_PRESET_OFF
+    assert coordinator.zones[ZONE_1_ID].weekly_schedule[cur_day][cur_idx] == WEEKLY_PRESET_OFF
+    assert coordinator.zones[ZONE_1_ID].hvac_mode_enabled is False
+    assert coordinator.zones[ZONE_1_ID].schedule_paused_hvac is True
 
     # 2. Configure Zone 1 (including temp_sensor swap & name edit) & Zone 2 in zones_select -> zone_config
     result = await hass.config_entries.options.async_init(entry.entry_id)

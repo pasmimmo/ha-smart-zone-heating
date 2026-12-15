@@ -142,6 +142,17 @@ class SmartZoneHeatingCoordinator:
         self.global_away_mode: bool = False
 
         self.zones: dict[str, ZoneRuntimeState] = {}
+        self._listeners: list[Callable[[], None]] = []
+        self._unsub_state_listener: Callable[[], None] | None = None
+        self._unsub_cooldown_timer: Callable[[], None] | None = None
+        self._unsub_grace_timer: Callable[[], None] | None = None
+        self._unsub_startup_grace: Callable[[], None] | None = None
+        self._unsub_unavail_confirm: Callable[[], None] | None = None
+        self._unsub_periodic_tick: Callable[[], None] | None = None
+        self._unsub_window_timers: dict[str, Callable[[], None]] = {}
+        self._evaluating: bool = False
+        self._eval_pending: bool = False
+
         self._init_zones(data)
         self._init_runtime_tracking(data)
 
@@ -205,17 +216,6 @@ class SmartZoneHeatingCoordinator:
         self._pending_switch_cmd: dict[str, tuple[bool, datetime]] = {}
         self._last_trigger_context: Context | None = None
         self.current_eval_context: Context | None = None
-
-        self._listeners: list[Callable[[], None]] = []
-        self._unsub_state_listener: Callable[[], None] | None = None
-        self._unsub_cooldown_timer: Callable[[], None] | None = None
-        self._unsub_grace_timer: Callable[[], None] | None = None
-        self._unsub_startup_grace: Callable[[], None] | None = None
-        self._unsub_unavail_confirm: Callable[[], None] | None = None
-        self._unsub_periodic_tick: Callable[[], None] | None = None
-        self._unsub_window_timers: dict[str, Callable[[], None]] = {}
-        self._evaluating: bool = False
-        self._eval_pending: bool = False
 
     def _load_general_and_notification_settings(self, data: Mapping[str, Any]) -> None:
         """Load system name, cold/hot tolerances, and notification settings from configuration."""
