@@ -91,8 +91,8 @@ DOC_SECTION_ANCHORS: dict[str, tuple[str, str]] = {
         "wizard-step-4-optional-notifications",
     ),
     "options_init": (
-        "-6-configurazione-impianto-menu-ingranaggio-configura--5-sezioni",
-        "-6-system-configuration-gear-menu-configure--5-sections",
+        "7-configurazione-impianto-menu-ingranaggio--5-sezioni",
+        "7-system-configuration-gear-menu--5-sections",
     ),
     "general_settings": (
         "1-impianto-tolleranze-e-fasce",
