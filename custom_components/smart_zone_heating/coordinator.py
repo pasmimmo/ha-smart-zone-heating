@@ -378,6 +378,7 @@ class SmartZoneHeatingCoordinator:
         action_desc: str,
         context: Context | None = None,
         level: str = NOTIFY_LEVEL_DEBUG,
+        tag: str | None = None,
     ) -> Context:
         """Record an action in Home Assistant Logbook and configured notify.* service."""
         return await self.notifier.async_record_action(
@@ -385,6 +386,7 @@ class SmartZoneHeatingCoordinator:
             action_desc=action_desc,
             context=context,
             level=level,
+            tag=tag,
         )
 
     def mark_alert_sent(self, alert_key: str, when: datetime) -> None:
@@ -1218,6 +1220,7 @@ class SmartZoneHeatingCoordinator:
                     action_desc=f"-> off, {reason} ({open_labels})",
                     context=eval_ctx,
                     level=NOTIFY_LEVEL_WARNING,
+                    tag=f"szh-window-{zone.zone_id}",
                 )
                 self.mark_alert_sent(f"window:{zone.zone_id}", now)
             return
@@ -1232,6 +1235,7 @@ class SmartZoneHeatingCoordinator:
                 ),
                 context=eval_ctx,
                 level=NOTIFY_LEVEL_WARNING,
+                tag=f"szh-window-{zone.zone_id}",
             )
             self.mark_alert_sent(f"window:{zone.zone_id}", now)
             return
@@ -1251,6 +1255,7 @@ class SmartZoneHeatingCoordinator:
                 ),
                 context=eval_ctx,
                 level=NOTIFY_LEVEL_WARNING,
+                tag=f"szh-window-{zone.zone_id}",
             )
             self.mark_alert_sent(f"window:{zone.zone_id}", now)
 

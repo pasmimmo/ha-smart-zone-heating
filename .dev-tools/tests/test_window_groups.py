@@ -108,6 +108,10 @@ async def test_window_open_while_zone_idle_inhibits_thermostat_immediately(
     assert coordinator.system_state == "Inattivo (Finestra: Piano 1)"
     assert hass.states.get(clim1).state == HVACMode.OFF
     assert any("⚠️[SZH] -" in n["title"] for n in mock_hardware.notifications)
+    win_warn = next(n for n in mock_hardware.notifications if "⚠️[SZH] -" in n["title"])
+    assert win_warn["data"]["channel"] == "SZH Warning"
+    assert win_warn["data"]["importance"] == "default"
+    assert win_warn["data"]["tag"] == f"szh-window-{ZONE_1_ID}"
 
     # Even if room temperature drops to 17.5°C, heating MUST NOT start while window is open
     mock_hardware.set_temp(TEMP_ZONE_1, 17.5)
@@ -141,6 +145,10 @@ async def test_window_open_while_zone_idle_inhibits_thermostat_immediately(
     assert hass.states.get(VALVE_ZONE_1).state == STATE_ON
     assert hass.states.get(HEATER_SWITCH).state == STATE_ON
     assert any("ℹ️[SZH] -" in n["title"] for n in mock_hardware.notifications)
+    win_info = next(n for n in mock_hardware.notifications if "ℹ️[SZH] -" in n["title"])
+    assert win_info["data"]["channel"] == "SZH Info"
+    assert win_info["data"]["importance"] == "default"
+    assert "tag" not in win_info["data"]
 
 
 async def test_window_open_while_zone_heating_notifies_and_turns_off_after_delay(
@@ -212,6 +220,10 @@ async def test_window_open_while_zone_heating_notifies_and_turns_off_after_delay
     assert hass.states.get(HEATER_SWITCH).state == STATE_OFF
     assert hass.states.get(VALVE_ZONE_1).state == STATE_OFF
     assert any("⚠️[SZH] -" in n["title"] for n in mock_hardware.notifications)
+    win_warn = next(n for n in mock_hardware.notifications if "⚠️[SZH] -" in n["title"])
+    assert win_warn["data"]["channel"] == "SZH Warning"
+    assert win_warn["data"]["importance"] == "default"
+    assert win_warn["data"]["tag"] == f"szh-window-{ZONE_1_ID}"
     assert any("spegnimento termostato Piano 1" in n["message"] for n in mock_hardware.notifications)
 
     # Close Floor 1 window -> Floor 1 resumes HEAT and starts heating again

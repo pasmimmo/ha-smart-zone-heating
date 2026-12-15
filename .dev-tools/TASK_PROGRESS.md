@@ -1,12 +1,21 @@
 # Task Progress & Architectural Tracking (`develop`)
 
-> Milestone `v2.0.0` released (`64be7c2`, 2026-12-15), followed by SonarCloud Coverage CI (`d58eea4`). Active work on `develop` implements **`v2.1.0` — Global Dynamic Presets (`1..10`)**.
+> Milestone `v2.1.0` released (`7d60db1`, 2026-12-15). Active work on `develop` implements **`v2.2.0` — Companion App Notification Channels**.
 
 ---
 
 ## 🔄 Active Work (`develop`)
 
-### Milestone `v2.1.0` — Global Dynamic Presets (`1..10`) & `VERSION = 3`
+### Milestone `v2.2.0` — Companion App Notification Channels (`notifier.py`)
+- [x] **Platform-Aware Channels & Priorities (`notifier.py`, `coordinator.py`, `generator_lifecycle.py`, `switch_controller.py`)**: Implemented `SZH Error` (`high`/`ttl: 0`/`time-sensitive`) on first Error, `Info`-level settings on Error repeats & Recovery, default delivery on `Warning`/`Info`, and silent `SZH Debug` (`min`/`passive`), with per-channel replacement tags and Android/iOS detection.
+- [x] **Version, Translations & Docs (`manifest.json`, `const.py`, `strings.json`, `translations/*.json`, `README.md`, `docs/{IT,EN}.md`, `CHANGELOG.md`)**: Updated to `2.2.0` and documented mobile notification channel table.
+- [x] **Automated Tests & Full Verification**: Extended `conftest.py` notification capture with `data`, added `test_mobile_app_notification_channels_ios_android_and_non_mobile` + channel assertions in `test_schedule_away_and_restore.py` and `test_window_groups.py` (`40 passed`, `92%` coverage), and verified Ruff, Hassfest, and live `ha-smart-zone-test`.
+
+---
+
+## 🚀 Completed Milestones
+
+### Milestone `v2.1.0` (Released 2026-12-15, `7d60db1`)
 - [x] **CI Cleanup & Dependabot Hygiene (`7576f7c`)**: Closed stale Dependabot PRs/branches, pinned `actions/checkout` v7.0.1 and `hassfest` SHAs, configured Python 3.14 constraint.
 - [x] **Core Backend (`const.py`, `models.py`, `migration.py`, `__init__.py`, `coordinator.py`, `climate.py`, `diagnostics.py`)**: Replaced fixed 4 per-zone slots with `1..10` globally shared presets + global `temp_away`; implemented `VERSION = 3` migration (`v1.x`/`v2.0` -> `v2.1`).
 - [x] **ConfigFlow & Gear Menu Submenu (`flow_helpers.py`, `config_flow.py`)**: Added Wizard `preset_count` (`1..10`) + Step 1b (`preset`), simplified Step 2 zones, and built Section 1 submenu (`system_settings` + `presets_select` with add/edit/remove & `"off"` calendar cleanup).

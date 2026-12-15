@@ -89,7 +89,7 @@ class MockHardwareTracker:
     def __init__(self, hass: HomeAssistant) -> None:
         self.hass = hass
         self.call_log: list[tuple[str, str]] = []
-        self.notifications: list[dict[str, str]] = []
+        self.notifications: list[dict[str, Any]] = []
         self.failing_entities: set[str] = set()
 
     def clear_log(self) -> None:
@@ -170,6 +170,8 @@ async def mock_hardware(hass: HomeAssistant) -> MockHardwareTracker:
                 "service": f"{call.domain}.{call.service}",
                 "title": str(call.data.get("title", "")),
                 "message": str(call.data.get("message", "")),
+                "data": dict(call.data.get("data") or {}),
+                "has_data": "data" in call.data,
             }
         )
 
@@ -178,6 +180,9 @@ async def mock_hardware(hass: HomeAssistant) -> MockHardwareTracker:
     hass.services.async_register("homeassistant", SERVICE_TURN_ON, _handle_turn_on)
     hass.services.async_register("homeassistant", SERVICE_TURN_OFF, _handle_turn_off)
     hass.services.async_register("notify", "mobile_app_test", _handle_notify)
+    hass.services.async_register("notify", "mobile_app_iphone_marco", _handle_notify)
+    hass.services.async_register("notify", "mobile_app_pixel_8", _handle_notify)
+    hass.services.async_register("notify", "telegram_home", _handle_notify)
     hass.services.async_register("persistent_notification", "create", _handle_notify)
 
     return tracker

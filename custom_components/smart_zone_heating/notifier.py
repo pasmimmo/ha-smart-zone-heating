@@ -3,13 +3,16 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Protocol
 
 from homeassistant.core import Context, HomeAssistant, callback
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_call_later
 from homeassistant.util import dt as dt_util
+from homeassistant.util import slugify
 
 from .const import (
     DOMAIN,
@@ -49,6 +52,97 @@ _LEVEL_TAG = {
     NOTIFY_LEVEL_INFO: "INFO",
     NOTIFY_LEVEL_DEBUG: "DEBUG",
 }
+
+_MOBILE_GROUP = "smart-zone-heating"
+_MOBILE_TAG_ERROR = "szh-error"
+_MOBILE_TAG_ERROR_REMINDER = "szh-error-reminder"
+_MOBILE_TAG_RECOVERY = "szh-recovery"
+_MOBILE_TAG_MANUAL_SAFETY = "szh-manual-safety"
+_MOBILE_TAG_COOLDOWN_FALLBACK = "szh-cooldown-fallback"
+
+
+@dataclass(frozen=True, slots=True)
+class _MobileChannelProfile:
+    """Platform-aware Companion App notification channel and priority profile."""
+
+    channel: str
+    importance: str
+    interruption_level: str
+    color: str
+    notification_icon: str
+    urgent_fcm: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class _RepeatAlertSpec:
+    """Active persistent alert specification for scheduled reminder delivery."""
+
+    key: str
+    level: str
+    entity_id: str | None
+    action_desc: str
+    interval_min: int
+    tag: str
+
+
+_MOBILE_PROFILE_ERROR_FIRST = _MobileChannelProfile(
+    channel="SZH Error",
+    importance="high",
+    interruption_level="time-sensitive",
+    color="#d32f2f",
+    notification_icon="mdi:alert-circle",
+    urgent_fcm=True,
+)
+_MOBILE_PROFILE_WARNING = _MobileChannelProfile(
+    channel="SZH Warning",
+    importance="default",
+    interruption_level="active",
+    color="#ed6c02",
+    notification_icon="mdi:alert",
+)
+_MOBILE_PROFILE_INFO = _MobileChannelProfile(
+    channel="SZH Info",
+    importance="default",
+    interruption_level="active",
+    color="#0288d1",
+    notification_icon="mdi:radiator",
+)
+_MOBILE_PROFILE_RECOVERY = _MobileChannelProfile(
+    channel="SZH Info",
+    importance="default",
+    interruption_level="active",
+    color="#2e7d32",
+    notification_icon="mdi:check-circle",
+)
+_MOBILE_PROFILE_DEBUG = _MobileChannelProfile(
+    channel="SZH Debug",
+    importance="min",
+    interruption_level="passive",
+    color="#546e7a",
+    notification_icon="mdi:wrench",
+)
+
+_MOBILE_PROFILES: dict[str, _MobileChannelProfile] = {
+    NOTIFY_LEVEL_WARNING: _MOBILE_PROFILE_WARNING,
+    NOTIFY_LEVEL_INFO: _MOBILE_PROFILE_INFO,
+    NOTIFY_LEVEL_RECOVERY: _MOBILE_PROFILE_RECOVERY,
+    NOTIFY_LEVEL_DEBUG: _MOBILE_PROFILE_DEBUG,
+}
+
+
+def _platform_from_device_metadata(
+    manufacturer: str | None, os_name: str | None = None
+) -> str | None:
+    """Classify mobile platform from Companion App manufacturer/OS metadata."""
+    mfr = (manufacturer or "").strip().lower()
+    os_clean = (os_name or "").strip().lower()
+    if mfr == "apple" or any(
+        tok in os_clean for tok in ("ios", "iphone", "ipad", "macos")
+    ):
+        return "ios"
+    if mfr or os_clean:
+        return "android"
+    return None
 
 
 class NotificationHostProtocol(Protocol):
@@ -201,11 +295,81 @@ class NotificationManager:
             return False
         return event_prio >= configured_prio
 
+    def _match_mobile_entry_platform(self, target_slug: str) -> str | None:
+        """Check configured mobile_app entries matching target_slug."""
+        for entry in self._coord.hass.config_entries.async_entries("mobile_app"):
+            candidate = str(entry.data.get("device_name") or entry.title or "")
+            if not candidate or slugify(candidate) != target_slug:
+                continue
+            detected = _platform_from_device_metadata(
+                entry.data.get("manufacturer"), entry.data.get("os_name")
+            )
+            if detected is not None:
+                return detected
+        return None
+
+    def _match_mobile_device_platform(self, target_slug: str) -> str | None:
+        """Check Home Assistant device registry entries for mobile_app platform."""
+        dev_reg = dr.async_get(self._coord.hass)
+        for device in dev_reg.devices.values():
+            is_mobile = any(ident[0] == "mobile_app" for ident in device.identifiers)
+            if not is_mobile or not device.name or slugify(device.name) != target_slug:
+                continue
+            detected = _platform_from_device_metadata(device.manufacturer)
+            if detected is not None:
+                return detected
+        return None
+
+    def _detect_mobile_platform(self, domain: str, service_name: str) -> str | None:
+        """Return 'ios', 'android', 'both', or None if target is not a mobile_app notify service."""
+        if domain != "notify" or not service_name.startswith("mobile_app_"):
+            return None
+        target_slug = service_name.removeprefix("mobile_app_")
+        return (
+            self._match_mobile_entry_platform(target_slug)
+            or self._match_mobile_device_platform(target_slug)
+            or "both"
+        )
+
+    @staticmethod
+    def _resolve_mobile_profile(
+        event_level: str, is_repeat: bool
+    ) -> _MobileChannelProfile:
+        """Select mobile notification profile: only first Error is high/time-sensitive."""
+        if event_level == NOTIFY_LEVEL_ERROR:
+            return _MOBILE_PROFILE_INFO if is_repeat else _MOBILE_PROFILE_ERROR_FIRST
+        return _MOBILE_PROFILES.get(event_level, _MOBILE_PROFILE_INFO)
+
+    @staticmethod
+    def _build_mobile_data(
+        profile: _MobileChannelProfile, platform: str, tag: str | None
+    ) -> dict[str, Any]:
+        """Build Companion App payload following Android/iOS channel best practices."""
+        data: dict[str, Any] = {
+            "group": _MOBILE_GROUP,
+            "color": profile.color,
+        }
+        if tag:
+            data["tag"] = tag
+        if platform in ("android", "both"):
+            data["channel"] = profile.channel
+            data["importance"] = profile.importance
+            data["notification_icon"] = profile.notification_icon
+            if profile.urgent_fcm:
+                data["priority"] = "high"
+                data["ttl"] = 0
+        if platform in ("ios", "both"):
+            data["push"] = {"interruption-level": profile.interruption_level}
+        return data
+
     async def _async_notify(
         self,
         event_level: str,
         entity_id: str | None,
         action_desc: str,
+        *,
+        is_repeat: bool = False,
+        tag: str | None = None,
     ) -> None:
         """Send structured notification via configured notify.* service if level matches."""
         if self._coord._is_stopping or self._coord.hass.is_stopping:
@@ -225,21 +389,23 @@ class NotificationManager:
             domain = "notify"
             service_name = svc
 
+        is_persistent = domain == "notify" and service_name == "persistent_notification"
+        service_data: dict[str, Any] = {"title": title, "message": full_msg}
+        if not is_persistent and (
+            mobile_platform := self._detect_mobile_platform(domain, service_name)
+        ):
+            profile = self._resolve_mobile_profile(event_level, is_repeat)
+            service_data["data"] = self._build_mobile_data(
+                profile, mobile_platform, tag
+            )
+
         try:
-            target_domain = (
-                "persistent_notification"
-                if domain == "notify" and service_name == "persistent_notification"
-                else domain
-            )
-            target_service = (
-                "create"
-                if domain == "notify" and service_name == "persistent_notification"
-                else service_name
-            )
+            target_domain = "persistent_notification" if is_persistent else domain
+            target_service = "create" if is_persistent else service_name
             await self._coord.hass.services.async_call(
                 target_domain,
                 target_service,
-                {"title": title, "message": full_msg},
+                service_data,
                 blocking=False,
             )
         except Exception as err:
@@ -251,6 +417,7 @@ class NotificationManager:
         action_desc: str,
         context: Context | None = None,
         level: str = NOTIFY_LEVEL_DEBUG,
+        tag: str | None = None,
     ) -> Context:
         """Record a unified action in both Home Assistant Logbook and Notifications."""
         ctx = self._fire_logbook_entry(
@@ -258,7 +425,7 @@ class NotificationManager:
             message=action_desc,
             context=context,
         )
-        await self._async_notify(level, entity_id, action_desc)
+        await self._async_notify(level, entity_id, action_desc, is_repeat=False, tag=tag)
         return ctx
 
     def mark_alert_sent(self, alert_key: str, when: datetime) -> None:
@@ -269,10 +436,8 @@ class NotificationManager:
         """Clear repeat notification tracking once a condition is resolved."""
         self._coord._active_alert_last_sent.pop(alert_key, None)
 
-    def _build_problem_alert(
-        self,
-    ) -> tuple[str, str, str | None, str, int] | None:
-        """Return repeat alert tuple for unavailable entities, or clear state."""
+    def _build_problem_alert(self) -> _RepeatAlertSpec | None:
+        """Return repeat alert spec for unavailable entities, or clear state."""
         if not (self._coord.problem_detected and self._coord.unavailable_entities):
             self.clear_alert("problem")
             return None
@@ -280,56 +445,53 @@ class NotificationManager:
             self.friendly_entity_label(eid) for eid in self._coord.unavailable_entities
         )
         unavail_ids = ", ".join(self._coord.unavailable_entities)
-        return (
-            "problem",
-            NOTIFY_LEVEL_ERROR,
-            self._coord.problem_binary_sensor_entity_id,
-            f"-> on, promemoria dispositivo ancora indisponibile: {unavail_names} ({unavail_ids})",
-            self._coord.notify_error_repeat_minutes,
+        return _RepeatAlertSpec(
+            key="problem",
+            level=NOTIFY_LEVEL_ERROR,
+            entity_id=self._coord.problem_binary_sensor_entity_id,
+            action_desc=f"-> on, promemoria dispositivo ancora indisponibile: {unavail_names} ({unavail_ids})",
+            interval_min=self._coord.notify_error_repeat_minutes,
+            tag=_MOBILE_TAG_ERROR_REMINDER,
         )
 
-    def _build_manual_safety_alert(
-        self,
-    ) -> tuple[str, str, str | None, str, int] | None:
-        """Return repeat alert tuple for active manual power safety, or clear."""
+    def _build_manual_safety_alert(self) -> _RepeatAlertSpec | None:
+        """Return repeat alert spec for active manual power safety, or clear."""
         if not self._coord.manual_safety_active:
             self.clear_alert("manual_safety")
             return None
         saf_zone = self._coord.get_zone_name(self._coord.manual_safety_zone_id) or ""
-        return (
-            "manual_safety",
-            NOTIFY_LEVEL_WARNING,
-            self._coord.power_sensor,
-            (
+        return _RepeatAlertSpec(
+            key="manual_safety",
+            level=NOTIFY_LEVEL_WARNING,
+            entity_id=self._coord.power_sensor,
+            action_desc=(
                 f"-> acceso manualmente, promemoria sicurezza {saf_zone} ancora attiva "
                 f"({fmt_temp(self._coord.current_power_watt)}W >= {fmt_temp(self._coord.power_threshold_watt)}W)"
             ),
-            self._coord.notify_warning_repeat_minutes,
+            interval_min=self._coord.notify_warning_repeat_minutes,
+            tag=_MOBILE_TAG_MANUAL_SAFETY,
         )
 
-    def _build_cooldown_fallback_alert(
-        self,
-    ) -> tuple[str, str, str | None, str, int] | None:
-        """Return repeat alert tuple for cooldown timer fallback, or clear."""
+    def _build_cooldown_fallback_alert(self) -> _RepeatAlertSpec | None:
+        """Return repeat alert spec for cooldown timer fallback, or clear."""
         if not (self._coord.in_cooldown and self._coord._cooldown_fallback_warned):
             self.clear_alert("cooldown_fallback")
             return None
-        return (
-            "cooldown_fallback",
-            NOTIFY_LEVEL_WARNING,
-            self._coord.power_sensor,
-            (
+        return _RepeatAlertSpec(
+            key="cooldown_fallback",
+            level=NOTIFY_LEVEL_WARNING,
+            entity_id=self._coord.power_sensor,
+            action_desc=(
                 "-> indisponibile, promemoria smaltimento su timer fallback "
                 f"({self._coord.cooldown_remaining_minutes} min residui)"
             ),
-            self._coord.notify_warning_repeat_minutes,
+            interval_min=self._coord.notify_warning_repeat_minutes,
+            tag=_MOBILE_TAG_COOLDOWN_FALLBACK,
         )
 
-    def _collect_window_alerts(
-        self,
-    ) -> list[tuple[str, str, str | None, str, int]]:
-        """Collect active repeat alert tuples for open zone windows."""
-        alerts: list[tuple[str, str, str | None, str, int]] = []
+    def _collect_window_alerts(self) -> list[_RepeatAlertSpec]:
+        """Collect active repeat alert specs for open zone windows."""
+        alerts: list[_RepeatAlertSpec] = []
         for zone_id, zone in self._coord.zones.items():
             key = f"window:{zone_id}"
             if not (
@@ -347,20 +509,19 @@ class NotificationManager:
                 else f"-> off, promemoria finestra ancora aperta su {zone.name} ({open_labels})"
             )
             alerts.append(
-                (
-                    key,
-                    NOTIFY_LEVEL_WARNING,
-                    zone.climate_entity_id,
-                    msg,
-                    self._coord.notify_warning_repeat_minutes,
+                _RepeatAlertSpec(
+                    key=key,
+                    level=NOTIFY_LEVEL_WARNING,
+                    entity_id=zone.climate_entity_id,
+                    action_desc=msg,
+                    interval_min=self._coord.notify_warning_repeat_minutes,
+                    tag=f"szh-window-{zone_id}",
                 )
             )
         return alerts
 
-    def _collect_active_repeat_alerts(
-        self,
-    ) -> list[tuple[str, str, str | None, str, int]]:
-        """Build active (key, level, entity_id, action_desc, interval_min) alert tuples."""
+    def _collect_active_repeat_alerts(self) -> list[_RepeatAlertSpec]:
+        """Build active alert specs for scheduled repeat delivery."""
         builders = (
             self._build_problem_alert,
             self._build_manual_safety_alert,
@@ -374,7 +535,7 @@ class NotificationManager:
     def _schedule_repeat_check(
         self,
         now: datetime,
-        active_alerts: list[tuple[str, str, str | None, str, int]],
+        active_alerts: list[_RepeatAlertSpec],
     ) -> None:
         """Schedule timer for the next due repeat notification, or cancel if none apply."""
         if self._coord._unsub_repeat_timer:
@@ -390,11 +551,11 @@ class NotificationManager:
             return
 
         earliest_due: datetime | None = None
-        for key, level, _, _, interval_min in active_alerts:
-            if interval_min <= 0 or not self._should_notify(level):
+        for alert in active_alerts:
+            if alert.interval_min <= 0 or not self._should_notify(alert.level):
                 continue
-            last_sent = self._coord._active_alert_last_sent.get(key, now)
-            due = last_sent + timedelta(minutes=interval_min)
+            last_sent = self._coord._active_alert_last_sent.get(alert.key, now)
+            due = last_sent + timedelta(minutes=alert.interval_min)
             if earliest_due is None or due < earliest_due:
                 earliest_due = due
 
@@ -416,16 +577,22 @@ class NotificationManager:
     async def process_repeat_notifications(self, now: datetime) -> None:
         """Re-send persistent Error/Warning alerts at configured intervals until resolved."""
         active_alerts = self._collect_active_repeat_alerts()
-        for key, level, entity_id, action_desc, interval_min in active_alerts:
-            last_sent = self._coord._active_alert_last_sent.setdefault(key, now)
+        for alert in active_alerts:
+            last_sent = self._coord._active_alert_last_sent.setdefault(alert.key, now)
             if (
                 self._coord.notify_repeat_enabled
-                and interval_min > 0
-                and self._should_notify(level)
-                and (now - last_sent) >= timedelta(minutes=interval_min)
+                and alert.interval_min > 0
+                and self._should_notify(alert.level)
+                and (now - last_sent) >= timedelta(minutes=alert.interval_min)
             ):
-                self._coord._active_alert_last_sent[key] = now
-                await self._async_notify(level, entity_id, action_desc)
+                self._coord._active_alert_last_sent[alert.key] = now
+                await self._async_notify(
+                    alert.level,
+                    alert.entity_id,
+                    alert.action_desc,
+                    is_repeat=True,
+                    tag=alert.tag,
+                )
 
         self._schedule_repeat_check(now, active_alerts)
 
@@ -448,6 +615,7 @@ class NotificationManager:
                 action_desc=f"-> on, dispositivo indisponibile: {unavail_names} ({unavail_ids})",
                 context=eval_ctx,
                 level=NOTIFY_LEVEL_ERROR,
+                tag=_MOBILE_TAG_ERROR,
             )
             self.mark_alert_sent("problem", ts)
             for eid in newly_unavailable:
@@ -471,6 +639,7 @@ class NotificationManager:
                 action_desc=f"-> off, problema risolto: {restored_names} ({restored_ids})",
                 context=eval_ctx,
                 level=NOTIFY_LEVEL_RECOVERY,
+                tag=_MOBILE_TAG_RECOVERY,
             )
             for eid in newly_restored:
                 st = self._coord.hass.states.get(eid)
