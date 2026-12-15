@@ -15,10 +15,13 @@ updates:
       - "dependencies"
       - "ci"
 
-  # Keep .dev-tools test runner Dockerfile base image up to date
+  # Keep .dev-tools test runner Dockerfile base image up to date (stay on Python 3.14 baseline for HA 2026.12.x)
   - package-ecosystem: "docker"
     directory: "/.dev-tools"
     target-branch: "develop"
+    ignore:
+      - dependency-name: "python"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
     schedule:
       interval: "weekly"
       day: "monday"
