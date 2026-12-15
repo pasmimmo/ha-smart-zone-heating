@@ -17,7 +17,7 @@
    - [3.6 Generator Lifecycle, Heat Dissipation & Manual Ignition Safety](#36-generator-lifecycle-heat-dissipation--manual-ignition-safety)
    - [3.7 Sensor Fail-Safe & Home Assistant Repairs](#37-sensor-fail-safe--home-assistant-repairs)
    - [3.8 Activity Logbook (SZH) & Notification System](#38-activity-logbook-szh--notification-system)
-4. [Installation & Upgrading from v1.x](#4-installation--upgrading-from-v1x)
+4. [Installation & Upgrading](#4-installation--upgrading)
 5. [Initial Setup Wizard](#5-initial-setup-wizard)
 6. [Device Page: Controls & Diagnostics](#6-device-page-controls--diagnostics)
 7. [System Configuration (Gear Menu — 5 Sections)](#7-system-configuration-gear-menu--5-sections)
@@ -260,7 +260,7 @@ flowchart TD
   * **Estimated lifecycle phases (`[SZH] Heat Generator`):** transitions cleanly across **`Off`**, **`Starting`**, **`Running`**, **`Dissipating Heat` (`STOPPING_COOLDOWN`)**, and **`Manual Override` (`MANUAL_OVERRIDE`)**.
   * **Post-shutdown heat dissipation:** once the last active zone hits target, the integration switches the generator `OFF` first and keeps the selected **Heat Dissipation Zone Valve** open:
     * **Primary Watt control:** waits `power_grace_seconds` (default `15 s`) and closes the valve once electrical consumption settles below `power_threshold_watt` (default `10 W`).
-    * **Fallback safety timer:** when Watt monitoring is disabled (or the Watt sensor becomes `unavailable` mid-cooldown), holds the valve open for `cooldown_minutes` (default `60 min`, tracked by `[SZH] Timer Smaltimento`) before closing safely.
+    * **Fallback safety timer:** when Watt monitoring is disabled (or the Watt sensor becomes `unavailable` mid-cooldown), holds the valve open for `cooldown_minutes` (default `60 min`, tracked by `[SZH] Dissipation Timer`) before closing safely.
   * **Manual ignition protection:** if the generator draws power above threshold while thermostats are idle, state shifts to **`MANUAL_OVERRIDE`**, a **`Warning`** is emitted, and the **Manual Ignition Safety Valve** opens until power drops back below threshold.
 * **Where to configure:** generator switch & Watt sensor in **[Section 3 — Heat Generator & Watt Sensor](#3-heat-generator-and-watt-sensor)**; cooldown/safety options and valves in **[Section 4 — Plant Safety & Switch Protection](#4-plant-safety-and-switch-protection)**.
 
@@ -273,7 +273,7 @@ flowchart TD
   * Applies a startup grace window after boot so slower Wi-Fi/Zigbee integrations initialize cleanly.
   * If any critical sensor or valve stays `unavailable` or `unknown` beyond **5 seconds**:
     * The affected zone clears its heat demand; if all demanding valves are unavailable, the generator is prevented from starting.
-    * **`[SZH] Problema Sensori`** switches to **`Problem`**, listing affected entities.
+    * **`[SZH] Sensor Problem`** switches to **`Problem`**, listing affected entities.
     * A native issue opens automatically under **Settings → System → Repairs** and clears itself as soon as hardware recovers.
     * Full redacted JSON snapshots can be downloaded anytime via **Download diagnostics** on the Device page.
 
@@ -288,7 +288,7 @@ flowchart TD
     * **`Error` (`🚨`):** unavailable sensors/switches (and recovery `✅ [OK]`).
     * **`Warning` (`⚠️`):** manual ignition detected, window opened during heating, fallback timer entered during cooldown.
     * **`Info` (`ℹ️`):** generator/valve transitions, mode/preset updates, lookahead deferrals, window cancellations/restorations.
-    * **`Debug` (`ℹ️`):** full diagnostic details including exclusive-control switch reverts.
+    * **`Debug` (`🔧`):** full diagnostic details including exclusive-control switch reverts.
   * **Configurable repeat reminders:** periodically re-sends unresolved **`Error`** alerts (default `10 min`) and active **`Warning`** alerts (default `30 min`) until cleared (set either interval to `0` to disable that category).
 * **Where to configure:** Gear Menu **[Section 5 — Notifications & Reminders](#5-notifications-and-reminders)** or Wizard Step 4.
 
@@ -301,7 +301,7 @@ flowchart TD
 
 ---
 
-## 4. Installation & Upgrading from `v1.x`
+## 4. Installation & Upgrading
 
 ### Option 1: Via HACS (Recommended)
 1. Open **HACS** → top-right menu → **Custom repositories**.
@@ -347,18 +347,18 @@ Repeated for each floor/zone:
 Under **Settings → Devices & Services → Smart Zone Heating**, the Device page cleanly exposes only daily **Controls** and read-only **Diagnostics**, keeping all setup options inside the Gear Menu:
 
 ### Daily Controls (`Controls`)
-* **`[SZH] Termostato <Zone>` (`climate`):** `Heat`/`Off` modes, all shared global presets + `Away`, and temporary `None` (`none`) override.
-* **`[SZH] Attiva Termostati` (`switch`):** global master enable bidirectionally synced with zone thermostats.
-* **`[SZH] Fuori Casa` (`switch`):** switches all zones to the global `Away` temperature.
+* **`[SZH] Thermostat <Zone>` (`climate`):** `Heat`/`Off` modes, all shared global presets + `Away`, and temporary `None` (`none`) override.
+* **`[SZH] Enable Thermostats` (`switch`):** global master enable bidirectionally synced with zone thermostats.
+* **`[SZH] Away Mode` (`switch`):** switches all zones to the global `Away` temperature.
 * **`[SZH] Weekly Schedule` (`switch`):** enables/disables weekly timetables edited in the **Smart Zone Heating** sidebar panel.
 
 ### Live Diagnostics (`Diagnostics`)
 
 | Entity | Type | Live Status Displayed |
 | :--- | :--- | :--- |
-| **`[SZH] Stato Sistema`** | `sensor` | Human-readable system summary (*Idle*, *Heating*, *Cooldown*, *Manual Safety*, *Problem*). |
-| **`[SZH] Problema Sensori`** | `binary_sensor` | `OK` when all devices report cleanly; `Problem` if any critical entity is unavailable. |
-| **`[SZH] Timer Smaltimento`** | `sensor` | Remaining minutes on the dissipation timer *(visible when cooldown is enabled)*. |
+| **`[SZH] System State`** | `sensor` | Human-readable system summary (*Idle*, *Heating*, *Cooldown*, *Manual Safety*, *Problem*). |
+| **`[SZH] Sensor Problem`** | `binary_sensor` | `OK` when all devices report cleanly; `Problem` if any critical entity is unavailable. |
+| **`[SZH] Dissipation Timer`** | `sensor` | Remaining minutes on the dissipation timer *(visible when cooldown is enabled)*. |
 | **`[SZH] Heat Generator`** | `sensor` | Live generator phase (`Off`, `Starting`, `Running`, `Dissipating Heat`, `Manual Override`, `ON`, `Unavailable`). |
 | **`[SZH] Generator Power`** | `sensor` | Live electrical draw in **`W`** *(visible when Watt monitoring is enabled)*. |
 | **`[SZH] Temperature <Zone>`** | `sensor` | Live room temperature in **`°C`** from the zone's active sensor. |

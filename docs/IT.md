@@ -17,7 +17,7 @@
    - [3.6 Ciclo Vita Generatore, Smaltimento Calore e Accensione Manuale](#36-ciclo-vita-generatore-smaltimento-calore-e-accensione-manuale)
    - [3.7 Protezione Guasti, Fail-Safe e Home Assistant Repairs](#37-protezione-guasti-fail-safe-e-home-assistant-repairs)
    - [3.8 Registro Attività (SZH) e Sistema di Notifiche](#38-registro-attività-szh-e-sistema-di-notifiche)
-4. [Installazione e Aggiornamento da v1.x](#4-installazione-e-aggiornamento-da-v1x)
+4. [Installazione e Aggiornamento](#4-installazione-e-aggiornamento)
 5. [Wizard di Prima Configurazione](#5-wizard-di-prima-configurazione)
 6. [Pagina Dispositivo: Controlli e Diagnostica](#6-pagina-dispositivo-controlli-e-diagnostica)
 7. [Configurazione Impianto (Menu Ingranaggio — 5 Sezioni)](#7-configurazione-impianto-menu-ingranaggio--5-sezioni)
@@ -288,7 +288,7 @@ flowchart TD
     * **`Error` (`🚨`):** entità critiche non disponibili (e relativo ripristino `✅ [OK]`).
     * **`Warning` (`⚠️`):** accensione manuale rilevata, finestra aperta mentre il riscaldamento è in corso, caduta in timer fallback durante lo smaltimento.
     * **`Info` (`ℹ️`):** accensioni/spegnimenti operativi di generatore e valvole, cambi modalità o preset, gestione anticipata, chiusura finestre.
-    * **`Debug` (`ℹ️`):** ogni evento diagnostico di dettaglio e interventi di ripristino del Controllo Esclusivo.
+    * **`Debug` (`🔧`):** ogni evento diagnostico di dettaglio e interventi di ripristino del Controllo Esclusivo.
   * **Ripetizione automatica promemoria:** opzionalmente re-invia a intervalli configurabili le notifiche di **`Error`** (default `10 min`) e **`Warning`** (default `30 min`) finché la condizione critica non viene risolta (impostare `0` per disabilitare la singola categoria).
 * **Dove si configura:** in **[Sezione 5 — Notifiche e Promemoria](#5-notifiche-e-promemoria)** del menu Ingranaggio (oppure al Passo 4 del Wizard).
 
@@ -301,7 +301,7 @@ flowchart TD
 
 ---
 
-## 4. Installazione e Aggiornamento da `v1.x`
+## 4. Installazione e Aggiornamento
 
 ### Metodo 1: Tramite HACS (Consigliato)
 1. Apri **HACS** in Home Assistant → menu in alto a destra → **Repository personalizzati** (*Custom repositories*).
@@ -359,7 +359,7 @@ Aprendo **Impostazioni → Dispositivi e servizi → Smart Zone Heating**, la pa
 | **`[SZH] Stato Sistema`** | `sensor` | Stato sintetico corrente (*Inattivo*, *Riscaldamento: ...*, *Smaltimento: ...*, *Accensione manuale: ...*, *Problema: ...*). |
 | **`[SZH] Problema Sensori`** | `binary_sensor` | `OK` se tutto risponde correttamente; `Problema` in caso di entità non disponibili (elencate negli attributi). |
 | **`[SZH] Timer Smaltimento`** | `sensor` | Minuti residui del timer di smaltimento *(visibile quando lo smaltimento calore è abilitato)*. |
-| **`[SZH] Generatore`** | `sensor` | Fase operativa live (`Off`/`Spento`, `Starting`/`In avvio`, `Running`/`In funzione`, `Dissipating Heat`/`Smaltimento calore`, `Manual Override`/`Acceso manualmente`, `ON`, `Unavailable`/`Indisponibile`). |
+| **`[SZH] Generatore`** | `sensor` | Fase operativa live (`Spento`, `In avvio`, `In funzione`, `Smaltimento calore`, `Acceso manualmente`, `ON`, `Indisponibile`). |
 | **`[SZH] Consumo Generatore`** | `sensor` | Potenza istantanea in **`W`** *(visibile quando il monitoraggio via Watt è attivo)*. |
 | **`[SZH] Temperatura <Zona>`** | `sensor` | Temperatura live in **`°C`** letta dal sensore associato al piano. |
 | **`[SZH] Valvola <Zona>`** | `sensor` | Stato valvola (`ON` / `OFF` / `Indisponibile`) ed eventuale motivo di apertura forzata negli attributi. |
