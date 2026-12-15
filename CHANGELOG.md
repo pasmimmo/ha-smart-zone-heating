@@ -2,7 +2,7 @@
 
 All notable changes to **Smart Zone Heating** are documented in this file.
 
-## [2.0.0] - 2026-12-14
+## [2.0.0] - 2026-12-15
 
 ### ⚠️ Breaking / Requirements
 - **Minimum Home Assistant Version Raised to `2026.12.2`**: Updated `hacs.json` and integration architecture to require Home Assistant `2026.12.2+` (Python `3.14.10`), leveraging `ConfigEntry.runtime_data`, `OptionsFlow` native `self.config_entry`, `StaticPathConfig`, `async_migrate_entry` (`VERSION = 2`), and entity `translation_placeholders`.
@@ -36,6 +36,8 @@ All notable changes to **Smart Zone Heating** are documented in this file.
     4. `plant_safety` — Plant Safety & Switch Protection (`cooldown_*`, `manual_safety_*` validated against active Watt monitoring, plus `exclusive_control`).
     5. `notifications` — Notifications & Reminders (`notify_service`, `notify_level`, `notify_repeat_enabled`, intervals).
   - Removed the manual time/slot configuration step (`schedule_hours`) from the initial Setup Wizard and removed redundant schedule checkboxes from `OptionsFlow`, initializing default 4-slot boundaries (`07:00`, `13:00`, `18:00`, `22:00`) automatically.
+- **Organic EN/IT Manual & Documentation Overhaul (`README.md`, `docs/IT.md`, `docs/EN.md`)**:
+  - Restructured both manuals from a clean general architecture overview (`Section 2`) into uniform dedicated feature deep-dives (`Section 3.1–3.8`: Window Management, Exclusive Control, Tolerances/Presets, 7×48 Weekly Panel, 1-Hour Lookahead, Watt Lifecycle/Cooldown/Manual Safety, Fail-Safe/Repairs, and Logbook/Notifications) with synchronized `DOC_SECTION_ANCHORS` across all config/options help links.
 - **Modern HA `2026.12.2` Architecture & Full `i18n` Entity Translations**:
   - Migrated all platforms, config flows, and WebSocket endpoints from `hass.data[DOMAIN]` to typed `SmartZoneConfigEntry = ConfigEntry[SmartZoneHeatingCoordinator]` (`entry.runtime_data`).
   - Migrated `SmartZoneHeatingOptionsFlow` to native `self.config_entry` and `ConfigFlowResult`, and added `PARALLEL_UPDATES = 0` across all entity platforms.
