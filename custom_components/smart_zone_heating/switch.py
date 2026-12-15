@@ -87,7 +87,7 @@ class GlobalAwaySwitch(SmartZoneBaseEntity, SwitchEntity, RestoreEntity):
 
 
 class ScheduleEnabledSwitch(SmartZoneBaseEntity, SwitchEntity):
-    """Switch in Controls box to enable/disable the automatic 4-slot schedule."""
+    """Switch in Controls box to enable/disable the automatic weekly preset schedule."""
 
     _attr_translation_key = "schedule_enabled"
     _attr_icon = "mdi:calendar-clock"

@@ -31,18 +31,19 @@ from pytest_homeassistant.common import (
 )
 
 from custom_components.smart_zone_heating.const import (
+    CONF_PRESETS,
     CONF_WEEKLY_SCHEDULE,
     CONF_ZONES,
     DOMAIN,
     PRESET_AWAY,
-    SLOT_1,
-    SLOT_3,
-    SLOT_4,
     WEEKDAYS,
     WEEKLY_PRESET_OFF,
     WEEKLY_SLOTS_PER_DAY,
 )
-from custom_components.smart_zone_heating.models import slot_index_for_datetime
+from custom_components.smart_zone_heating.models import (
+    build_default_weekly_schedule,
+    slot_index_for_datetime,
+)
 
 
 def _monday_dt(hour: int, minute: int = 0, day_offset: int = 0) -> datetime:
@@ -68,8 +69,18 @@ async def test_weekly_schedule_off_away_transitions_and_override_continuity(
     entry = MockConfigEntry(
         domain=DOMAIN,
         title="Riscaldamento Settimanale",
-        data=build_default_entry_data(),
+        data=build_default_entry_data(
+            **{
+                CONF_PRESETS: [
+                    {"preset_id": "preset_1", "name": "Comfort", "temp": 20.5},
+                    {"preset_id": "preset_2", "name": "Eco", "temp": 19.0},
+                    {"preset_id": "preset_3", "name": "Sera", "temp": 21.0},
+                    {"preset_id": "preset_4", "name": "Notte", "temp": 18.0},
+                ]
+            }
+        ),
         entry_id="test_weekly_sched",
+        version=3,
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -78,30 +89,28 @@ async def test_weekly_schedule_off_away_transitions_and_override_continuity(
     coordinator = entry.runtime_data
     z1 = coordinator.zones[ZONE_1_ID]
     z2 = coordinator.zones[ZONE_2_ID]
-    assert z1.weekly_schedule is None
 
-    # Effective weekly matrix is synthesized cleanly from base 4 slots
+    # Default weekly matrix assigns 07:00-22:00 to first preset and overnight to last preset
     effective = coordinator.get_effective_weekly_schedule(z1)
     assert len(effective["mon"]) == WEEKLY_SLOTS_PER_DAY
-    assert effective["mon"][0] == SLOT_4  # 00:00 -> slot_4 (22:00)
-    assert effective["mon"][14] == SLOT_1  # 07:00 -> slot_1
+    assert effective["mon"][0] == "preset_4"  # 00:00 -> Notte
+    assert effective["mon"][14] == "preset_1"  # 07:00 -> Comfort
 
     # Customize Zone 1 Monday:
     # 08:30 (idx 17..18) = OFF
     # 09:30 (idx 19)     = AWAY
-    # 10:00..11:00 (20..21) = SLOT_3
+    # 10:00..11:00 (20..21) = preset_3 ("Sera" 21.0°C)
     custom = {day: list(effective[day]) for day in WEEKDAYS}
     custom["mon"][17] = WEEKLY_PRESET_OFF
     custom["mon"][18] = WEEKLY_PRESET_OFF
     custom["mon"][19] = PRESET_AWAY
-    custom["mon"][20] = SLOT_3
-    custom["mon"][21] = SLOT_3
+    custom["mon"][20] = "preset_3"
+    custom["mon"][21] = "preset_3"
 
     await coordinator.async_set_zone_weekly_schedule(ZONE_1_ID, custom)
     await hass.async_block_till_done()
-    assert z1.weekly_schedule is not None
-    assert z2.weekly_schedule is None
-    assert z1.preset_mode == SLOT_1
+    assert z1.weekly_schedule["mon"][20] == "preset_3"
+    assert z1.preset_mode == "preset_1"
 
     # 08:35 -> enters scheduled OFF block on Zone 1; Zone 2 stays HEAT
     dt_0835 = _monday_dt(8, 35)
@@ -126,17 +135,17 @@ async def test_weekly_schedule_off_away_transitions_and_override_continuity(
     assert z1.preset_mode == PRESET_AWAY
     assert z1.target_temp == 16.0
 
-    # 10:05 -> transitions OUT of scheduled AWAY into SLOT_3 (21.0°C)
+    # 10:05 -> transitions OUT of scheduled AWAY into preset_3 (21.0°C)
     dt_1005 = _monday_dt(10, 5)
     freezer.move_to(dt_1005)
     async_fire_time_changed(hass, dt_1005)
     await coordinator.async_evaluate()
     await hass.async_block_till_done()
 
-    assert z1.preset_mode == SLOT_3
+    assert z1.preset_mode == "preset_3"
     assert z1.target_temp == 21.0
 
-    # User sets temporary 22.5°C (PRESET_NONE) at 10:15 -> stays intact across 10:35 inside same SLOT_3 block!
+    # User sets temporary 22.5°C (PRESET_NONE) at 10:15 -> stays intact across 10:35 inside same preset_3 block!
     ent_reg = er.async_get(hass)
     clim1 = ent_reg.async_get_entity_id(
         CLIMATE_DOMAIN, DOMAIN, f"{entry.entry_id}_{ZONE_1_ID}_climate"
@@ -177,9 +186,11 @@ async def test_weekly_schedule_off_away_transitions_and_override_continuity(
     await hass.async_block_till_done()
     assert z1.hvac_mode_enabled is False
 
-    # Reset back to 4 base slots clears weekly_schedule
+    # Reset back to default schedule (07:00-22:00 / Overnight)
     await coordinator.async_set_zone_weekly_schedule(ZONE_1_ID, None)
-    assert z1.weekly_schedule is None
+    assert z1.weekly_schedule == build_default_weekly_schedule(
+        ["preset_1", "preset_2", "preset_3", "preset_4"]
+    )
 
 
 async def test_websocket_weekly_schedule_api(
@@ -194,6 +205,7 @@ async def test_websocket_weekly_schedule_api(
         title="Riscaldamento WS",
         data=build_default_entry_data(),
         entry_id="test_ws_entry",
+        version=3,
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -215,15 +227,16 @@ async def test_websocket_weekly_schedule_api(
     assert isinstance(payload["heater_on"], bool)
     assert payload["entity_ids"]["master_switch"] is not None
     assert payload["tracked_entity_ids"]
+    assert len(payload["presets"]) == 3
+    assert payload["temp_away"] == 16.0
     assert len(payload["zones"]) == 2
     assert payload["zones"][0]["climate_entity_id"] is not None
     assert isinstance(payload["zones"][0]["valve_on"], bool)
     assert payload["zones"][0]["window_timer_minutes_left"] == 0
-    assert payload["zones"][0]["has_custom_weekly"] is False
 
     # Paint a custom week on the CURRENT day/slot and apply to all zones
     new_week = payload["zones"][0]["weekly_schedule"]
-    new_week[expected_day][expected_idx] = SLOT_3
+    new_week[expected_day][expected_idx] = "preset_2"
     await client.send_json(
         {
             "id": 2,
@@ -236,9 +249,8 @@ async def test_websocket_weekly_schedule_api(
     )
     save_resp = await client.receive_json()
     assert save_resp["success"] is True
-    assert all(z["has_custom_weekly"] for z in save_resp["result"]["zones"])
-    assert coordinator_before.zones[ZONE_1_ID].preset_mode == SLOT_3
-    assert coordinator_before.zones[ZONE_2_ID].preset_mode == SLOT_3
+    assert coordinator_before.zones[ZONE_1_ID].preset_mode == "preset_2"
+    assert coordinator_before.zones[ZONE_2_ID].preset_mode == "preset_2"
     assert entry.runtime_data is coordinator_before
     assert CONF_WEEKLY_SCHEDULE in entry.data[CONF_ZONES][0]
 
@@ -256,8 +268,8 @@ async def test_websocket_weekly_schedule_api(
     assert tog_resp["success"] is True
     assert coordinator_before.zones[ZONE_2_ID].zone_schedule_enabled is False
 
-    # Reject invalid payload (wrong slot length)
-    bad_week = {day: [SLOT_1] * 10 for day in WEEKDAYS}
+    # Reject invalid payload (wrong slot length and unknown preset id)
+    bad_week = {day: ["preset_1"] * 10 for day in WEEKDAYS}
     await client.send_json(
         {
             "id": 4,
@@ -269,3 +281,16 @@ async def test_websocket_weekly_schedule_api(
     )
     err_resp = await client.receive_json()
     assert err_resp["success"] is False
+
+    bad_preset_week = {day: ["nonexistent_preset"] * WEEKLY_SLOTS_PER_DAY for day in WEEKDAYS}
+    await client.send_json(
+        {
+            "id": 5,
+            "type": f"{DOMAIN}/set_schedule",
+            "entry_id": entry.entry_id,
+            "zone_id": ZONE_1_ID,
+            "weekly_schedule": bad_preset_week,
+        }
+    )
+    err_resp2 = await client.receive_json()
+    assert err_resp2["success"] is False

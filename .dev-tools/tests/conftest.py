@@ -34,30 +34,16 @@ from custom_components.smart_zone_heating.const import (
     CONF_POWER_GRACE_SECONDS,
     CONF_POWER_SENSOR,
     CONF_POWER_THRESHOLD_WATT,
+    CONF_PRESETS,
     CONF_SCHEDULE_ENABLED,
-    CONF_SLOT_1_ENABLED,
-    CONF_SLOT_1_NAME,
-    CONF_SLOT_1_START_TIME,
-    CONF_SLOT_2_ENABLED,
-    CONF_SLOT_2_NAME,
-    CONF_SLOT_2_START_TIME,
-    CONF_SLOT_3_ENABLED,
-    CONF_SLOT_3_NAME,
-    CONF_SLOT_3_START_TIME,
-    CONF_SLOT_4_ENABLED,
-    CONF_SLOT_4_NAME,
-    CONF_SLOT_4_START_TIME,
     CONF_SYSTEM_NAME,
     CONF_TARGET_TEMP,
     CONF_TEMP_AWAY,
     CONF_TEMP_SENSOR,
-    CONF_TEMP_SLOT_1,
-    CONF_TEMP_SLOT_2,
-    CONF_TEMP_SLOT_3,
-    CONF_TEMP_SLOT_4,
     CONF_USE_POWER_SENSOR,
     CONF_USE_SEPARATE_MANUAL_ZONE,
     CONF_VALVE_ENTITY,
+    CONF_WEEKLY_SCHEDULE,
     CONF_WINDOW_DELAY_MINUTES,
     CONF_WINDOW_ENABLED,
     CONF_WINDOW_SENSORS,
@@ -69,6 +55,7 @@ from custom_components.smart_zone_heating.const import (
     DOMAIN,
     NOTIFY_LEVEL_DEBUG,
 )
+from custom_components.smart_zone_heating.models import build_default_weekly_schedule
 
 HEATER_SWITCH = "input_boolean.stufa_relais"
 VALVE_ZONE_1 = "input_boolean.valvola_zona_1"
@@ -198,6 +185,16 @@ async def mock_hardware(hass: HomeAssistant) -> MockHardwareTracker:
 
 def build_default_entry_data(**overrides: Any) -> dict[str, Any]:
     """Return a complete 2-zone Smart Zone Heating configuration dictionary."""
+    presets = overrides.get(
+        CONF_PRESETS,
+        [
+            {"preset_id": "preset_1", "name": "Comfort", "temp": 20.5},
+            {"preset_id": "preset_2", "name": "Eco", "temp": 19.0},
+            {"preset_id": "preset_3", "name": "Notte", "temp": 18.0},
+        ],
+    )
+    preset_ids = [str(p["preset_id"]) for p in presets]
+    default_weekly = build_default_weekly_schedule(preset_ids)
     data: dict[str, Any] = {
         CONF_SYSTEM_NAME: "Riscaldamento Test",
         CONF_HEATER_ENTITY: HEATER_SWITCH,
@@ -206,18 +203,8 @@ def build_default_entry_data(**overrides: Any) -> dict[str, Any]:
         CONF_COLD_TOLERANCE: 0.3,
         CONF_HOT_TOLERANCE: 0.3,
         CONF_SCHEDULE_ENABLED: True,
-        CONF_SLOT_1_ENABLED: True,
-        CONF_SLOT_1_NAME: "Fascia 1",
-        CONF_SLOT_1_START_TIME: "07:00:00",
-        CONF_SLOT_2_ENABLED: True,
-        CONF_SLOT_2_NAME: "Fascia 2",
-        CONF_SLOT_2_START_TIME: "13:00:00",
-        CONF_SLOT_3_ENABLED: True,
-        CONF_SLOT_3_NAME: "Fascia 3",
-        CONF_SLOT_3_START_TIME: "18:00:00",
-        CONF_SLOT_4_ENABLED: True,
-        CONF_SLOT_4_NAME: "Fascia 4",
-        CONF_SLOT_4_START_TIME: "22:00:00",
+        CONF_PRESETS: presets,
+        CONF_TEMP_AWAY: 16.0,
         CONF_ZONE_COUNT: 2,
         CONF_ZONES: [
             {
@@ -225,40 +212,28 @@ def build_default_entry_data(**overrides: Any) -> dict[str, Any]:
                 CONF_ZONE_NAME: "Piano 1",
                 CONF_VALVE_ENTITY: VALVE_ZONE_1,
                 CONF_TEMP_SENSOR: TEMP_ZONE_1,
-                CONF_TEMP_SLOT_1: 20.5,
-                CONF_TEMP_SLOT_2: 20.5,
-                CONF_TEMP_SLOT_3: 21.0,
-                CONF_TEMP_SLOT_4: 18.0,
-                CONF_TEMP_AWAY: 16.0,
                 CONF_ZONE_SCHEDULE_ENABLED: True,
-                CONF_SLOT_1_ENABLED: True,
-                CONF_SLOT_2_ENABLED: True,
-                CONF_SLOT_3_ENABLED: True,
-                CONF_SLOT_4_ENABLED: True,
+                CONF_WEEKLY_SCHEDULE: {
+                    d: list(slots) for d, slots in default_weekly.items()
+                },
                 CONF_WINDOW_ENABLED: False,
                 CONF_WINDOW_SENSORS: [],
                 CONF_WINDOW_DELAY_MINUTES: 30,
-                CONF_TARGET_TEMP: 20.5,
+                CONF_TARGET_TEMP: float(presets[0]["temp"]),
             },
             {
                 CONF_ZONE_ID: ZONE_2_ID,
                 CONF_ZONE_NAME: "Piano 2",
                 CONF_VALVE_ENTITY: VALVE_ZONE_2,
                 CONF_TEMP_SENSOR: TEMP_ZONE_2,
-                CONF_TEMP_SLOT_1: 20.0,
-                CONF_TEMP_SLOT_2: 20.0,
-                CONF_TEMP_SLOT_3: 20.5,
-                CONF_TEMP_SLOT_4: 18.0,
-                CONF_TEMP_AWAY: 16.0,
                 CONF_ZONE_SCHEDULE_ENABLED: True,
-                CONF_SLOT_1_ENABLED: True,
-                CONF_SLOT_2_ENABLED: True,
-                CONF_SLOT_3_ENABLED: True,
-                CONF_SLOT_4_ENABLED: True,
+                CONF_WEEKLY_SCHEDULE: {
+                    d: list(slots) for d, slots in default_weekly.items()
+                },
                 CONF_WINDOW_ENABLED: False,
                 CONF_WINDOW_SENSORS: [],
                 CONF_WINDOW_DELAY_MINUTES: 30,
-                CONF_TARGET_TEMP: 20.0,
+                CONF_TARGET_TEMP: float(presets[0]["temp"]),
             },
         ],
         CONF_COOLDOWN_ENABLED: True,
@@ -286,4 +261,5 @@ def mock_config_entry() -> MockConfigEntry:
         title="Riscaldamento Test",
         data=build_default_entry_data(),
         entry_id="test_szh_entry_1",
+        version=3,
     )

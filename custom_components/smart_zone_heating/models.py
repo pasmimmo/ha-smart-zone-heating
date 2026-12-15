@@ -1,7 +1,7 @@
 """Data models and formatting helpers for Smart Zone Heating."""
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime, time, timedelta
 from typing import Any
 
@@ -9,8 +9,10 @@ from homeassistant.components.climate import PRESET_NONE
 from homeassistant.util import dt as dt_util
 
 from .const import (
+    CONF_PRESET_ID,
+    CONF_PRESET_NAME,
+    CONF_PRESET_TEMP,
     CONF_TARGET_TEMP,
-    CONF_TEMP_AWAY,
     CONF_TEMP_SENSOR,
     CONF_VALVE_ENTITY,
     CONF_WEEKLY_SCHEDULE,
@@ -20,16 +22,14 @@ from .const import (
     CONF_ZONE_ID,
     CONF_ZONE_NAME,
     CONF_ZONE_SCHEDULE_ENABLED,
-    DEFAULT_SLOT_TEMPS,
+    DEFAULT_PRESET_COUNT,
+    DEFAULT_PRESET_SPECS,
     DEFAULT_TEMP_AWAY,
     DEFAULT_WINDOW_DELAY_MINUTES,
     LOOKAHEAD_WINDOW_MINUTES,
+    MAX_PRESETS,
+    MIN_PRESETS,
     PRESET_AWAY,
-    SCHEDULE_SLOTS,
-    SLOT_1,
-    SLOT_ENABLE_KEYS,
-    SLOT_TEMP_KEYS,
-    VALID_WEEKLY_VALUES,
     WEEKDAYS,
     WEEKLY_PRESET_OFF,
     WEEKLY_SLOTS_PER_DAY,
@@ -37,6 +37,15 @@ from .const import (
 
 LOGBOOK_NAME = "SZH"
 NOTIFY_PREFIX = "[SZH]"
+RESERVED_PRESET_NAMES: frozenset[str] = frozenset(
+    {"away", "fuori casa", "off", "spento", "none", "nessuno"}
+)
+_HALF_HOUR_MINUTES = 30
+_MIN_TEMP_C = 5.0
+_MAX_TEMP_C = 35.0
+_DEFAULT_DAY_START_SLOT = 14
+_DEFAULT_DAY_END_SLOT = 44
+_MIN_DISTINCT_NIGHT_PRESETS = 2
 
 
 def parse_time(val: str | time | None, default_str: str) -> time:
@@ -57,71 +66,173 @@ def fmt_temp(val: float | None) -> str:
     return f"{val:g}"
 
 
-def read_slot_temp_from_cfg(zone_cfg: Mapping[str, Any], slot: str) -> float:
-    """Read fixed slot temperature for a zone."""
-    raw = zone_cfg.get(SLOT_TEMP_KEYS[slot])
-    return float(raw) if raw is not None else DEFAULT_SLOT_TEMPS[slot]
+def default_preset_spec_for_index(idx: int) -> dict[str, Any]:
+    """Return default preset dict (preset_id, name, temp) for a 1-based index."""
+    if 1 <= idx <= len(DEFAULT_PRESET_SPECS):
+        pid, name, temp = DEFAULT_PRESET_SPECS[idx - 1]
+        return {CONF_PRESET_ID: pid, CONF_PRESET_NAME: name, CONF_PRESET_TEMP: temp}
+    return {
+        CONF_PRESET_ID: f"preset_{idx}",
+        CONF_PRESET_NAME: f"Preset {idx}",
+        CONF_PRESET_TEMP: 20.0,
+    }
 
 
-def read_slot_enabled_from_cfg(cfg: Mapping[str, Any], slot: str) -> bool:
-    """Read slot enabled flag for a config or zone dictionary."""
-    return bool(cfg.get(SLOT_ENABLE_KEYS[slot], True))
+def build_default_presets(count: int = DEFAULT_PRESET_COUNT) -> list[dict[str, Any]]:
+    """Build ordered list of 1..10 default global presets."""
+    clamped = max(MIN_PRESETS, min(MAX_PRESETS, int(count)))
+    return [default_preset_spec_for_index(idx) for idx in range(1, clamped + 1)]
+
+
+def build_unique_preset_id(existing_ids: Collection[str]) -> str:
+    """Return the lowest available canonical preset_id (preset_N)."""
+    idx = 1
+    while f"preset_{idx}" in existing_ids:
+        idx += 1
+    return f"preset_{idx}"
+
+
+def preset_temp_map(presets: Sequence[Mapping[str, Any]]) -> dict[str, float]:
+    """Build {preset_id: temp} lookup from a global presets list."""
+    return {
+        str(p[CONF_PRESET_ID]): float(p[CONF_PRESET_TEMP])
+        for p in presets
+        if CONF_PRESET_ID in p and CONF_PRESET_TEMP in p
+    }
+
+
+def _normalize_single_preset(
+    raw_item: Any,
+    idx: int,
+    seen_ids: set[str],
+    seen_names: set[str],
+) -> dict[str, Any] | None:
+    """Normalize one raw preset mapping, enforcing unique id/name and clamped temp."""
+    if not isinstance(raw_item, Mapping):
+        return None
+    raw_id = str(raw_item.get(CONF_PRESET_ID, "") or "").strip().lower()
+    if not raw_id or raw_id in seen_ids or raw_id in RESERVED_PRESET_NAMES:
+        raw_id = build_unique_preset_id(seen_ids)
+    seen_ids.add(raw_id)
+
+    raw_name = str(raw_item.get(CONF_PRESET_NAME, "") or "").strip()
+    if not raw_name or raw_name.lower() in RESERVED_PRESET_NAMES:
+        raw_name = f"Preset {idx}"
+    if raw_name.lower() in seen_names:
+        raw_name = f"{raw_name} ({idx})"
+    seen_names.add(raw_name.lower())
+
+    try:
+        temp = round(float(raw_item.get(CONF_PRESET_TEMP, 20.0)), 1)
+    except (ValueError, TypeError):
+        temp = 20.0
+    temp = max(_MIN_TEMP_C, min(_MAX_TEMP_C, temp))
+    return {
+        CONF_PRESET_ID: raw_id,
+        CONF_PRESET_NAME: raw_name,
+        CONF_PRESET_TEMP: temp,
+    }
+
+
+def normalize_presets(raw_presets: Any) -> list[dict[str, Any]]:
+    """Normalize and bound raw global presets into 1..10 valid entries."""
+    if not isinstance(raw_presets, list) or not raw_presets:
+        return build_default_presets()
+
+    normalized: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    seen_names: set[str] = set()
+    for item in raw_presets[:MAX_PRESETS]:
+        entry = _normalize_single_preset(
+            item, len(normalized) + 1, seen_ids, seen_names
+        )
+        if entry is not None:
+            normalized.append(entry)
+    return normalized or build_default_presets()
 
 
 def slot_index_for_datetime(dt: datetime) -> tuple[str, int]:
     """Return (weekday_key, 30-min index 0..47) for a local datetime."""
     day_key = WEEKDAYS[dt.weekday()]
-    slot_idx = dt.hour * 2 + (1 if dt.minute >= 30 else 0)
+    slot_idx = dt.hour * 2 + (1 if dt.minute >= _HALF_HOUR_MINUTES else 0)
     return day_key, slot_idx
 
 
-def _normalize_weekly_cell(raw_val: Any, fallback: str) -> str:
-    """Normalize a single weekly schedule cell into a canonical slot, away, or off key."""
+def _normalize_weekly_cell(
+    raw_val: Any, valid_preset_ids: Collection[str], fallback: str
+) -> str:
+    """Normalize a single weekly schedule cell into a valid preset_id, away, or off key."""
     if not isinstance(raw_val, str):
         return fallback
     cleaned = raw_val.strip().lower()
-    return cleaned if cleaned in VALID_WEEKLY_VALUES else fallback
+    if cleaned in (PRESET_AWAY, WEEKLY_PRESET_OFF) or cleaned in valid_preset_ids:
+        return cleaned
+    return fallback
 
 
 def normalize_weekly_schedule(
-    raw: Any, fallback: str = SLOT_1
+    raw: Any,
+    valid_preset_ids: Sequence[str],
+    fallback: str | None = None,
 ) -> dict[str, list[str]] | None:
     """Validate and normalize a 7x48 weekly schedule mapping, or return None if unset."""
     if not isinstance(raw, Mapping) or not raw:
         return None
+    valid_set = set(valid_preset_ids)
+    effective_fallback = fallback or (
+        valid_preset_ids[0] if valid_preset_ids else WEEKLY_PRESET_OFF
+    )
     normalized: dict[str, list[str]] = {}
     for day in WEEKDAYS:
         raw_day = raw.get(day)
         if not isinstance(raw_day, list) or len(raw_day) != WEEKLY_SLOTS_PER_DAY:
             padded = list(raw_day) if isinstance(raw_day, list) else []
-            padded = (padded + [fallback] * WEEKLY_SLOTS_PER_DAY)[:WEEKLY_SLOTS_PER_DAY]
-            normalized[day] = [_normalize_weekly_cell(val, fallback) for val in padded]
+            padded = (padded + [effective_fallback] * WEEKLY_SLOTS_PER_DAY)[
+                :WEEKLY_SLOTS_PER_DAY
+            ]
         else:
-            normalized[day] = [_normalize_weekly_cell(val, fallback) for val in raw_day]
+            padded = raw_day
+        normalized[day] = [
+            _normalize_weekly_cell(val, valid_set, effective_fallback) for val in padded
+        ]
     return normalized
 
 
-def build_weekly_schedule_from_slots(
-    slot_times: Mapping[str, time],
-    slots_enabled: Mapping[str, bool],
+def build_default_weekly_schedule(
+    preset_ids: Sequence[str],
 ) -> dict[str, list[str]]:
-    """Build an initial 7x48 weekly matrix mirroring the active daily slot start times."""
-    candidates: list[tuple[int, str]] = [
-        (t.hour * 2 + (1 if t.minute >= 30 else 0), slot)
-        for slot in SCHEDULE_SLOTS
-        if slots_enabled.get(slot, True)
-        and (t := slot_times.get(slot)) is not None
+    """Build a sensible default 7x48 weekly schedule (07:00-22:00 first preset, else last/first)."""
+    if not preset_ids:
+        empty_day = [WEEKLY_PRESET_OFF] * WEEKLY_SLOTS_PER_DAY
+        return {day: list(empty_day) for day in WEEKDAYS}
+    day_preset = preset_ids[0]
+    night_preset = (
+        preset_ids[-1]
+        if len(preset_ids) >= _MIN_DISTINCT_NIGHT_PRESETS
+        else preset_ids[0]
+    )
+    day_pattern = [
+        day_preset
+        if _DEFAULT_DAY_START_SLOT <= idx < _DEFAULT_DAY_END_SLOT
+        else night_preset
+        for idx in range(WEEKLY_SLOTS_PER_DAY)
     ]
-    if not candidates:
-        base_day = [WEEKLY_PRESET_OFF] * WEEKLY_SLOTS_PER_DAY
-        return {day: list(base_day) for day in WEEKDAYS}
-
-    candidates.sort(key=lambda item: item[0])
-    day_pattern: list[str] = []
-    for idx in range(WEEKLY_SLOTS_PER_DAY):
-        passed = [slot for start_idx, slot in candidates if start_idx <= idx]
-        day_pattern.append(passed[-1] if passed else candidates[-1][1])
     return {day: list(day_pattern) for day in WEEKDAYS}
+
+
+def remap_invalid_presets_to_off(
+    weekly_schedule: Mapping[str, list[str]],
+    valid_preset_ids: Collection[str],
+) -> dict[str, list[str]]:
+    """Replace any cell referencing a deleted preset with WEEKLY_PRESET_OFF."""
+    valid_set = set(valid_preset_ids) | {PRESET_AWAY, WEEKLY_PRESET_OFF}
+    return {
+        day: [
+            cell if cell in valid_set else WEEKLY_PRESET_OFF
+            for cell in weekly_schedule.get(day, [WEEKLY_PRESET_OFF] * WEEKLY_SLOTS_PER_DAY)
+        ]
+        for day in WEEKDAYS
+    }
 
 
 def should_start_heating(
@@ -140,52 +251,35 @@ def resolve_effective_weekly_cell(
     weekly_schedule: Mapping[str, list[str]],
     day_key: str,
     slot_idx: int,
-    is_slot_enabled_fn: Callable[[str], bool],
+    valid_preset_ids: Collection[str],
 ) -> str | None:
-    """Resolve effective slot/away/off value for (day_key, slot_idx) with backward lookup."""
+    """Resolve effective preset/away/off value for (day_key, slot_idx) with backward lookup."""
     day_pos = WEEKDAYS.index(day_key)
     total_week_slots = len(WEEKDAYS) * WEEKLY_SLOTS_PER_DAY
     current_flat = day_pos * WEEKLY_SLOTS_PER_DAY + slot_idx
+    valid_set = set(valid_preset_ids) | {PRESET_AWAY, WEEKLY_PRESET_OFF}
     for offset in range(total_week_slots):
         pos = (current_flat - offset) % total_week_slots
         d_key = WEEKDAYS[pos // WEEKLY_SLOTS_PER_DAY]
         s_idx = pos % WEEKLY_SLOTS_PER_DAY
         candidate = weekly_schedule[d_key][s_idx]
-        if candidate in (PRESET_AWAY, WEEKLY_PRESET_OFF):
-            return candidate
-        if candidate in SCHEDULE_SLOTS and is_slot_enabled_fn(candidate):
+        if candidate in valid_set:
             return candidate
     return None
 
 
-def _resolve_weekly_cell_temp(
-    zone: ZoneRuntimeState,
-    weekly_schedule: Mapping[str, list[str]],
-    day_key: str,
-    slot_idx: int,
-    is_slot_enabled_fn: Callable[[str], bool],
-) -> tuple[bool, float]:
-    """Resolve (is_off, target_temp) for one 30-minute weekly cell."""
-    cell_key = resolve_effective_weekly_cell(
-        weekly_schedule, day_key, slot_idx, is_slot_enabled_fn
-    )
-    if cell_key in (None, WEEKLY_PRESET_OFF):
-        return True, 0.0
-    if cell_key == PRESET_AWAY:
-        return False, zone.temp_away
-    return False, zone.slot_temps.get(cell_key, zone.target_temp)
-
-
-def _resolve_weekly_lookahead_next_hour(
+def resolve_lookahead_next_hour(
     zone: ZoneRuntimeState,
     now_local: datetime,
-    is_slot_enabled_fn: Callable[[str], bool],
-    window: timedelta,
+    preset_temps: Mapping[str, float],
+    temp_away: float,
 ) -> tuple[bool, float | None]:
-    """Inspect the next 2 weekly cells within window returning (next_is_off, min_temp)."""
-    if zone.weekly_schedule is None:
-        return False, None
-    _, cur_idx = slot_index_for_datetime(now_local)
+    """Inspect upcoming preset changes within the next 60 minutes returning (next_is_off, min_temp)."""
+    window = timedelta(minutes=LOOKAHEAD_WINDOW_MINUTES)
+    cur_day, cur_idx = slot_index_for_datetime(now_local)
+    cur_cell = resolve_effective_weekly_cell(
+        zone.weekly_schedule, cur_day, cur_idx, preset_temps
+    )
     day_start = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
     weekly_temps: list[float] = []
     for step in (1, 2):
@@ -193,55 +287,20 @@ def _resolve_weekly_lookahead_next_hour(
         if (boundary - now_local) > window:
             continue
         b_day, b_idx = slot_index_for_datetime(boundary)
-        is_off, cell_temp = _resolve_weekly_cell_temp(
-            zone, zone.weekly_schedule, b_day, b_idx, is_slot_enabled_fn
+        b_cell = resolve_effective_weekly_cell(
+            zone.weekly_schedule, b_day, b_idx, preset_temps
         )
-        if is_off:
+        if b_cell == cur_cell:
+            continue
+        if b_cell in (None, WEEKLY_PRESET_OFF):
             return True, None
+        cell_temp = (
+            temp_away
+            if b_cell == PRESET_AWAY
+            else preset_temps.get(b_cell, zone.target_temp)
+        )
         weekly_temps.append(cell_temp)
     return False, (min(weekly_temps) if weekly_temps else None)
-
-
-def _resolve_slots_lookahead_next_hour(
-    zone: ZoneRuntimeState,
-    now_local: datetime,
-    slot_times: Mapping[str, time],
-    enabled_slots: list[str],
-    window: timedelta,
-) -> tuple[bool, float | None]:
-    """Inspect 4-slot base transitions within window returning (False, min_temp)."""
-    if not enabled_slots:
-        return False, None
-    today_date = now_local.date()
-    slot_temps_soon: list[float] = []
-    for slot in enabled_slots:
-        start_t = slot_times.get(slot)
-        if start_t is None:
-            continue
-        candidate = datetime.combine(today_date, start_t, tzinfo=now_local.tzinfo)
-        if candidate <= now_local:
-            candidate += timedelta(days=1)
-        if timedelta(0) < (candidate - now_local) <= window:
-            slot_temps_soon.append(zone.slot_temps.get(slot, zone.target_temp))
-    return False, (min(slot_temps_soon) if slot_temps_soon else None)
-
-
-def resolve_lookahead_next_hour(
-    zone: ZoneRuntimeState,
-    now_local: datetime,
-    is_slot_enabled_fn: Callable[[str], bool],
-    slot_times: Mapping[str, time],
-    enabled_slots: list[str],
-) -> tuple[bool, float | None]:
-    """Inspect the next 60 minutes (next 2 cells or upcoming slot) returning (next_is_off, min_temp)."""
-    window = timedelta(minutes=LOOKAHEAD_WINDOW_MINUTES)
-    if zone.weekly_schedule is not None:
-        return _resolve_weekly_lookahead_next_hour(
-            zone, now_local, is_slot_enabled_fn, window
-        )
-    return _resolve_slots_lookahead_next_hour(
-        zone, now_local, slot_times, enabled_slots, window
-    )
 
 
 def should_skip_by_lookahead(
@@ -270,26 +329,37 @@ def should_skip_by_lookahead(
 class ZoneRuntimeState:
     """Holds runtime state for a single heating zone."""
 
-    def __init__(self, zone_cfg: dict[str, Any], initial_enabled: bool = True) -> None:
+    def __init__(
+        self,
+        zone_cfg: Mapping[str, Any],
+        initial_enabled: bool = True,
+        preset_temps: Mapping[str, float] | None = None,
+        temp_away: float = DEFAULT_TEMP_AWAY,
+    ) -> None:
         self.zone_id: str = zone_cfg[CONF_ZONE_ID]
         self.name: str = zone_cfg[CONF_ZONE_NAME]
         self.valve_entity: str = zone_cfg[CONF_VALVE_ENTITY]
         self.temp_sensor: str = zone_cfg[CONF_TEMP_SENSOR]
 
-        self.slot_temps: dict[str, float] = {
-            slot: read_slot_temp_from_cfg(zone_cfg, slot) for slot in SCHEDULE_SLOTS
-        }
-        self.temp_away: float = float(zone_cfg.get(CONF_TEMP_AWAY, DEFAULT_TEMP_AWAY))
+        self.preset_temps: dict[str, float] = (
+            dict(preset_temps)
+            if preset_temps
+            else preset_temp_map(build_default_presets())
+        )
+        self.temp_away: float = float(temp_away)
 
         self.zone_schedule_enabled: bool = bool(
             zone_cfg.get(CONF_ZONE_SCHEDULE_ENABLED, True)
         )
-        self.slots_enabled: dict[str, bool] = {
-            slot: read_slot_enabled_from_cfg(zone_cfg, slot)
-            for slot in SCHEDULE_SLOTS
-        }
-        self.weekly_schedule: dict[str, list[str]] | None = normalize_weekly_schedule(
-            zone_cfg.get(CONF_WEEKLY_SCHEDULE)
+        preset_ids = list(self.preset_temps)
+        first_preset = preset_ids[0] if preset_ids else WEEKLY_PRESET_OFF
+        self.weekly_schedule: dict[str, list[str]] = (
+            normalize_weekly_schedule(
+                zone_cfg.get(CONF_WEEKLY_SCHEDULE),
+                preset_ids,
+                fallback=first_preset,
+            )
+            or build_default_weekly_schedule(preset_ids)
         )
         self.schedule_paused_hvac: bool = False
 
@@ -302,9 +372,12 @@ class ZoneRuntimeState:
             1, int(zone_cfg.get(CONF_WINDOW_DELAY_MINUTES, DEFAULT_WINDOW_DELAY_MINUTES))
         )
 
-        self.preset_mode: str = SLOT_1
+        self.preset_mode: str = first_preset
         self.target_temp: float = float(
-            zone_cfg.get(CONF_TARGET_TEMP, self.slot_temps[SLOT_1])
+            zone_cfg.get(
+                CONF_TARGET_TEMP,
+                self.preset_temps.get(first_preset, 20.0),
+            )
         )
         self.last_scheduled_period: str | None = None
         self.hvac_mode_enabled: bool = initial_enabled
@@ -323,25 +396,21 @@ class ZoneRuntimeState:
         self.window_timer_until: datetime | None = None
         self.window_binary_sensor_entity_id: str | None = None
 
-    def is_slot_enabled(self, slot: str) -> bool:
-        """Return True if the given schedule slot is enabled for this zone."""
-        return self.slots_enabled.get(slot, True)
-
     def get_preset_temp(self, preset: str) -> float | None:
         """Return fixed target temperature for a canonical preset, or None for temporary/none."""
         if preset == PRESET_AWAY:
             return self.temp_away
-        return self.slot_temps.get(preset)
+        return self.preset_temps.get(preset)
 
     def apply_preset(self, preset: str) -> None:
-        """Apply preset mode and update target_temp to the fixed preset temperature."""
+        """Apply preset mode and update target_temp to the fixed global preset temperature."""
         self.preset_mode = preset
         if preset == PRESET_NONE:
             return
         if (fixed_temp := self.get_preset_temp(preset)) is not None:
             self.target_temp = fixed_temp
 
-    def _update_hardware_fields(self, zone_cfg: dict[str, Any]) -> None:
+    def _update_hardware_fields(self, zone_cfg: Mapping[str, Any]) -> None:
         """Refresh zone identity, valve entity, and temperature sensor."""
         if (raw_name := zone_cfg.get(CONF_ZONE_NAME)) is not None and str(raw_name).strip():
             self.name = str(raw_name).strip()
@@ -350,25 +419,28 @@ class ZoneRuntimeState:
         if (raw_sensor := zone_cfg.get(CONF_TEMP_SENSOR)) is not None and raw_sensor:
             self.temp_sensor = str(raw_sensor)
 
-    def _update_schedule_fields(self, zone_cfg: dict[str, Any]) -> None:
-        """Refresh zone 4-slot temperatures, enable flags, and away temp."""
-        for slot in SCHEDULE_SLOTS:
-            if SLOT_TEMP_KEYS[slot] in zone_cfg:
-                self.slot_temps[slot] = read_slot_temp_from_cfg(zone_cfg, slot)
-            if SLOT_ENABLE_KEYS[slot] in zone_cfg:
-                self.slots_enabled[slot] = read_slot_enabled_from_cfg(zone_cfg, slot)
-
-        if CONF_TEMP_AWAY in zone_cfg:
-            self.temp_away = float(zone_cfg[CONF_TEMP_AWAY])
+    def _update_schedule_fields(self, zone_cfg: Mapping[str, Any]) -> None:
+        """Refresh per-zone schedule flag and weekly schedule matrix."""
         self.zone_schedule_enabled = bool(
             zone_cfg.get(CONF_ZONE_SCHEDULE_ENABLED, self.zone_schedule_enabled)
         )
+        preset_ids = list(self.preset_temps)
+        first_preset = preset_ids[0] if preset_ids else WEEKLY_PRESET_OFF
         if CONF_WEEKLY_SCHEDULE in zone_cfg:
-            self.weekly_schedule = normalize_weekly_schedule(
-                zone_cfg.get(CONF_WEEKLY_SCHEDULE)
+            self.weekly_schedule = (
+                normalize_weekly_schedule(
+                    zone_cfg.get(CONF_WEEKLY_SCHEDULE),
+                    preset_ids,
+                    fallback=first_preset,
+                )
+                or build_default_weekly_schedule(preset_ids)
+            )
+        else:
+            self.weekly_schedule = remap_invalid_presets_to_off(
+                self.weekly_schedule, preset_ids
             )
 
-    def _update_window_fields(self, zone_cfg: dict[str, Any]) -> None:
+    def _update_window_fields(self, zone_cfg: Mapping[str, Any]) -> None:
         """Refresh zone window sensor group settings."""
         if CONF_WINDOW_SENSORS in zone_cfg:
             self.window_sensors = [
@@ -379,8 +451,34 @@ class ZoneRuntimeState:
         if CONF_WINDOW_DELAY_MINUTES in zone_cfg:
             self.window_delay_minutes = max(1, int(zone_cfg[CONF_WINDOW_DELAY_MINUTES]))
 
-    def update_from_config(self, zone_cfg: dict[str, Any]) -> None:
+    def sync_global_presets(
+        self,
+        preset_temps: Mapping[str, float],
+        temp_away: float,
+    ) -> None:
+        """Sync zone reference temperatures and cleanup deleted presets from weekly schedule."""
+        self.preset_temps = dict(preset_temps)
+        self.temp_away = float(temp_away)
+        self.weekly_schedule = remap_invalid_presets_to_off(
+            self.weekly_schedule, self.preset_temps
+        )
+        if self.preset_mode != PRESET_NONE:
+            if (fixed_temp := self.get_preset_temp(self.preset_mode)) is not None:
+                self.target_temp = fixed_temp
+            else:
+                self.last_scheduled_period = None
+
+    def update_from_config(
+        self,
+        zone_cfg: Mapping[str, Any],
+        preset_temps: Mapping[str, float] | None = None,
+        temp_away: float | None = None,
+    ) -> None:
         """Refresh zone settings from updated OptionsFlow configuration."""
+        if preset_temps is not None:
+            self.preset_temps = dict(preset_temps)
+        if temp_away is not None:
+            self.temp_away = float(temp_away)
         self._update_hardware_fields(zone_cfg)
         self._update_schedule_fields(zone_cfg)
         self._update_window_fields(zone_cfg)
@@ -403,40 +501,38 @@ class ZoneRuntimeState:
 
     def to_config_dict(self) -> dict[str, Any]:
         """Serialize persistent configuration fields for this zone."""
-        result: dict[str, Any] = {
+        return {
             CONF_ZONE_ID: self.zone_id,
             CONF_ZONE_NAME: self.name,
             CONF_VALVE_ENTITY: self.valve_entity,
             CONF_TEMP_SENSOR: self.temp_sensor,
-            CONF_TEMP_AWAY: self.temp_away,
             CONF_ZONE_SCHEDULE_ENABLED: self.zone_schedule_enabled,
+            CONF_WEEKLY_SCHEDULE: {
+                day: list(slots) for day, slots in self.weekly_schedule.items()
+            },
             CONF_WINDOW_ENABLED: self.window_enabled,
             CONF_WINDOW_SENSORS: list(self.window_sensors),
             CONF_WINDOW_DELAY_MINUTES: self.window_delay_minutes,
             CONF_TARGET_TEMP: self.target_temp,
         }
-        for slot in SCHEDULE_SLOTS:
-            result[SLOT_TEMP_KEYS[slot]] = self.slot_temps[slot]
-            result[SLOT_ENABLE_KEYS[slot]] = self.slots_enabled.get(slot, True)
-        if self.weekly_schedule is not None:
-            result[CONF_WEEKLY_SCHEDULE] = {
-                day: list(slots) for day, slots in self.weekly_schedule.items()
-            }
-        return result
 
 
 __all__ = [
     "LOGBOOK_NAME",
     "NOTIFY_PREFIX",
     "PRESET_NONE",
-    "SCHEDULE_SLOTS",
+    "RESERVED_PRESET_NAMES",
     "ZoneRuntimeState",
-    "build_weekly_schedule_from_slots",
+    "build_default_presets",
+    "build_default_weekly_schedule",
+    "build_unique_preset_id",
+    "default_preset_spec_for_index",
     "fmt_temp",
+    "normalize_presets",
     "normalize_weekly_schedule",
     "parse_time",
-    "read_slot_enabled_from_cfg",
-    "read_slot_temp_from_cfg",
+    "preset_temp_map",
+    "remap_invalid_presets_to_off",
     "resolve_effective_weekly_cell",
     "resolve_lookahead_next_hour",
     "should_skip_by_lookahead",

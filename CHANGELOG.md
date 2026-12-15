@@ -4,11 +4,24 @@ All notable changes to **Smart Zone Heating** are documented in this file.
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-15
+
 ### Added
+- **Global Dynamic Presets (`1..10`) (`const.py`, `models.py`, `coordinator.py`, `config_flow.py`, `websocket_api.py`, Frontend)**:
+  - Replaced fixed 4 per-zone schedule slots (`slot_1..4`) with **1 to 10 globally shared Presets** (`preset_id`, `name`, `temp`) and a shared global **Away** setpoint (`temp_away`).
+  - Added Setup Wizard Step 1 `preset_count` (`1..10`) + Step 1b (`async_step_preset`) and simplified Step 2 (`async_step_zone`) without redundant per-floor preset temperatures.
+  - Added Gear Menu Section 1 submenu (`general_settings` -> `system_settings` + `presets_select`) supporting live preset editing (`preset_config`), dynamic creation up to 10 (`preset_add`), and removal down to 1 (`preset_remove`) with automatic calendar cell cleanup to `off`.
+  - Updated WebSocket payload (`presets`, `temp_away`) with dynamic 10-color palette styling and updated `<szh-schedule-editor>` / `<szh-overview-view>` to render dynamic global presets cleanly without `"fasce"` terminology.
+- **Automatic ConfigEntry Migration (`VERSION = 3`) (`migration.py`, `__init__.py`)**:
+  - Automatically converts `v1.x` and `v2.0.x` configs into `v2.1.0` global presets (`1..10`), preserving distinct per-floor slot temperatures as separate labeled global presets when needed and synthesizing explicit `7×48` weekly timetables.
 - **CI Test Coverage & SonarCloud CI-Based Analysis (`sonar.yml`, `sonar-project.properties`)**:
   - Added `.github/workflows/sonar.yml` executing the full `pytest` suite (`Python 3.14.10` / `pytest-homeassistant==2026.12.2`) with `pytest-cov` (`coverage.xml`) on every `develop`/`main` push and Pull Request before uploading coverage and analysis to SonarCloud.
   - Added `pytest-cov` into `.dev-tools/Dockerfile.test` and `.dev-tools/docker-compose.test.yml` so local `test-runner` runs display per-module coverage metrics directly.
   - Replaced `.sonarcloud.properties` with `sonar-project.properties` configured for `sonar.python.coverage.reportPaths=coverage.xml`, `sonar.coverage.exclusions=custom_components/smart_zone_heating/frontend/**` (keeping JS static/XSS analysis active while measuring Python backend test coverage cleanly), and targeted `python:S7503` exclusions for the 6 mandatory Home Assistant Core async entry points.
+
+### Fixed
+- **Coordinator Reload After Active Preset Removal (`coordinator.py`)**:
+  - Initialized `_listeners`, `_unsub_*`, `_unsub_window_timers`, `_evaluating`, and `_eval_pending` before `_init_zones()` in `SmartZoneHeatingCoordinator.__init__`, preventing an `AttributeError` on startup/reload when deleting a preset assigned to the current weekly slot remaps that slot to `off`.
 
 ## [2.0.0] - 2026-12-15
 

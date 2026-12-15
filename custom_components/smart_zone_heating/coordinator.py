@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from datetime import datetime, time, timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -36,8 +36,12 @@ from .const import (
     CONF_POWER_GRACE_SECONDS,
     CONF_POWER_SENSOR,
     CONF_POWER_THRESHOLD_WATT,
+    CONF_PRESET_ID,
+    CONF_PRESET_NAME,
+    CONF_PRESETS,
     CONF_SCHEDULE_ENABLED,
     CONF_SYSTEM_NAME,
+    CONF_TEMP_AWAY,
     CONF_USE_POWER_SENSOR,
     CONF_USE_SEPARATE_MANUAL_ZONE,
     CONF_ZONES,
@@ -51,18 +55,13 @@ from .const import (
     DEFAULT_NOTIFY_WARNING_REPEAT_MINUTES,
     DEFAULT_POWER_GRACE_SECONDS,
     DEFAULT_POWER_THRESHOLD_WATT,
-    DEFAULT_SLOT_NAMES,
-    DEFAULT_SLOT_TIMES,
+    DEFAULT_TEMP_AWAY,
     DOMAIN,
     INTEGRATION_VERSION,
     NOTIFY_LEVEL_DEBUG,
     NOTIFY_LEVEL_INFO,
     NOTIFY_LEVEL_WARNING,
     PRESET_AWAY,
-    SCHEDULE_SLOTS,
-    SLOT_1,
-    SLOT_NAME_KEYS,
-    SLOT_TIME_KEYS,
     STATE_DISABLED,
     STATE_IDLE,
     WEEKLY_PRESET_OFF,
@@ -75,11 +74,12 @@ from .models import (
     NOTIFY_PREFIX,
     PRESET_NONE,
     ZoneRuntimeState,
-    build_weekly_schedule_from_slots,
+    build_default_presets,
+    build_default_weekly_schedule,
     fmt_temp,
+    normalize_presets,
     normalize_weekly_schedule,
-    parse_time,
-    read_slot_enabled_from_cfg,
+    preset_temp_map,
     resolve_effective_weekly_cell,
     resolve_lookahead_next_hour,
     should_skip_by_lookahead,
@@ -134,28 +134,45 @@ class SmartZoneHeatingCoordinator:
         self.system_state: str = STATE_IDLE
 
         self.schedule_enabled: bool = bool(data.get(CONF_SCHEDULE_ENABLED, True))
-        self.slots_enabled: dict[str, bool] = {}
-        self.slot_names: dict[str, str] = {}
-        self.slot_start_times: dict[str, time] = {}
+        self.presets: list[dict[str, Any]] = []
+        self.preset_temps: dict[str, float] = {}
+        self.preset_names: dict[str, str] = {}
+        self.temp_away: float = DEFAULT_TEMP_AWAY
         self._load_schedule_settings(data)
         self.global_away_mode: bool = False
 
         self.zones: dict[str, ZoneRuntimeState] = {}
+        self._listeners: list[Callable[[], None]] = []
+        self._unsub_state_listener: Callable[[], None] | None = None
+        self._unsub_cooldown_timer: Callable[[], None] | None = None
+        self._unsub_grace_timer: Callable[[], None] | None = None
+        self._unsub_startup_grace: Callable[[], None] | None = None
+        self._unsub_unavail_confirm: Callable[[], None] | None = None
+        self._unsub_periodic_tick: Callable[[], None] | None = None
+        self._unsub_window_timers: dict[str, Callable[[], None]] = {}
+        self._evaluating: bool = False
+        self._eval_pending: bool = False
+
         self._init_zones(data)
         self._init_runtime_tracking(data)
 
     def _init_zones(self, data: Mapping[str, Any]) -> None:
         """Build ZoneRuntimeState objects from configuration."""
         for z_cfg in data.get(CONF_ZONES, []):
-            z = ZoneRuntimeState(z_cfg, initial_enabled=self.master_enabled)
-            initial_slot = self.get_current_schedule_preset_for_zone(z)
+            z = ZoneRuntimeState(
+                z_cfg,
+                initial_enabled=self.master_enabled,
+                preset_temps=self.preset_temps,
+                temp_away=self.temp_away,
+            )
+            initial_preset = self.get_current_schedule_preset_for_zone(z)
             if (
                 self.schedule_enabled
                 and z.zone_schedule_enabled
-                and initial_slot is not None
+                and initial_preset is not None
             ):
-                self._apply_schedule_target_to_zone(z, initial_slot)
-                z.last_scheduled_period = initial_slot
+                self._apply_schedule_target_to_zone(z, initial_preset)
+                z.last_scheduled_period = initial_preset
             self.zones[z.zone_id] = z
 
     def _init_runtime_tracking(self, data: Mapping[str, Any]) -> None:
@@ -200,17 +217,6 @@ class SmartZoneHeatingCoordinator:
         self._last_trigger_context: Context | None = None
         self.current_eval_context: Context | None = None
 
-        self._listeners: list[Callable[[], None]] = []
-        self._unsub_state_listener: Callable[[], None] | None = None
-        self._unsub_cooldown_timer: Callable[[], None] | None = None
-        self._unsub_grace_timer: Callable[[], None] | None = None
-        self._unsub_startup_grace: Callable[[], None] | None = None
-        self._unsub_unavail_confirm: Callable[[], None] | None = None
-        self._unsub_periodic_tick: Callable[[], None] | None = None
-        self._unsub_window_timers: dict[str, Callable[[], None]] = {}
-        self._evaluating: bool = False
-        self._eval_pending: bool = False
-
     def _load_general_and_notification_settings(self, data: Mapping[str, Any]) -> None:
         """Load system name, cold/hot tolerances, and notification settings from configuration."""
         if raw_name := str(data.get(CONF_SYSTEM_NAME, "") or "").strip():
@@ -253,15 +259,20 @@ class SmartZoneHeatingCoordinator:
         )
 
     def _load_schedule_settings(self, data: Mapping[str, Any]) -> None:
-        """Load global 4-slot schedule flags, custom names, and start times from configuration."""
+        """Load global schedule flag, dynamic presets (1..10), and global Away temperature."""
         self.schedule_enabled = bool(data.get(CONF_SCHEDULE_ENABLED, True))
-        for slot in SCHEDULE_SLOTS:
-            self.slots_enabled[slot] = read_slot_enabled_from_cfg(data, slot)
-            raw_name = str(data.get(SLOT_NAME_KEYS[slot], "") or "").strip()
-            self.slot_names[slot] = raw_name or DEFAULT_SLOT_NAMES[slot]
-            self.slot_start_times[slot] = parse_time(
-                data.get(SLOT_TIME_KEYS[slot]), DEFAULT_SLOT_TIMES[slot]
-            )
+        raw_presets = data.get(CONF_PRESETS)
+        self.presets = (
+            normalize_presets(raw_presets)
+            if raw_presets is not None
+            else build_default_presets()
+        )
+        self.preset_temps = preset_temp_map(self.presets)
+        self.preset_names = {
+            str(preset[CONF_PRESET_ID]): str(preset[CONF_PRESET_NAME])
+            for preset in self.presets
+        }
+        self.temp_away = float(data.get(CONF_TEMP_AWAY, DEFAULT_TEMP_AWAY))
 
     def _load_advanced_settings(self, data: Mapping[str, Any]) -> None:
         """Load heater, exclusive control, cooldown, power threshold, and manual safety settings from config."""
@@ -306,6 +317,28 @@ class SmartZoneHeatingCoordinator:
                 else (self.cooldown_zone_id or first_zone_id)
             )
 
+    def _sync_zones_from_options(self, data: Mapping[str, Any]) -> None:
+        """Synchronize zone runtime state and preset fallbacks after options updates."""
+        zones_cfg_by_id = {
+            z_cfg["zone_id"]: z_cfg
+            for z_cfg in data.get(CONF_ZONES, [])
+            if isinstance(z_cfg, Mapping) and "zone_id" in z_cfg
+        }
+        valid_modes = (*self.preset_ids, PRESET_AWAY, PRESET_NONE)
+        for zone_id, zone in self.zones.items():
+            if zone_id in zones_cfg_by_id:
+                zone.update_from_config(
+                    dict(zones_cfg_by_id[zone_id]),
+                    preset_temps=self.preset_temps,
+                    temp_away=self.temp_away,
+                )
+            else:
+                zone.sync_global_presets(self.preset_temps, self.temp_away)
+            if zone.preset_mode not in valid_modes:
+                zone.last_scheduled_period = None
+                if not (self.schedule_enabled and zone.zone_schedule_enabled):
+                    zone.apply_preset(self.default_preset_id)
+
     @callback
     def apply_options_in_place(self, data: Mapping[str, Any]) -> None:
         """Immediately apply updated OptionsFlow settings to the running coordinator."""
@@ -318,18 +351,7 @@ class SmartZoneHeatingCoordinator:
             self.current_power_watt = None
             self.manual_safety_active = False
             self._was_manual_safety_active = False
-        zones_cfg_by_id = {
-            z_cfg["zone_id"]: z_cfg
-            for z_cfg in data.get(CONF_ZONES, [])
-            if isinstance(z_cfg, Mapping) and "zone_id" in z_cfg
-        }
-        for zone_id, zone in self.zones.items():
-            if zone_id in zones_cfg_by_id:
-                zone.update_from_config(dict(zones_cfg_by_id[zone_id]))
-                if zone.last_scheduled_period and not self.is_slot_enabled_for_zone(
-                    zone.last_scheduled_period, zone
-                ):
-                    zone.last_scheduled_period = None
+        self._sync_zones_from_options(data)
         if not self._is_stopping and not self.hass.is_stopping:
             self.apply_exclusive_control_visibility()
             self.apply_dynamic_config_visibility()
@@ -464,22 +486,25 @@ class SmartZoneHeatingCoordinator:
         )
         await self.async_evaluate()
 
-    def is_slot_enabled(self, slot: str) -> bool:
-        """Return True if a schedule slot is globally enabled."""
-        return self.slots_enabled.get(slot, True)
+    @property
+    def preset_ids(self) -> list[str]:
+        """Return ordered list of active global preset IDs."""
+        return [str(p[CONF_PRESET_ID]) for p in self.presets]
 
-    def is_slot_enabled_for_zone(self, slot: str, zone: ZoneRuntimeState) -> bool:
-        """Return True if a schedule slot is active for a specific zone."""
-        return (
-            self.schedule_enabled
-            and self.is_slot_enabled(slot)
-            and zone.zone_schedule_enabled
-            and zone.is_slot_enabled(slot)
-        )
+    @property
+    def default_preset_id(self) -> str:
+        """Return the primary default global preset ID."""
+        return self.preset_ids[0] if self.preset_ids else WEEKLY_PRESET_OFF
 
-    def get_slot_name(self, slot: str) -> str:
-        """Return custom display name for a schedule slot."""
-        return self.slot_names.get(slot, DEFAULT_SLOT_NAMES.get(slot, slot))
+    def get_preset_name(self, preset_id: str) -> str:
+        """Return custom display name for a global preset ID."""
+        return self.preset_names.get(preset_id, preset_id)
+
+    def get_preset_temp(self, preset_id: str) -> float | None:
+        """Return configured target temperature for a preset ID or Away."""
+        if preset_id == PRESET_AWAY:
+            return self.temp_away
+        return self.preset_temps.get(preset_id)
 
     def get_preset_label(self, preset: str) -> str:
         """Return human-readable label for a canonical preset key."""
@@ -489,102 +514,64 @@ class SmartZoneHeatingCoordinator:
             return "Fuori Casa"
         if preset == WEEKLY_PRESET_OFF:
             return "Spento"
-        return self.get_slot_name(preset)
+        return self.get_preset_name(preset)
 
     def resolve_preset_key(self, raw_preset: str | None) -> str | None:
-        """Resolve a display name or canonical slot key into its canonical preset key."""
+        """Resolve a display name or canonical preset key into its canonical preset key."""
         if not raw_preset:
             return None
         lowered = raw_preset.strip().lower()
-        aliases: dict[str, str] = {
+        special_aliases = {
             PRESET_NONE: PRESET_NONE,
             "nessuno": PRESET_NONE,
             "none": PRESET_NONE,
             PRESET_AWAY: PRESET_AWAY,
             "fuori casa": PRESET_AWAY,
-            **{slot: slot for slot in SCHEDULE_SLOTS},
         }
-        if lowered in aliases:
-            return aliases[lowered]
-        for slot in SCHEDULE_SLOTS:
-            if self.get_slot_name(slot).strip().lower() == lowered:
-                return slot
-        return LEGACY_PRESET_ALIASES.get(lowered)
-
-    def get_slot_start_time(self, slot: str) -> time:
-        """Return configured start time for a schedule slot."""
-        return self.slot_start_times.get(slot, parse_time(None, DEFAULT_SLOT_TIMES[slot]))
-
-    def get_active_slots_for_zone(self, zone: ZoneRuntimeState) -> list[str]:
-        """Return ordered list of schedule slots enabled for this zone."""
-        return [
-            slot
-            for slot in SCHEDULE_SLOTS
-            if self.is_slot_enabled(slot) and zone.is_slot_enabled(slot)
-        ]
+        if lowered in special_aliases:
+            return special_aliases[lowered]
+        if lowered in self.preset_temps:
+            return lowered
+        for pid, name in self.preset_names.items():
+            if name.strip().lower() == lowered:
+                return pid
+        legacy_pid = LEGACY_PRESET_ALIASES.get(lowered)
+        return legacy_pid if legacy_pid and legacy_pid in self.preset_temps else None
 
     def _get_weekly_schedule_value(
         self, zone: ZoneRuntimeState, local_now: datetime
     ) -> str | None:
-        """Resolve current active value from a zone's custom 7x48 weekly grid."""
-        weekly = zone.weekly_schedule
-        if weekly is None:
-            return None
+        """Resolve current active value from a zone's 7x48 weekly grid."""
         day_key, slot_idx = slot_index_for_datetime(local_now)
         return resolve_effective_weekly_cell(
-            weekly,
+            zone.weekly_schedule,
             day_key,
             slot_idx,
-            lambda slot: self.is_slot_enabled(slot) and zone.is_slot_enabled(slot),
+            self.preset_temps,
         )
 
     def get_effective_weekly_schedule(
         self, zone: ZoneRuntimeState
     ) -> dict[str, list[str]]:
-        """Return explicit 7x48 weekly schedule or synthesize one from 4-slot times."""
-        if zone.weekly_schedule is not None:
-            return {day: list(slots) for day, slots in zone.weekly_schedule.items()}
-        enabled_map = {
-            slot: self.is_slot_enabled(slot) and zone.is_slot_enabled(slot)
-            for slot in SCHEDULE_SLOTS
-        }
-        return build_weekly_schedule_from_slots(self.slot_start_times, enabled_map)
+        """Return the zone's normalized 7x48 weekly schedule matrix."""
+        return {day: list(slots) for day, slots in zone.weekly_schedule.items()}
 
     def get_current_schedule_preset_for_zone(
         self, zone: ZoneRuntimeState | None = None
     ) -> str | None:
-        """Return the active schedule slot based on weekly matrix (or 4-slot times) and enabled slots."""
-        if (
-            zone is not None
-            and zone.weekly_schedule is not None
-            and (
-                weekly_val := self._get_weekly_schedule_value(zone, dt_util.now())
-            )
-            is not None
-        ):
-            return weekly_val
-        now_time = dt_util.now().time()
-        candidates: list[tuple[time, str]] = []
-        for slot in SCHEDULE_SLOTS:
-            if not self.is_slot_enabled(slot):
-                continue
-            if zone is not None and not zone.is_slot_enabled(slot):
-                continue
-            candidates.append((self.get_slot_start_time(slot), slot))
-        if not candidates:
-            return None
-        candidates.sort(key=lambda item: item[0])
-        passed = [slot for start_t, slot in candidates if start_t <= now_time]
-        return passed[-1] if passed else candidates[-1][1]
+        """Return the active preset/away/off value from the zone's weekly matrix."""
+        if zone is None:
+            return self.default_preset_id
+        return self._get_weekly_schedule_value(zone, dt_util.now()) or self.default_preset_id
 
     def get_current_schedule_preset(self) -> str:
-        """Return current global schedule slot preset."""
-        return self.get_current_schedule_preset_for_zone(None) or SLOT_1
+        """Return current fallback global preset ID."""
+        return self.default_preset_id
 
     async def async_set_schedule_enabled(
         self, enabled: bool, entity_id: str | None = None, context: Context | None = None
     ) -> None:
-        """Enable or disable the automatic 4-slot schedule."""
+        """Enable or disable the automatic weekly preset schedule."""
         self.schedule_enabled = enabled
         self.persist_config_option(CONF_SCHEDULE_ENABLED, enabled)
         if enabled:
@@ -595,9 +582,9 @@ class SmartZoneHeatingCoordinator:
         self._notify_listeners()
         state_str = "on" if enabled else "off"
         detail = (
-            "programmazione fasce orarie attiva"
+            "programmazione oraria attiva"
             if enabled
-            else "programmazione fasce orarie disattivata"
+            else "programmazione oraria disattivata"
         )
         await self.async_record_action(
             entity_id=entity_id,
@@ -617,27 +604,31 @@ class SmartZoneHeatingCoordinator:
         """Update and persist one zone's (or all zones') 7x48 weekly schedule without reload."""
         if zone_id not in self.zones:
             return
+        is_reset = weekly_schedule is None
         normalized = (
-            normalize_weekly_schedule(weekly_schedule)
-            if weekly_schedule is not None
-            else None
+            build_default_weekly_schedule(self.preset_ids)
+            if is_reset
+            else (
+                normalize_weekly_schedule(
+                    weekly_schedule,
+                    self.preset_ids,
+                    fallback=self.default_preset_id,
+                )
+                or build_default_weekly_schedule(self.preset_ids)
+            )
         )
         targets = (
             list(self.zones.values()) if apply_to_all else [self.zones[zone_id]]
         )
         for z in targets:
-            z.weekly_schedule = (
-                {day: list(slots) for day, slots in normalized.items()}
-                if normalized is not None
-                else None
-            )
+            z.weekly_schedule = {day: list(slots) for day, slots in normalized.items()}
             z.last_scheduled_period = None
         self.persist_zones_config()
         self._last_trigger_context = context
         target_names = ", ".join(z.name for z in targets)
         action = (
             "ripristino programmazione base"
-            if normalized is None
+            if is_reset
             else "programmazione settimanale aggiornata"
         )
         await self.async_record_action(
@@ -881,7 +872,7 @@ class SmartZoneHeatingCoordinator:
 
     @callback
     def _async_periodic_tick(self, _now: datetime) -> None:
-        """Periodic check to update 4-slot schedule transitions and cooldown timer."""
+        """Periodic check to update weekly preset transitions and cooldown timer."""
         if self._is_stopping or self.hass.is_stopping:
             return
         self.hass.async_create_task(self.async_evaluate())
@@ -909,7 +900,7 @@ class SmartZoneHeatingCoordinator:
         desc = (
             "preset tutte le zone -> Fuori Casa"
             if away
-            else "ripristino fasce orarie su tutte le zone"
+            else "ripristino programmazione oraria su tutte le zone"
         )
         await self.async_record_action(
             entity_id=entity_id,
@@ -954,7 +945,7 @@ class SmartZoneHeatingCoordinator:
     def _apply_schedule_target_to_zone(
         self, zone: ZoneRuntimeState, target_preset: str
     ) -> None:
-        """Apply a scheduled target (slot_1..4, away, or off) managing scheduled HVAC pause."""
+        """Apply a scheduled target (preset_id, away, or off) managing scheduled HVAC pause."""
         if target_preset == WEEKLY_PRESET_OFF:
             self._cancel_window_timer(zone)
             if zone.hvac_mode_enabled:
@@ -1001,34 +992,34 @@ class SmartZoneHeatingCoordinator:
         transitioned: list[tuple[ZoneRuntimeState, str]],
         eval_ctx: Context,
     ) -> None:
-        """Notify listeners and log an info entry when schedule slots change."""
+        """Notify listeners and log an info entry when scheduled presets change."""
         self.current_eval_context = eval_ctx
         self._notify_listeners()
         self.current_eval_context = None
-        slots_unique = {slot for _, slot in transitioned}
-        main_slot = (
-            self.get_preset_label(next(iter(slots_unique)))
-            if len(slots_unique) == 1
-            else "cambio fascia"
+        presets_unique = {preset for _, preset in transitioned}
+        main_preset = (
+            self.get_preset_label(next(iter(presets_unique)))
+            if len(presets_unique) == 1
+            else "cambio preset"
         )
         details = ", ".join(
-            self._format_transition_detail(z, slot) for z, slot in transitioned
+            self._format_transition_detail(z, preset) for z, preset in transitioned
         )
         await self.async_record_action(
             entity_id=None,
-            action_desc=f"fascia oraria -> {main_slot} ({details})",
+            action_desc=f"programmazione -> {main_preset} ({details})",
             context=eval_ctx,
             level=NOTIFY_LEVEL_INFO,
         )
 
     async def _async_check_schedule_transition(self, eval_ctx: Context) -> None:
-        """Apply 4-slot preset transition when schedule_enabled is active."""
+        """Apply scheduled preset transition when schedule_enabled is active."""
         if not self.schedule_enabled:
             return
         transitioned = [
-            (zone, new_slot)
+            (zone, new_preset)
             for zone in self.zones.values()
-            if (new_slot := self._apply_zone_schedule_transition(zone)) is not None
+            if (new_preset := self._apply_zone_schedule_transition(zone)) is not None
         ]
         if transitioned:
             await self._async_record_schedule_transitions(transitioned, eval_ctx)
@@ -1061,13 +1052,11 @@ class SmartZoneHeatingCoordinator:
             or zone.preset_mode == PRESET_NONE
         ):
             return False, None, False
-        enabled_slots = self.get_active_slots_for_zone(zone)
         future_state = resolve_lookahead_next_hour(
             zone,
             now_local,
-            lambda slot: self.is_slot_enabled(slot) and zone.is_slot_enabled(slot),
-            self.slot_start_times,
-            enabled_slots,
+            self.preset_temps,
+            self.temp_away,
         )
         return should_skip_by_lookahead(
             zone, future_state, self.cold_tolerance, self.hot_tolerance

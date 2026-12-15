@@ -2,10 +2,12 @@
   "config": {
     "step": {
       "user": {
-        "title": "Step 1: Thermostats and Zones Setup",
-        "description": "Set the heating system name, number of thermal zones, cold/hot tolerances, and automatic weekly schedule.\n\n[📖 Step 1 Documentation]({doc_url})",
+        "title": "Step 1: System, Presets & Zones Setup",
+        "description": "Set the heating system name, number of global presets (1–10), global Away temperature, number of thermal zones, cold/hot tolerances, and automatic weekly schedule.\n\n[📖 Step 1 Documentation]({doc_url})",
         "data": {
           "system_name": "System name",
+          "preset_count": "Number of global presets (1–10)",
+          "temp_away": "Global Away temperature (°C)",
           "zone_count": "Number of thermal zones",
           "cold_tolerance": "Cold tolerance (°C)",
           "hot_tolerance": "Hot tolerance (°C)",
@@ -13,24 +15,33 @@
         },
         "data_description": {
           "system_name": "Display name for the heating device in Home Assistant.",
+          "preset_count": "How many global temperature presets (e.g. Comfort, Eco, Night) to create now (1 to 10; you can add or remove presets anytime in Settings).",
+          "temp_away": "Shared reduced target temperature across all zones when Away mode is active.",
           "zone_count": "How many independent zones or floors (zone valves) you want to control.",
           "cold_tolerance": "Degrees °C below target temperature before turning heating ON (default 0.3 °C).",
           "hot_tolerance": "Degrees °C above target temperature before turning heating OFF (default 0.3 °C).",
-          "schedule_enabled": "Starts with a default 4-slot weekly schedule (07:00, 13:00, 18:00, 22:00) that you can customize visually in the Smart Zone Heating panel."
+          "schedule_enabled": "Starts with a default daily schedule (07:00–22:00 / Overnight) using your global presets, customizable visually in the Smart Zone Heating panel."
+        }
+      },
+      "preset": {
+        "title": "Step 1b: Global Preset {preset_num} of {preset_total}",
+        "description": "Configure the name and fixed target temperature for global preset {preset_num} of {preset_total}. Global presets are shared across all zones and selectable in thermostats and the weekly calendar.\n\n[📖 Global Presets Guide]({doc_url})",
+        "data": {
+          "name": "Preset name",
+          "temp": "Fixed temperature (°C)"
+        },
+        "data_description": {
+          "name": "Unique label for this preset (e.g. Comfort, Eco, Night, Home Office).",
+          "temp": "Fixed target temperature applied whenever this preset is active."
         }
       },
       "zone": {
         "title": "Step 2: Zone Thermostat & Windows {zone_num} of {zone_total}",
-        "description": "Presets: 1) {slot_1_info} · 2) {slot_2_info} · 3) {slot_3_info} · 4) {slot_4_info}.\nConfigure the zone valve, temperature sensor, fixed preset temperatures, and window sensors.\n\n[📖 Zone Setup Documentation]({doc_url})",
+        "description": "Active global presets: {presets_summary}.\nConfigure the zone valve, temperature sensor, and optional window sensors group.\n\n[📖 Zone Setup Documentation]({doc_url})",
         "data": {
           "zone_name": "Zone name",
           "valve_entity": "Zone valve switch",
           "temp_sensor": "Room temperature sensor",
-          "temp_slot_1": "Slot 1 preset temperature (°C)",
-          "temp_slot_2": "Slot 2 preset temperature (°C)",
-          "temp_slot_3": "Slot 3 preset temperature (°C)",
-          "temp_slot_4": "Slot 4 preset temperature (°C)",
-          "temp_away": "Away preset temperature (°C)",
           "window_sensors": "Floor window sensors group (optional)",
           "window_delay_minutes": "Open window shutdown delay (minutes)"
         },
@@ -38,11 +49,6 @@
           "zone_name": "E.g. Floor 1, Floor 2, Living Area, or Sleeping Area.",
           "valve_entity": "The switch entity that opens and closes the motorized valve for this zone.",
           "temp_sensor": "The temperature sensor measuring the room temperature for this zone.",
-          "temp_slot_1": "Fixed target temperature for Slot 1.",
-          "temp_slot_2": "Fixed target temperature for Slot 2.",
-          "temp_slot_3": "Fixed target temperature for Slot 3.",
-          "temp_slot_4": "Fixed target temperature for Slot 4.",
-          "temp_away": "Reduced fixed target temperature when Away mode is active.",
           "window_sensors": "Select one or more window/door binary_sensors (or an existing group) for this floor.",
           "window_delay_minutes": "If heating is active when a window opens, waits this many minutes before turning off the zone thermostat (default 30 min)."
         }
@@ -129,12 +135,18 @@
           "notify_warning_repeat_minutes": "Minutes between repeated Warning notifications while active (default 30 min; 0 = do not repeat)."
         }
       }
+    },
+    "error": {
+      "invalid_preset_name": "Enter a valid non-empty preset name.",
+      "reserved_preset_name": "This name is reserved by the system (avoid 'None', 'Away', or 'Off').",
+      "duplicate_preset_name": "Each global preset must have a unique name."
     }
   },
   "options": {
     "error": {
-      "reserved_slot_name": "This name is reserved by the system (avoid 'None' or 'Away').",
-      "duplicate_slot_name": "Each schedule slot must have a unique name.",
+      "invalid_preset_name": "Enter a valid non-empty preset name.",
+      "reserved_preset_name": "This name is reserved by the system (avoid 'None', 'Away', or 'Off').",
+      "duplicate_preset_name": "Each global preset must have a unique name.",
       "power_sensor_required": "Select a Watt power sensor or disable Watt power monitoring.",
       "manual_safety_requires_watt": "Enable Watt power monitoring in Section 3 (Heat Generator & Watt Sensor) before activating manual ignition protection."
     },
@@ -143,40 +155,83 @@
         "title": "System Settings (Configure Menu)",
         "description": "All configuration parameters are organized here into 5 thematic sections, keeping the Device page clean and weekly hours managed in the Smart Zone Heating sidebar panel.\n\n[📖 Full Manual (Sections 1–5)]({doc_url})",
         "menu_options": {
-          "general_settings": "1. System, Tolerances & Schedule Slots",
-          "zones_select": "2. Zones / Floors, Presets & Windows",
+          "general_settings": "1. General Settings & Global Presets",
+          "zones_select": "2. Zones / Floors & Windows",
           "generator_power": "3. Heat Generator & Watt Sensor",
           "plant_safety": "4. Plant Safety & Switch Protection",
           "notifications": "5. Notifications & Reminders"
         }
       },
       "general_settings": {
-        "title": "1. System, Tolerances & Schedule Slots",
-        "description": "Configure the system name, thermostat tolerances, 1-hour Lookahead Management, and optional custom names for the 4 schedule presets (leave blank for defaults).\n\n[📖 Section 1 Docs — System & Schedule Slots]({doc_url})",
+        "title": "1. General Settings & Global Presets",
+        "description": "Adjust global system parameters (Away temperature, tolerances, 1h Lookahead) or dynamically create, edit, and remove global presets (1–10).\n\n[📖 Section 1 Docs — General Settings & Presets]({doc_url})",
+        "menu_options": {
+          "system_settings": "1a. System, Tolerances & Away",
+          "presets_select": "1b. Global Presets (1–10)"
+        }
+      },
+      "system_settings": {
+        "title": "1a. System, Tolerances & Away",
+        "description": "Configure the system name, shared global Away temperature, thermostat tolerances, and 1-hour Lookahead Management.\n\n[📖 Section 1a Docs — System & Tolerances]({doc_url})",
         "data": {
           "system_name": "System name",
+          "temp_away": "Global Away temperature (°C)",
           "cold_tolerance": "Cold tolerance (°C)",
           "hot_tolerance": "Hot tolerance (°C)",
-          "lookahead_enabled": "Enable Lookahead Management (next hour)",
-          "slot_1_name": "Slot 1 name (optional)",
-          "slot_2_name": "Slot 2 name (optional)",
-          "slot_3_name": "Slot 3 name (optional)",
-          "slot_4_name": "Slot 4 name (optional)"
+          "lookahead_enabled": "Enable Lookahead Management (next hour)"
         },
         "data_description": {
           "system_name": "Display name for the device and integration in Home Assistant.",
+          "temp_away": "Shared reduced target temperature across all zones when Away mode is active.",
           "cold_tolerance": "Margin below target temperature in °C before turning heating ON (default 0.3 °C).",
           "hot_tolerance": "Margin above target temperature in °C before turning heating OFF (default 0.3 °C).",
-          "lookahead_enabled": "Before starting an idle zone from cold, inspects the next hour (next 2 weekly cells): skips ignition and logs an Info alert if Off arrives or current_temp > (future_target - cold_tolerance). Not used when the generator is already ON for another floor.",
-          "slot_1_name": "Optional custom label for Slot 1 on thermostats and in the Weekly Schedule grid (default: Fascia 1).",
-          "slot_2_name": "Optional custom label for Slot 2 on thermostats and in the Weekly Schedule grid (default: Fascia 2).",
-          "slot_3_name": "Optional custom label for Slot 3 on thermostats and in the Weekly Schedule grid (default: Fascia 3).",
-          "slot_4_name": "Optional custom label for Slot 4 on thermostats and in the Weekly Schedule grid (default: Fascia 4)."
+          "lookahead_enabled": "Before starting an idle zone from cold, inspects the next hour (next 2 weekly cells): skips ignition and logs an Info alert if Off arrives or current_temp > (future_target - cold_tolerance). Not used when the generator is already ON for another floor."
+        }
+      },
+      "presets_select": {
+        "title": "1b. Global Presets ({preset_count}/10)",
+        "description": "Configured presets: {presets_summary}.\nSelect a preset to update its name or fixed temperature, create a new one (max 10), or remove one (min 1).\n\n[📖 Section 1b Docs — Global Presets]({doc_url})",
+        "data": {
+          "selected_preset_id": "Global preset or action"
+        },
+        "data_description": {
+          "selected_preset_id": "Choose an existing global preset to edit or an action to add/remove presets."
+        }
+      },
+      "preset_config": {
+        "title": "Edit Global Preset: {preset_name}",
+        "description": "Update the display name and fixed temperature for {preset_name}. Changes apply live to all zones using this preset.\n\n[📖 Section 1b Docs — Global Presets]({doc_url})",
+        "data": {
+          "name": "Preset name",
+          "temp": "Fixed temperature (°C)"
+        },
+        "data_description": {
+          "name": "Unique label for this preset (e.g. Comfort, Eco, Night).",
+          "temp": "Fixed target temperature applied across every zone whenever this preset is active."
+        }
+      },
+      "preset_add": {
+        "title": "Add Global Preset ({preset_count}/10)",
+        "description": "Create a new global preset (maximum 10) available across all zones and in the Weekly Schedule calendar.\n\n[📖 Section 1b Docs — Global Presets]({doc_url})",
+        "data": {
+          "name": "Preset name",
+          "temp": "Fixed temperature (°C)"
+        },
+        "data_description": {
+          "name": "Unique label for the new preset.",
+          "temp": "Fixed target temperature for this preset."
+        }
+      },
+      "preset_remove": {
+        "title": "Remove Global Preset",
+        "description": "Select a global preset to remove (at least 1 preset must remain). Any weekly calendar cells referencing the deleted preset will automatically switch to Off.\n\n[📖 Section 1b Docs — Global Presets]({doc_url})",
+        "data": {
+          "remove_preset_id": "Preset to remove"
         }
       },
       "zones_select": {
-        "title": "2. Zones / Floors, Presets & Windows",
-        "description": "Select the floor or zone to edit its name, valve, temperature sensor, fixed preset temperatures, and window sensors, or add/remove floors.\n\n[📖 Section 2 Docs — Zones, Presets & Windows]({doc_url})",
+        "title": "2. Zones / Floors & Windows",
+        "description": "Select the floor or zone to edit its hardware, schedule toggle, and window sensors, or add/remove floors.\n\n[📖 Section 2 Docs — Zones & Windows]({doc_url})",
         "data": {
           "selected_zone_id": "Select zone / floor"
         },
@@ -186,17 +241,12 @@
       },
       "zone_config": {
         "title": "2.1 Zone Settings: {zone_name}",
-        "description": "Preset names: 1) {slot_1_info} · 2) {slot_2_info} · 3) {slot_3_info} · 4) {slot_4_info}.\nConfigure zone hardware, fixed preset temperatures, and window sensors for this floor (edit weekly hours in the Smart Zone Heating panel).\n\n[📖 Section 2 Docs — Zones, Presets & Windows]({doc_url})",
+        "description": "Global presets: {presets_summary}.\nConfigure zone hardware, automatic schedule toggle, and window sensors for this floor (assign presets to hours in the Smart Zone Heating panel).\n\n[📖 Section 2 Docs — Zones & Windows]({doc_url})",
         "data": {
           "zone_name": "Floor / zone name",
           "valve_entity": "Zone valve switch",
           "temp_sensor": "Room temperature sensor",
           "zone_schedule_enabled": "Enable automatic schedule for this floor",
-          "temp_slot_1": "Fixed Slot 1 temperature (°C)",
-          "temp_slot_2": "Fixed Slot 2 temperature (°C)",
-          "temp_slot_3": "Fixed Slot 3 temperature (°C)",
-          "temp_slot_4": "Fixed Slot 4 temperature (°C)",
-          "temp_away": "Fixed Away temperature (°C)",
           "window_enabled": "Enable window monitoring for this floor",
           "window_sensors": "Floor window sensors",
           "window_delay_minutes": "Shutdown delay while heating (minutes)",
@@ -207,11 +257,6 @@
           "valve_entity": "Motorized valve switch entity for this zone.",
           "temp_sensor": "Real room temperature sensor driving this floor's thermostat.",
           "zone_schedule_enabled": "When enabled, this floor follows the configured weekly schedule.",
-          "temp_slot_1": "Fixed preset temperature for Slot 1 (temporary thermostat adjustments do not overwrite this).",
-          "temp_slot_2": "Fixed preset temperature for Slot 2.",
-          "temp_slot_3": "Fixed preset temperature for Slot 3.",
-          "temp_slot_4": "Fixed preset temperature for Slot 4.",
-          "temp_away": "Fixed preset temperature for Away.",
           "window_enabled": "When enabled and a window opens: inhibits/turns off immediately if idle; if heating, sends a warning and turns off after the configured delay.",
           "window_sensors": "Select window/door sensors (or a group) for this floor.",
           "window_delay_minutes": "Delay in minutes before turning off the zone thermostat when a window opens during active heating.",
@@ -220,16 +265,11 @@
       },
       "zone_add": {
         "title": "2.2 Add New Floor / Zone",
-        "description": "Configure the valve switch, temperature sensor, 4-slot preset temperatures, and optional window sensors for the new floor.\n\n[📖 Section 2 Docs — Floors / Zones]({doc_url})",
+        "description": "Global presets: {presets_summary}.\nConfigure the valve switch, temperature sensor, and optional window sensors for the new floor (it starts with the default preset schedule).\n\n[📖 Section 2 Docs — Zones & Windows]({doc_url})",
         "data": {
           "zone_name": "Floor / zone name",
           "valve_entity": "Zone valve switch",
           "temp_sensor": "Room temperature sensor",
-          "temp_slot_1": "{slot_1_name} temperature (°C)",
-          "temp_slot_2": "{slot_2_name} temperature (°C)",
-          "temp_slot_3": "{slot_3_name} temperature (°C)",
-          "temp_slot_4": "{slot_4_name} temperature (°C)",
-          "temp_away": "Away temperature (°C)",
           "window_sensors": "Floor window sensors (optional)",
           "window_delay_minutes": "Window shutdown delay while heating (minutes)"
         }

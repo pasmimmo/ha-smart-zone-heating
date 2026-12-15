@@ -37,16 +37,11 @@ from custom_components.smart_zone_heating.const import (
     CONF_LOOKAHEAD_ENABLED,
     CONF_NOTIFY_LEVEL,
     CONF_NOTIFY_SERVICE,
-    CONF_SLOT_1_NAME,
-    CONF_SLOT_2_NAME,
-    CONF_SLOT_3_NAME,
-    CONF_SLOT_4_NAME,
+    CONF_PRESETS,
     CONF_SYSTEM_NAME,
+    CONF_TEMP_AWAY,
     DOMAIN,
     NOTIFY_LEVEL_INFO,
-    SLOT_1,
-    SLOT_3,
-    SLOT_4,
     WEEKDAYS,
     WEEKLY_PRESET_OFF,
 )
@@ -90,6 +85,10 @@ async def test_lookahead_skips_cold_drop_with_info_alert_no_spam(
             CONF_COOLDOWN_ENABLED: False,
             CONF_NOTIFY_SERVICE: "notify.mobile_app_test",
             CONF_NOTIFY_LEVEL: NOTIFY_LEVEL_INFO,
+            CONF_PRESETS: [
+                {"preset_id": "preset_1", "name": "Comfort", "temp": 17.0},
+                {"preset_id": "preset_2", "name": "Notte", "temp": 16.0},
+            ],
         }
     )
     entry = MockConfigEntry(
@@ -97,6 +96,7 @@ async def test_lookahead_skips_cold_drop_with_info_alert_no_spam(
         title="Riscaldamento Anticipato",
         data=data,
         entry_id="test_lookahead_skip",
+        version=3,
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -106,25 +106,22 @@ async def test_lookahead_skips_cold_drop_with_info_alert_no_spam(
     z1 = coordinator.zones[ZONE_1_ID]
     z2 = coordinator.zones[ZONE_2_ID]
     assert coordinator.lookahead_enabled is True
-    z2.slot_temps[SLOT_1] = 17.0
-    z2.slot_temps[SLOT_4] = 16.0
 
     # Weekly schedule for Floor 2 on Monday:
-    # 13:00..14:00 (idx 26..27) = SLOT_1 (17.0°C)
-    # 14:00+      (idx 28..47) = SLOT_4 (16.0°C) -> 45 min ahead from 13:15 (+2 cells)!
-    week_z2 = {day: [SLOT_1] * 48 for day in WEEKDAYS}
+    # 13:00..14:00 (idx 26..27) = preset_1 (17.0°C)
+    # 14:00+      (idx 28..47) = preset_2 (16.0°C) -> 45 min ahead from 13:15 (+2 cells)!
+    week_z2 = {day: ["preset_1"] * 48 for day in WEEKDAYS}
     for idx in range(28, 48):
-        week_z2["mon"][idx] = SLOT_4
+        week_z2["mon"][idx] = "preset_2"
     await coordinator.async_set_zone_weekly_schedule(ZONE_2_ID, week_z2)
 
-    # Pure helper inspection at 13:15 sees SLOT_4 (16.0°C) in +2 cells (45 min ahead)
+    # Pure helper inspection at 13:15 sees preset_2 (16.0°C) in +2 cells (45 min ahead)
     z2.current_temp = 16.4
     future = resolve_lookahead_next_hour(
         z2,
         dt_util.now(),
-        lambda slot: coordinator.is_slot_enabled(slot) and z2.is_slot_enabled(slot),
-        coordinator.slot_start_times,
-        coordinator.get_active_slots_for_zone(z2),
+        coordinator.preset_temps,
+        coordinator.temp_away,
     )
     assert future == (False, 16.0)
     assert should_skip_by_lookahead(z2, future, 0.5, 0.5) == (True, 16.0, False)
@@ -201,10 +198,8 @@ async def test_lookahead_skips_cold_drop_with_info_alert_no_spam(
     assert z2.lookahead_inhibited is False
     assert z2.requesting_heat is True
 
-    # 5. Also check fallback 4-slot base schedule (45 min before 22:00 SLOT_4 = 16.0°C)
+    # 5. Also check default weekly schedule (45 min before 22:00 preset_2 = 16.0°C)
     await coordinator.async_set_zone_weekly_schedule(ZONE_1_ID, None)
-    z1.slot_temps[SLOT_3] = 17.0
-    z1.slot_temps[SLOT_4] = 16.0
     z1.requesting_heat = False
     mock_hardware.set_temp(TEMP_ZONE_1, 18.0)
     dt_2115 = _monday_dt(21, 15)
@@ -239,6 +234,10 @@ async def test_lookahead_ignored_when_stove_already_on_for_another_floor(
             CONF_COOLDOWN_ENABLED: False,
             CONF_NOTIFY_SERVICE: "notify.mobile_app_test",
             CONF_NOTIFY_LEVEL: NOTIFY_LEVEL_INFO,
+            CONF_PRESETS: [
+                {"preset_id": "preset_1", "name": "Comfort", "temp": 17.0},
+                {"preset_id": "preset_2", "name": "Notte", "temp": 16.0},
+            ],
         }
     )
     entry = MockConfigEntry(
@@ -246,6 +245,7 @@ async def test_lookahead_ignored_when_stove_already_on_for_another_floor(
         title="Riscaldamento Stufa Accesa",
         data=data,
         entry_id="test_lookahead_stove_on",
+        version=3,
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -254,18 +254,14 @@ async def test_lookahead_ignored_when_stove_already_on_for_another_floor(
     coordinator = entry.runtime_data
     z1 = coordinator.zones[ZONE_1_ID]
     z2 = coordinator.zones[ZONE_2_ID]
-    z1.slot_temps[SLOT_1] = 17.0
-    z1.slot_temps[SLOT_4] = 16.0
-    z2.slot_temps[SLOT_1] = 17.0
-    z2.slot_temps[SLOT_4] = 16.0
 
     # Floor 1 drops to 16.0°C at 14:00 (+2 cells); Floor 2 stays at 17.0°C all day
-    week_z1 = {day: [SLOT_1] * 48 for day in WEEKDAYS}
+    week_z1 = {day: ["preset_1"] * 48 for day in WEEKDAYS}
     for idx in range(28, 48):
-        week_z1["mon"][idx] = SLOT_4
+        week_z1["mon"][idx] = "preset_2"
     await coordinator.async_set_zone_weekly_schedule(ZONE_1_ID, week_z1)
     await coordinator.async_set_zone_weekly_schedule(
-        ZONE_2_ID, {day: [SLOT_1] * 48 for day in WEEKDAYS}
+        ZONE_2_ID, {day: ["preset_1"] * 48 for day in WEEKDAYS}
     )
 
     # First check order-independence: Zone 1 (iterated FIRST!) is at 16.4 while Zone 2 heats cleanly at 16.0
@@ -302,6 +298,10 @@ async def test_lookahead_preserves_window_rules_unchanged(
             CONF_COOLDOWN_ENABLED: False,
             CONF_NOTIFY_SERVICE: "notify.mobile_app_test",
             CONF_NOTIFY_LEVEL: NOTIFY_LEVEL_INFO,
+            CONF_PRESETS: [
+                {"preset_id": "preset_1", "name": "Comfort", "temp": 17.0},
+                {"preset_id": "preset_2", "name": "Notte", "temp": 16.0},
+            ],
         }
     )
     data["zones"][1]["window_enabled"] = True
@@ -312,6 +312,7 @@ async def test_lookahead_preserves_window_rules_unchanged(
         title="Riscaldamento Finestre",
         data=data,
         entry_id="test_lookahead_win",
+        version=3,
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -319,11 +320,9 @@ async def test_lookahead_preserves_window_rules_unchanged(
 
     coordinator = entry.runtime_data
     z2 = coordinator.zones[ZONE_2_ID]
-    z2.slot_temps[SLOT_1] = 17.0
-    z2.slot_temps[SLOT_4] = 16.0
-    week_z2 = {day: [SLOT_1] * 48 for day in WEEKDAYS}
+    week_z2 = {day: ["preset_1"] * 48 for day in WEEKDAYS}
     for idx in range(28, 48):
-        week_z2["mon"][idx] = SLOT_4
+        week_z2["mon"][idx] = "preset_2"
     await coordinator.async_set_zone_weekly_schedule(ZONE_2_ID, week_z2)
 
     mock_hardware.clear_log()
@@ -351,6 +350,10 @@ async def test_lookahead_options_flow_section_1_toggle(
             CONF_COLD_TOLERANCE: 0.5,
             CONF_HOT_TOLERANCE: 0.5,
             CONF_COOLDOWN_ENABLED: False,
+            CONF_PRESETS: [
+                {"preset_id": "preset_1", "name": "Comfort", "temp": 17.0},
+                {"preset_id": "preset_2", "name": "Notte", "temp": 16.0},
+            ],
         }
     )
     entry = MockConfigEntry(
@@ -358,6 +361,7 @@ async def test_lookahead_options_flow_section_1_toggle(
         title="Riscaldamento Toggle",
         data=data,
         entry_id="test_lookahead_toggle",
+        version=3,
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -366,11 +370,9 @@ async def test_lookahead_options_flow_section_1_toggle(
     coordinator = entry.runtime_data
     z2 = coordinator.zones[ZONE_2_ID]
     assert coordinator.lookahead_enabled is True
-    z2.slot_temps[SLOT_1] = 17.0
-    z2.slot_temps[SLOT_4] = 16.0
-    week_z2 = {day: [SLOT_1] * 48 for day in WEEKDAYS}
+    week_z2 = {day: ["preset_1"] * 48 for day in WEEKDAYS}
     for idx in range(28, 48):
-        week_z2["mon"][idx] = SLOT_4
+        week_z2["mon"][idx] = "preset_2"
     await coordinator.async_set_zone_weekly_schedule(ZONE_2_ID, week_z2)
 
     # First confirm Lookahead inhibits Zone 2 at 16.4°C while enabled
@@ -380,7 +382,7 @@ async def test_lookahead_options_flow_section_1_toggle(
     assert z2.lookahead_inhibited is True
     assert z2.requesting_heat is False
 
-    # Open Gear Menu Section 1 (general_settings) and disable Lookahead Management
+    # Open Gear Menu Section 1 (general_settings -> system_settings) and disable Lookahead Management
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert result["type"] == FlowResultType.MENU
     assert len(result["menu_options"]) == 5
@@ -388,18 +390,19 @@ async def test_lookahead_options_flow_section_1_toggle(
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"next_step_id": "general_settings"}
     )
-    assert result["step_id"] == "general_settings"
+    assert result["type"] == FlowResultType.MENU
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "system_settings"}
+    )
+    assert result["step_id"] == "system_settings"
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
         {
             CONF_SYSTEM_NAME: "Riscaldamento Toggle",
+            CONF_TEMP_AWAY: 16.0,
             CONF_COLD_TOLERANCE: 0.5,
             CONF_HOT_TOLERANCE: 0.5,
             CONF_LOOKAHEAD_ENABLED: False,
-            CONF_SLOT_1_NAME: "Fascia 1",
-            CONF_SLOT_2_NAME: "Fascia 2",
-            CONF_SLOT_3_NAME: "Fascia 3",
-            CONF_SLOT_4_NAME: "Fascia 4",
         },
     )
     assert result["type"] == FlowResultType.CREATE_ENTRY
@@ -409,8 +412,6 @@ async def test_lookahead_options_flow_section_1_toggle(
     assert coordinator.lookahead_enabled is False
 
     z2 = coordinator.zones[ZONE_2_ID]
-    z2.slot_temps[SLOT_1] = 17.0
-    z2.slot_temps[SLOT_4] = 16.0
     mock_hardware.set_temp(TEMP_ZONE_1, 22.0)
     mock_hardware.set_temp(TEMP_ZONE_2, 16.4)
     await hass.async_block_till_done()

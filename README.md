@@ -1,7 +1,7 @@
 # <img src="custom_components/smart_zone_heating/brand/icon.png" width="48" height="48" align="absmiddle" alt="Smart Zone Heating Icon" /> Smart Zone Heating for Home Assistant
 
 [![HACS Validation](https://img.shields.io/github/actions/workflow/status/pasmimmo/ha-smart-zone-heating/validate.yml?label=HACS%20%26%20Hassfest)](https://github.com/pasmimmo/ha-smart-zone-heating/actions)
-[![Version](https://img.shields.io/badge/version-2.0.0-brightgreen.svg)](https://github.com/pasmimmo/ha-smart-zone-heating/releases)
+[![Version](https://img.shields.io/badge/version-2.1.0-brightgreen.svg)](https://github.com/pasmimmo/ha-smart-zone-heating/releases)
 [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2026.12.2%2B-41BDF5.svg)](https://www.home-assistant.io/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Quality gate status](https://sonarcloud.io/api/project_badges/measure?project=pasmimmo_ha-smart-zone-heating&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=pasmimmo_ha-smart-zone-heating)
@@ -60,11 +60,11 @@ flowchart LR
 | **Priorità idraulica & Ciclo vita Watt** | Apre le valvole richieste *prima* del generatore; allo spegnimento ferma *prima* il generatore e gestisce lo **smaltimento calore** via sensore Watt con timer paracadute. |
 | **[Gestione Finestre per Piano](docs/IT.md#31-gestione-finestre-per-piano)** | Inibisce subito il termostato (`OFF`) se aperto a riposo e ripristina `HEAT` alla chiusura; a riscaldamento attivo avvisa (`Warning`) e spegne solo dopo il ritardo impostato (`30 min` default). |
 | **[Controllo Esclusivo degli Switch](docs/IT.md#32-controllo-esclusivo-degli-switch)** | Nasconde gli switch fisici gestiti e annulla automaticamente eventuali manomissioni manuali non conformi. |
-| **[Tolleranze & Preset Fissi](docs/IT.md#33-tolleranze-termiche-e-preset-fissi-vs-temporanei)** | Tolleranze caldo/freddo separate (`0.0`–`2.0 °C`), 4 fasce personalizzabili + `Fuori Casa` e override temporaneo `Nessuno` senza alterare i preset salvati. |
+| **[Tolleranze & Preset Globali](docs/IT.md#33-tolleranze-termiche-e-preset-fissi-vs-temporanei)** | Tolleranze caldo/freddo separate (`0.0`–`2.0 °C`), **`1..10` preset globali dinamici** (es. *Comfort*, *Eco*, *Notte*) + `Fuori Casa` e override temporaneo `Nessuno`. |
 | **[Pannello Dual-Tab & Griglia 7×48](docs/IT.md#34-programmazione-settimanale-748-e-pannello-laterale)** | Pannello laterale dedicato (**Panoramica** + **Programmazione** per piano a blocchi da `30 min`) + card Lovelace `custom:szh-schedule-card`, salvataggio live via WebSocket. |
 | **[Gestione Anticipata (1 Ora)](docs/IT.md#35-gestione-anticipata-orizzonte-1-ora)** | Evita avvii a freddo inutili se entro 1 ora arriva `Spento` o un target inferiore già coperto (`T > target_futuro - tolleranza_freddo`), ignorata se la stufa è già accesa per un altro piano. |
 | **Sicurezza manuale & Fail-Safe** | Apre una valvola di sfogo in caso di accensione manuale (via Watt), blocca il generatore su valvole indisponibili e crea segnalazioni in *Home Assistant Repairs*. |
-| **Dispositivo pulito & Menu Ingranaggio** | Solo controlli quotidiani e diagnostica sul Dispositivo; configurazione ordinata in 5 sezioni tematiche, aggiunta/rimozione dinamica zone e migrazione automatica da `v1.x`. |
+| **Dispositivo pulito & Menu Ingranaggio** | Solo controlli quotidiani e diagnostica sul Dispositivo; configurazione ordinata in 5 sezioni tematiche, aggiunta/rimozione dinamica di preset e zone e migrazione automatica da `v1.x`/`v2.0`. |
 
 ### Installazione Rapida (HACS)
 1. **HACS** → menu in alto a destra → **Repository personalizzati** → aggiungi `https://github.com/pasmimmo/ha-smart-zone-heating` (**Integrazione**).
@@ -120,11 +120,11 @@ flowchart LR
 | **Hydraulic priority & Watt lifecycle** | Opens required zone valves *before* starting the generator; turns the generator off *before* closing valves and runs **heat dissipation** via Watt threshold with timer fallback. |
 | **[Per-Floor Window Management](docs/EN.md#31-per-floor-window-management)** | Immediately inhibits (`OFF`) idle floors until closed and restores `HEAT`; when heating is active, warns and shuts down only after the configured delay (`30 min` default). |
 | **[Exclusive Switch Control](docs/EN.md#32-exclusive-switch-control)** | Hides managed physical switches and immediately reverts unauthorized manual toggles. |
-| **[Tolerances & Fixed Presets](docs/EN.md#33-coldhot-tolerances-and-fixed-vs-temporary-presets)** | Separate cold/hot tolerances (`0.0`–`2.0 °C`), 4 custom named slots + `Away`, and temporary `None` overrides that leave saved setpoints untouched. |
+| **[Tolerances & Global Presets](docs/EN.md#33-coldhot-tolerances-and-fixed-vs-temporary-presets)** | Separate cold/hot tolerances (`0.0`–`2.0 °C`), **`1..10` dynamic global presets** (e.g. *Comfort*, *Eco*, *Night*) + `Away`, and temporary `None` overrides that leave saved setpoints untouched. |
 | **[Dual-Tab Panel & 7×48 Schedule](docs/EN.md#34-748-weekly-schedule--sidebar-panel)** | Dedicated **Smart Zone Heating** sidebar panel (**Overview** + per-floor `30-min` **Schedule** editor) and `custom:szh-schedule-card`, persisted live via WebSocket. |
 | **[Lookahead Management (1h Horizon)](docs/EN.md#35-lookahead-management-1-hour-horizon)** | Defers pointless cold starts when `Off` or a colder target covered by current room temp arrives within 1 hour (`T > future_target - cold_tolerance`); bypassed if another floor keeps the stove ON. |
 | **Manual ignition & Fail-Safe** | Opens a relief valve if the generator is lit manually (via Watt draw), blocks unsafe startups, and creates native *Home Assistant Repairs* issues & redacted Diagnostics. |
-| **Clean Device Page & Gear Menu** | Keeps only daily Controls and Diagnostics on the Device page; organizes all configuration into 5 thematic Gear Menu sections with dynamic add/remove zones and automatic `v1.x -> v2.0` migration. |
+| **Clean Device Page & Gear Menu** | Keeps only daily Controls and Diagnostics on the Device page; organizes all configuration into 5 thematic Gear Menu sections with dynamic presets/zones management and automatic `v1.x`/`v2.0 -> v2.1` migration. |
 
 ---
 

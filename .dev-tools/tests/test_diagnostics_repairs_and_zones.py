@@ -28,12 +28,7 @@ from custom_components.smart_zone_heating.const import (
     CONF_COOLDOWN_ZONE_ID,
     CONF_MANUAL_SAFETY_ZONE_ID,
     CONF_NOTIFY_SERVICE,
-    CONF_TEMP_AWAY,
     CONF_TEMP_SENSOR,
-    CONF_TEMP_SLOT_1,
-    CONF_TEMP_SLOT_2,
-    CONF_TEMP_SLOT_3,
-    CONF_TEMP_SLOT_4,
     CONF_VALVE_ENTITY,
     CONF_WINDOW_DELAY_MINUTES,
     CONF_WINDOW_SENSORS,
@@ -64,6 +59,7 @@ async def test_diagnostics_redacts_notify_and_exports_zones(
         title="Riscaldamento Diag",
         data=data,
         entry_id="test_diag_entry",
+        version=3,
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -88,6 +84,7 @@ async def test_repairs_issue_created_on_unavailable_and_cleared_on_recovery(
         title="Riscaldamento Repairs",
         data=build_default_entry_data(),
         entry_id="test_repairs_entry",
+        version=3,
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -131,6 +128,7 @@ async def test_options_flow_add_and_remove_zone_dynamically(
         title="Riscaldamento Multi",
         data=build_default_entry_data(),
         entry_id="test_add_rem_zone",
+        version=3,
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -154,11 +152,6 @@ async def test_options_flow_add_and_remove_zone_dynamically(
             CONF_ZONE_NAME: "Mansarda",
             CONF_VALVE_ENTITY: "input_boolean.valvola_mansarda",
             CONF_TEMP_SENSOR: "sensor.temp_mansarda",
-            CONF_TEMP_SLOT_1: 20.0,
-            CONF_TEMP_SLOT_2: 20.0,
-            CONF_TEMP_SLOT_3: 21.0,
-            CONF_TEMP_SLOT_4: 17.5,
-            CONF_TEMP_AWAY: 15.0,
             CONF_WINDOW_SENSORS: [],
             CONF_WINDOW_DELAY_MINUTES: 25,
         },

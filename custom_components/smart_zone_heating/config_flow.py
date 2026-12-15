@@ -30,8 +30,14 @@ from .const import (
     CONF_POWER_GRACE_SECONDS,
     CONF_POWER_SENSOR,
     CONF_POWER_THRESHOLD_WATT,
+    CONF_PRESET_COUNT,
+    CONF_PRESET_ID,
+    CONF_PRESET_NAME,
+    CONF_PRESET_TEMP,
+    CONF_PRESETS,
     CONF_SCHEDULE_ENABLED,
     CONF_SYSTEM_NAME,
+    CONF_TEMP_AWAY,
     CONF_USE_POWER_SENSOR,
     CONF_USE_SEPARATE_MANUAL_ZONE,
     CONF_ZONE_COUNT,
@@ -48,30 +54,35 @@ from .const import (
     DEFAULT_NOTIFY_WARNING_REPEAT_MINUTES,
     DEFAULT_POWER_GRACE_SECONDS,
     DEFAULT_POWER_THRESHOLD_WATT,
-    DEFAULT_SLOT_NAMES,
-    DEFAULT_SLOT_TIMES,
+    DEFAULT_PRESET_COUNT,
+    DEFAULT_TEMP_AWAY,
     DOMAIN,
-    SCHEDULE_SLOTS,
-    SLOT_ENABLE_KEYS,
-    SLOT_NAME_KEYS,
-    SLOT_TIME_KEYS,
+    MAX_PRESETS,
+    MIN_PRESETS,
 )
 from .coordinator import SmartZoneHeatingCoordinator
 from .flow_helpers import (
     CONF_EDIT_ANOTHER_ZONE,
+    CONF_REMOVE_PRESET_ID,
     CONF_REMOVE_ZONE_ID,
+    CONF_SELECTED_PRESET_ID,
     CONF_SELECTED_ZONE_ID,
+    PRESET_ACTION_ADD,
+    PRESET_ACTION_REMOVE,
     ZONE_ACTION_ADD,
     ZONE_ACTION_REMOVE,
     apply_notifications_input,
-    apply_slot_names_input,
+    apply_preset_remove,
     apply_zone_config_input,
     build_doc_url,
-    build_general_settings_schema,
     build_generator_power_schema,
     build_notifications_schema,
     build_plant_safety_schema,
-    build_slot_placeholders,
+    build_preset_form_schema,
+    build_preset_manage_options,
+    build_preset_select_options,
+    build_preset_summary,
+    build_system_settings_schema,
     build_unique_zone_id,
     build_wizard_cooldown_schema,
     build_wizard_heater_schema,
@@ -84,28 +95,42 @@ from .flow_helpers import (
     build_zone_select_options,
     build_zone_setup_schema,
     remove_zone_entities,
+    temp_selector,
     tolerance_selector,
     validate_generator_power,
     validate_plant_safety,
-    validate_slot_names,
+    validate_preset_input,
+)
+from .models import (
+    build_default_presets,
+    build_unique_preset_id,
+    default_preset_spec_for_index,
 )
 
 __all__ = [
     "CONF_EDIT_ANOTHER_ZONE",
+    "CONF_SELECTED_PRESET_ID",
     "CONF_SELECTED_ZONE_ID",
     "SmartZoneHeatingConfigFlow",
     "SmartZoneHeatingOptionsFlow",
 ]
 
+_STEP_PRESETS_SELECT = "presets_select"
+_PLACEHOLDER_PRESETS_SUMMARY = "presets_summary"
+_KEY_PRESET_COUNT = "preset_count"
+
 
 class SmartZoneHeatingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Handle initial setup wizard for Smart Zone Heating."""
 
-    VERSION = 2
+    VERSION = 3
 
     def __init__(self) -> None:
         """Initialize the config flow."""
         self._data: dict[str, Any] = {}
+        self._preset_count: int = DEFAULT_PRESET_COUNT
+        self._presets: list[dict[str, Any]] = []
+        self._current_preset_idx: int = 0
         self._zone_count: int = 2
         self._zones: list[dict[str, Any]] = []
         self._current_zone_idx: int = 0
@@ -113,9 +138,19 @@ class SmartZoneHeatingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Step 1: System name, number of zones/floors, cold/hot tolerances, and schedule toggle."""
+        """Step 1: System name, preset count, Away temp, zone count, tolerances, and schedule."""
         if user_input is not None:
             self._data[CONF_SYSTEM_NAME] = str(user_input[CONF_SYSTEM_NAME]).strip()
+            self._preset_count = max(
+                MIN_PRESETS,
+                min(
+                    MAX_PRESETS,
+                    int(user_input.get(CONF_PRESET_COUNT, DEFAULT_PRESET_COUNT)),
+                ),
+            )
+            self._data[CONF_TEMP_AWAY] = round(
+                float(user_input.get(CONF_TEMP_AWAY, DEFAULT_TEMP_AWAY)), 1
+            )
             self._zone_count = int(user_input[CONF_ZONE_COUNT])
             self._data[CONF_ZONE_COUNT] = self._zone_count
             self._data[CONF_COLD_TOLERANCE] = float(
@@ -125,16 +160,14 @@ class SmartZoneHeatingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 user_input.get(CONF_HOT_TOLERANCE, DEFAULT_HOT_TOLERANCE)
             )
             self._data[CONF_LOOKAHEAD_ENABLED] = DEFAULT_LOOKAHEAD_ENABLED
-            schedule_on = bool(user_input.get(CONF_SCHEDULE_ENABLED, True))
-            self._data[CONF_SCHEDULE_ENABLED] = schedule_on
+            self._data[CONF_SCHEDULE_ENABLED] = bool(
+                user_input.get(CONF_SCHEDULE_ENABLED, True)
+            )
+            self._presets = []
+            self._current_preset_idx = 0
             self._zones = []
             self._current_zone_idx = 0
-
-            for slot in SCHEDULE_SLOTS:
-                self._data[SLOT_ENABLE_KEYS[slot]] = True
-                self._data[SLOT_NAME_KEYS[slot]] = DEFAULT_SLOT_NAMES[slot]
-                self._data[SLOT_TIME_KEYS[slot]] = DEFAULT_SLOT_TIMES[slot]
-            return await self.async_step_zone()
+            return await self.async_step_preset()
 
         tol_sel = tolerance_selector()
         schema = vol.Schema(
@@ -142,6 +175,17 @@ class SmartZoneHeatingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 vol.Required(
                     CONF_SYSTEM_NAME, default="Riscaldamento Casa"
                 ): selector.TextSelector(),
+                vol.Required(
+                    CONF_PRESET_COUNT, default=DEFAULT_PRESET_COUNT
+                ): selector.NumberSelector(
+                    selector.NumberSelectorConfig(
+                        min=MIN_PRESETS,
+                        max=MAX_PRESETS,
+                        step=1,
+                        mode=selector.NumberSelectorMode.BOX,
+                    )
+                ),
+                vol.Required(CONF_TEMP_AWAY, default=DEFAULT_TEMP_AWAY): temp_selector(),
                 vol.Required(CONF_ZONE_COUNT, default=2): selector.NumberSelector(
                     selector.NumberSelectorConfig(
                         min=1, max=10, step=1, mode=selector.NumberSelectorMode.BOX
@@ -164,16 +208,63 @@ class SmartZoneHeatingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             description_placeholders={"doc_url": build_doc_url(self.hass, "user")},
         )
 
+    async def async_step_preset(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Step 1b (repeated 1..preset_count): Configure a global preset name and temperature."""
+        preset_num = self._current_preset_idx + 1
+        spec = default_preset_spec_for_index(preset_num)
+        errors: dict[str, str] = {}
+
+        if user_input is not None:
+            errors = validate_preset_input(user_input, self._presets)
+            if not errors:
+                self._presets.append(
+                    {
+                        CONF_PRESET_ID: f"preset_{preset_num}",
+                        CONF_PRESET_NAME: str(user_input[CONF_PRESET_NAME]).strip(),
+                        CONF_PRESET_TEMP: round(float(user_input[CONF_PRESET_TEMP]), 1),
+                    }
+                )
+                self._current_preset_idx += 1
+                if self._current_preset_idx < self._preset_count:
+                    return await self.async_step_preset()
+                self._data[CONF_PRESETS] = list(self._presets)
+                return await self.async_step_zone()
+
+        name_default = (
+            str(user_input.get(CONF_PRESET_NAME, spec[CONF_PRESET_NAME]))
+            if user_input is not None
+            else str(spec[CONF_PRESET_NAME])
+        )
+        temp_default = (
+            float(user_input.get(CONF_PRESET_TEMP, spec[CONF_PRESET_TEMP]))
+            if user_input is not None
+            else float(spec[CONF_PRESET_TEMP])
+        )
+        return self.async_show_form(
+            step_id="preset",
+            data_schema=build_preset_form_schema(name_default, temp_default),
+            description_placeholders={
+                "preset_num": str(preset_num),
+                "preset_total": str(self._preset_count),
+                "doc_url": build_doc_url(self.hass, "preset"),
+            },
+            errors=errors,
+        )
+
     async def async_step_zone(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Step 2 (repeated for each zone/floor): Valve, sensor, fixed presets, and window group."""
+        """Step 2 (repeated for each zone/floor): Valve, sensor, and window group."""
         zone_num = self._current_zone_idx + 1
 
         if user_input is not None:
             zone_name = str(user_input[CONF_ZONE_NAME]).strip()
             zone_id = f"zone_{zone_num}_{slugify(zone_name)}"
-            self._zones.append(build_zone_dict_from_setup(zone_id, user_input))
+            self._zones.append(
+                build_zone_dict_from_setup(zone_id, user_input, self._presets)
+            )
             self._current_zone_idx += 1
 
             if self._current_zone_idx < self._zone_count:
@@ -189,8 +280,8 @@ class SmartZoneHeatingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             description_placeholders={
                 "zone_num": str(zone_num),
                 "zone_total": str(self._zone_count),
+                _PLACEHOLDER_PRESETS_SUMMARY: build_preset_summary(self._presets),
                 "doc_url": build_doc_url(self.hass, "zone"),
-                **build_slot_placeholders(self._data),
             },
         )
 
@@ -377,6 +468,7 @@ class SmartZoneHeatingOptionsFlow(config_entries.OptionsFlow):
         """Initialize options flow."""
         self._pending_options: dict[str, Any] | None = None
         self._selected_zone_id: str | None = None
+        self._selected_preset_id: str | None = None
 
     @property
     def _pending(self) -> dict[str, Any]:
@@ -412,37 +504,234 @@ class SmartZoneHeatingOptionsFlow(config_entries.OptionsFlow):
         )
 
     async def async_step_general_settings(
-        self, user_input: dict[str, Any] | None = None
+        self, _user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Section 1: System name, tolerances, Gestione Anticipata, and schedule slot names."""
-        data = self._current_data()
-        errors: dict[str, str] = {}
-        if user_input is not None:
-            errors = validate_slot_names(user_input)
-            if not errors:
-                system_name = str(user_input.get(CONF_SYSTEM_NAME, "")).strip()
-                self._pending[CONF_SYSTEM_NAME] = system_name or str(
-                    data.get(CONF_SYSTEM_NAME, "Riscaldamento Casa")
-                )
-                self._pending[CONF_COLD_TOLERANCE] = float(
-                    user_input.get(CONF_COLD_TOLERANCE, DEFAULT_COLD_TOLERANCE)
-                )
-                self._pending[CONF_HOT_TOLERANCE] = float(
-                    user_input.get(CONF_HOT_TOLERANCE, DEFAULT_HOT_TOLERANCE)
-                )
-                self._pending[CONF_LOOKAHEAD_ENABLED] = bool(
-                    user_input.get(CONF_LOOKAHEAD_ENABLED, DEFAULT_LOOKAHEAD_ENABLED)
-                )
-                apply_slot_names_input(self._pending, user_input)
-                return self._save_options()
-
-        return self.async_show_form(
+        """Section 1 Submenu: System tolerances/Away vs global dynamic presets (1..10)."""
+        return self.async_show_menu(
             step_id="general_settings",
-            data_schema=build_general_settings_schema({**data, **(user_input or {})}),
+            menu_options=["system_settings", _STEP_PRESETS_SELECT],
             description_placeholders={
                 "doc_url": build_doc_url(self.hass, "general_settings")
             },
+        )
+
+    async def async_step_system_settings(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Section 1a: System name, Away temp, tolerances, and Gestione Anticipata."""
+        data = self._current_data()
+        if user_input is not None:
+            system_name = str(user_input.get(CONF_SYSTEM_NAME, "")).strip()
+            self._pending[CONF_SYSTEM_NAME] = system_name or str(
+                data.get(CONF_SYSTEM_NAME, "Riscaldamento Casa")
+            )
+            self._pending[CONF_TEMP_AWAY] = round(
+                float(user_input.get(CONF_TEMP_AWAY, DEFAULT_TEMP_AWAY)), 1
+            )
+            self._pending[CONF_COLD_TOLERANCE] = float(
+                user_input.get(CONF_COLD_TOLERANCE, DEFAULT_COLD_TOLERANCE)
+            )
+            self._pending[CONF_HOT_TOLERANCE] = float(
+                user_input.get(CONF_HOT_TOLERANCE, DEFAULT_HOT_TOLERANCE)
+            )
+            self._pending[CONF_LOOKAHEAD_ENABLED] = bool(
+                user_input.get(CONF_LOOKAHEAD_ENABLED, DEFAULT_LOOKAHEAD_ENABLED)
+            )
+            return self._save_options()
+
+        return self.async_show_form(
+            step_id="system_settings",
+            data_schema=build_system_settings_schema(data),
+            description_placeholders={
+                "doc_url": build_doc_url(self.hass, "system_settings")
+            },
+        )
+
+    async def async_step_presets_select(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Section 1b: Select a global preset to edit, add a new one (<= 10), or remove one."""
+        data = self._current_data()
+        presets: list[dict[str, Any]] = [
+            dict(p) for p in (data.get(CONF_PRESETS) or build_default_presets())
+        ]
+
+        if user_input is not None:
+            selected = str(user_input[CONF_SELECTED_PRESET_ID])
+            if selected == PRESET_ACTION_ADD:
+                return await self.async_step_preset_add()
+            if selected == PRESET_ACTION_REMOVE:
+                return await self.async_step_preset_remove()
+            self._selected_preset_id = selected
+            return await self.async_step_preset_config()
+
+        preset_options = build_preset_manage_options(self.hass, presets)
+        default_sel = self._selected_preset_id or presets[0][CONF_PRESET_ID]
+        if default_sel not in {opt["value"] for opt in preset_options}:
+            default_sel = presets[0][CONF_PRESET_ID]
+        schema = vol.Schema(
+            {
+                vol.Required(
+                    CONF_SELECTED_PRESET_ID, default=default_sel
+                ): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=preset_options,
+                        mode=selector.SelectSelectorMode.DROPDOWN,
+                    )
+                )
+            }
+        )
+        return self.async_show_form(
+            step_id=_STEP_PRESETS_SELECT,
+            data_schema=schema,
+            description_placeholders={
+                _KEY_PRESET_COUNT: str(len(presets)),
+                _PLACEHOLDER_PRESETS_SUMMARY: build_preset_summary(presets),
+                "doc_url": build_doc_url(self.hass, _STEP_PRESETS_SELECT),
+            },
+        )
+
+    async def async_step_preset_config(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Section 1b.1: Edit name and fixed target temperature of a global preset."""
+        data = self._current_data()
+        presets: list[dict[str, Any]] = [
+            dict(p) for p in (data.get(CONF_PRESETS) or build_default_presets())
+        ]
+        target_id = self._selected_preset_id or presets[0][CONF_PRESET_ID]
+        preset_idx = next(
+            (i for i, p in enumerate(presets) if p[CONF_PRESET_ID] == target_id), 0
+        )
+        preset_data = presets[preset_idx]
+        errors: dict[str, str] = {}
+
+        if user_input is not None:
+            errors = validate_preset_input(
+                user_input, presets, exclude_preset_id=preset_data[CONF_PRESET_ID]
+            )
+            if not errors:
+                presets[preset_idx] = {
+                    CONF_PRESET_ID: preset_data[CONF_PRESET_ID],
+                    CONF_PRESET_NAME: str(user_input[CONF_PRESET_NAME]).strip(),
+                    CONF_PRESET_TEMP: round(float(user_input[CONF_PRESET_TEMP]), 1),
+                }
+                self._pending[CONF_PRESETS] = presets
+                return self._save_options()
+
+        name_default = (
+            str(user_input.get(CONF_PRESET_NAME, preset_data[CONF_PRESET_NAME]))
+            if user_input is not None
+            else str(preset_data[CONF_PRESET_NAME])
+        )
+        temp_default = (
+            float(user_input.get(CONF_PRESET_TEMP, preset_data[CONF_PRESET_TEMP]))
+            if user_input is not None
+            else float(preset_data[CONF_PRESET_TEMP])
+        )
+        return self.async_show_form(
+            step_id="preset_config",
+            data_schema=build_preset_form_schema(name_default, temp_default),
+            description_placeholders={
+                "preset_name": str(preset_data[CONF_PRESET_NAME]),
+                "doc_url": build_doc_url(self.hass, _STEP_PRESETS_SELECT),
+            },
             errors=errors,
+        )
+
+    async def async_step_preset_add(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Section 1b.2: Create a new global preset dynamically (max 10)."""
+        data = self._current_data()
+        presets: list[dict[str, Any]] = [
+            dict(p) for p in (data.get(CONF_PRESETS) or build_default_presets())
+        ]
+        if len(presets) >= MAX_PRESETS:
+            return await self.async_step_presets_select()
+
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            errors = validate_preset_input(user_input, presets)
+            if not errors:
+                new_id = build_unique_preset_id(
+                    [str(p[CONF_PRESET_ID]) for p in presets]
+                )
+                presets.append(
+                    {
+                        CONF_PRESET_ID: new_id,
+                        CONF_PRESET_NAME: str(user_input[CONF_PRESET_NAME]).strip(),
+                        CONF_PRESET_TEMP: round(float(user_input[CONF_PRESET_TEMP]), 1),
+                    }
+                )
+                self._pending[CONF_PRESETS] = presets
+                self._selected_preset_id = new_id
+                return self._save_options()
+
+        spec = default_preset_spec_for_index(len(presets) + 1)
+        existing_names = {str(p[CONF_PRESET_NAME]).strip().lower() for p in presets}
+        default_name = str(spec[CONF_PRESET_NAME])
+        if default_name.lower() in existing_names:
+            default_name = f"Preset {len(presets) + 1}"
+        name_default = (
+            str(user_input.get(CONF_PRESET_NAME, default_name))
+            if user_input is not None
+            else default_name
+        )
+        temp_default = (
+            float(user_input.get(CONF_PRESET_TEMP, spec[CONF_PRESET_TEMP]))
+            if user_input is not None
+            else float(spec[CONF_PRESET_TEMP])
+        )
+        return self.async_show_form(
+            step_id="preset_add",
+            data_schema=build_preset_form_schema(name_default, temp_default),
+            description_placeholders={
+                _KEY_PRESET_COUNT: str(len(presets)),
+                "doc_url": build_doc_url(self.hass, _STEP_PRESETS_SELECT),
+            },
+            errors=errors,
+        )
+
+    async def async_step_preset_remove(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Section 1b.3: Remove a global preset (min 1) and set its calendar cells to off."""
+        data = self._current_data()
+        presets: list[dict[str, Any]] = [
+            dict(p) for p in (data.get(CONF_PRESETS) or build_default_presets())
+        ]
+        if len(presets) <= MIN_PRESETS:
+            return await self.async_step_presets_select()
+
+        if user_input is not None:
+            remove_id = str(user_input[CONF_REMOVE_PRESET_ID])
+            updated_data = dict(data)
+            apply_preset_remove(updated_data, remove_id)
+            self._pending[CONF_PRESETS] = updated_data[CONF_PRESETS]
+            self._pending[CONF_ZONES] = updated_data[CONF_ZONES]
+            self._selected_preset_id = updated_data[CONF_PRESETS][0][CONF_PRESET_ID]
+            return self._save_options()
+
+        preset_options = build_preset_select_options(presets)
+        schema = vol.Schema(
+            {
+                vol.Required(
+                    CONF_REMOVE_PRESET_ID, default=presets[-1][CONF_PRESET_ID]
+                ): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=preset_options,
+                        mode=selector.SelectSelectorMode.DROPDOWN,
+                    )
+                )
+            }
+        )
+        return self.async_show_form(
+            step_id="preset_remove",
+            data_schema=schema,
+            description_placeholders={
+                "doc_url": build_doc_url(self.hass, _STEP_PRESETS_SELECT)
+            },
         )
 
     async def async_step_generator_power(
@@ -574,14 +863,17 @@ class SmartZoneHeatingOptionsFlow(config_entries.OptionsFlow):
     async def async_step_zone_add(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Section 5.2: Add a new heating zone/floor dynamically."""
+        """Section 2.2: Add a new heating zone/floor dynamically."""
         data = self._current_data()
         zones: list[dict[str, Any]] = [dict(z) for z in data.get(CONF_ZONES, [])]
+        presets: list[dict[str, Any]] = [
+            dict(p) for p in (data.get(CONF_PRESETS) or build_default_presets())
+        ]
         next_idx = len(zones) + 1
 
         if user_input is not None:
             zone_id = build_unique_zone_id(zones, str(user_input[CONF_ZONE_NAME]))
-            zones.append(build_zone_dict_from_setup(zone_id, user_input))
+            zones.append(build_zone_dict_from_setup(zone_id, user_input, presets))
             self._pending[CONF_ZONES] = zones
             self._pending[CONF_ZONE_COUNT] = len(zones)
             self._selected_zone_id = zone_id
@@ -591,8 +883,8 @@ class SmartZoneHeatingOptionsFlow(config_entries.OptionsFlow):
             step_id="zone_add",
             data_schema=build_zone_setup_schema(next_idx, next_idx),
             description_placeholders={
+                _PLACEHOLDER_PRESETS_SUMMARY: build_preset_summary(presets),
                 "doc_url": build_doc_url(self.hass, "zone_config"),
-                **build_slot_placeholders(data),
             },
         )
 
@@ -645,9 +937,12 @@ class SmartZoneHeatingOptionsFlow(config_entries.OptionsFlow):
     async def async_step_zone_config(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Section 5.1: Edit per-floor name, valve, temp sensor, schedule slots, presets, and windows."""
+        """Section 2.1: Edit per-floor name, valve, temp sensor, schedule toggle, and windows."""
         data = self._current_data()
         zones: list[dict[str, Any]] = [dict(z) for z in data.get(CONF_ZONES, [])]
+        presets: list[dict[str, Any]] = [
+            dict(p) for p in (data.get(CONF_PRESETS) or build_default_presets())
+        ]
         target_id = self._selected_zone_id or (zones[0][CONF_ZONE_ID] if zones else "")
         zone_idx = next(
             (i for i, z in enumerate(zones) if z[CONF_ZONE_ID] == target_id), 0
@@ -669,8 +964,8 @@ class SmartZoneHeatingOptionsFlow(config_entries.OptionsFlow):
             ),
             description_placeholders={
                 "zone_name": str(zone_data.get(CONF_ZONE_NAME, target_id)),
+                _PLACEHOLDER_PRESETS_SUMMARY: build_preset_summary(presets),
                 "doc_url": build_doc_url(self.hass, "zone_config"),
-                **build_slot_placeholders(data),
             },
         )
 
