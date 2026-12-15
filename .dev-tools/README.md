@@ -6,7 +6,7 @@
 
 ## 1. Eseguire i Test Automatici e i Controlli di Qualità (`pytest` + `ruff`)
 
-Tutti i test automatici girano in un container isolato con **Python 3.14.10** e **Home Assistant 2026.12.2** (`pytest-homeassistant==2026.12.2` + `ruff==0.17.4`), senza sporcare il sistema operativo host:
+Tutti i test automatici girano in un container isolato con **Python 3.14.10** e **Home Assistant 2026.12.2** (`pytest-homeassistant==2026.12.2`, `pytest-cov` + `ruff==0.17.4`), senza sporcare il sistema operativo host (e vengono eseguiti automaticamente anche su GitHub Actions tramite `.github/workflows/sonar.yml` caricando `coverage.xml` su SonarCloud):
 
 ```powershell
 docker compose -f .dev-tools/docker-compose.test.yml run --rm test-runner
@@ -15,7 +15,7 @@ docker compose -f .dev-tools/docker-compose.test.yml run --rm test-runner
 Il comando esegue in sequenza:
 1. Verifica sintattica bytecode (`python3 -m py_compile custom_components/smart_zone_heating/*.py`).
 2. Analisi statica e linting con **Ruff** (`ruff check --select E,F,W --ignore E501`).
-3. **Scenari di test end-to-end** (`pytest -c .dev-tools/pytest.ini .dev-tools/tests -v`):
+3. **Scenari di test end-to-end con coverage** (`pytest -c .dev-tools/pytest.ini .dev-tools/tests --cov=custom_components/smart_zone_heating --cov-report=term-missing -v`):
    - `test_config_flow.py`: Wizard semplificato (fasce orarie default + notifiche opzionali), tutte le **5 sezioni tematiche del menu Ingranaggio** (`1. general_settings`, `2. zones_select`, `3. generator_power`, `4. plant_safety`, `5. notifications`), validazione dipendenza Watt su sicurezza manuale, migrazione automatica `v1.x -> v2.0.0` (`async_migrate_entry`) e pulizia entità `number`/`select`/`time`/switch obsolete.
    - `test_smart_management.py`: **Gestione Anticipata (1 ora / prossime 2 caselle)**: skip con notifica `Info` anti-spam quando nella prossima ora arriva `Spento` o un target inferiore già coperto (es. `16.4 > 16.0 - 0.5`), accensione regolare se la stufa è già accesa per un altro piano, invarianza regole finestre, bypass `PRESET_NONE` e toggle ON/OFF in Sezione 1 del menu Ingranaggio.
    - `test_weekly_schedule.py`: Matrice settimanale 7×48 (`30 min`) per zona, blocchi `Spento`/`Fuori Casa`, continuità override `PRESET_NONE` nello stesso blocco, ripristino da fasce base ed endpoint WebSocket (`get_schedule`, `set_schedule`, `set_schedule_enabled`, inclusa telemetria live Overview).
