@@ -19,7 +19,7 @@ from homeassistant.helpers import event as ha_event
 
 from .const import DOMAIN, INTEGRATION_VERSION
 from .coordinator import SmartZoneConfigEntry, SmartZoneHeatingCoordinator
-from .migration import cleanup_legacy_entities, migrate_v1_to_v2_data
+from .migration import cleanup_legacy_entities, migrate_v1_to_v2_data, migrate_v2_to_v3_data
 from .repairs import sync_unavailable_repair_issue
 from .websocket_api import async_register_websocket_commands
 
@@ -88,23 +88,34 @@ def _register_one_time_listener(
     entry.async_on_unload(_cleanup)
 
 
+_V2_ENTRY_VERSION = 2
+_CURRENT_ENTRY_VERSION = 3
+
+
 async def async_migrate_entry(
     hass: HomeAssistant, entry: SmartZoneConfigEntry
 ) -> bool:
-    """Migrate Smart Zone Heating v1.x entries to v2.0.0 schema and purge legacy entities."""
-    if entry.version > 2:
+    """Migrate Smart Zone Heating v1.x/v2.0 entries to v2.1.0 schema and purge legacy entities."""
+    if entry.version > _CURRENT_ENTRY_VERSION:
         return False
-    if entry.version < 2:
+    if entry.version < _CURRENT_ENTRY_VERSION:
+        from_version = entry.version
         merged = {**entry.data, **entry.options}
-        migrated = migrate_v1_to_v2_data(merged)
-        migrated_options = dict(migrated) if entry.options else {}
+        data_v2 = (
+            migrate_v1_to_v2_data(merged)
+            if from_version < _V2_ENTRY_VERSION
+            else dict(merged)
+        )
+        data_v3 = migrate_v2_to_v3_data(data_v2)
+        migrated_options = dict(data_v3) if entry.options else {}
         hass.config_entries.async_update_entry(
             entry,
-            data=migrated,
+            data=data_v3,
             options=migrated_options,
-            version=2,
+            version=_CURRENT_ENTRY_VERSION,
         )
-        cleanup_legacy_entities(hass, entry)
+        if from_version < _V2_ENTRY_VERSION:
+            cleanup_legacy_entities(hass, entry)
     return True
 
 

@@ -1,16 +1,17 @@
 # Task Progress & Architectural Tracking (`develop`)
 
-> Milestone `v2.0.0` released (`64be7c2`, 2026-12-15). Active post-v2 work on `develop` tracks CI test coverage and SonarCloud CI-based integration.
+> Milestone `v2.0.0` released (`64be7c2`, 2026-12-15), followed by SonarCloud Coverage CI (`d58eea4`). Active work on `develop` implements **`v2.1.0` — Global Dynamic Presets (`1..10`)**.
 
 ---
 
 ## 🔄 Active Work (`develop`)
 
-### CI Coverage & SonarCloud CI-Based Analysis
-- [x] Replaced `.sonarcloud.properties` with `sonar-project.properties` enabling `sonar.python.coverage.reportPaths=coverage.xml` and scoping `python:S7503` exclusions to Home Assistant Core's 6 required async entry points (`__init__.py`, `climate.py`, `switch.py`, `sensor.py`, `binary_sensor.py`, `diagnostics.py`).
-- [x] Added `pytest-cov` to `.dev-tools/Dockerfile.test` and `.dev-tools/docker-compose.test.yml` and ignored `.venv/` / `.coverage*` / `coverage.xml` in `.gitignore`.
-- [x] Added `.github/workflows/sonar.yml` (`Pytest Coverage & SonarCloud`) running tests + XML coverage on `develop`/`main`/PRs with `SONAR_TOKEN`.
-- [x] Verified first live CI pytest + Cobertura XML coverage ingestion (`37 passed`, `92%` coverage) into SonarCloud (`591c995`) and scoped `sonar.coverage.exclusions` to `custom_components/smart_zone_heating/frontend/**` so JS UI code remains statically analyzed without dragging down Python backend coverage.
+### Milestone `v2.1.0` — Global Dynamic Presets (`1..10`) & `VERSION = 3`
+- [x] **CI Cleanup & Dependabot Hygiene (`7576f7c`)**: Closed stale Dependabot PRs/branches, pinned `actions/checkout` v7.0.1 and `hassfest` SHAs, configured Python 3.14 constraint.
+- [x] **Core Backend (`const.py`, `models.py`, `migration.py`, `__init__.py`, `coordinator.py`, `climate.py`, `diagnostics.py`)**: Replaced fixed 4 per-zone slots with `1..10` globally shared presets + global `temp_away`; implemented `VERSION = 3` migration (`v1.x`/`v2.0` -> `v2.1`).
+- [x] **ConfigFlow & Gear Menu Submenu (`flow_helpers.py`, `config_flow.py`)**: Added Wizard `preset_count` (`1..10`) + Step 1b (`preset`), simplified Step 2 zones, and built Section 1 submenu (`system_settings` + `presets_select` with add/edit/remove & `"off"` calendar cleanup).
+- [x] **WebSocket, Frontend Card, Translations & Docs (`websocket_api.py`, `szh-schedule-card.js`, `strings.json`, `translations/*.json`, `docs/{IT,EN}.md`, `README.md`, `CHANGELOG.md`, `AGENTS.md`)**: Dynamic preset palette (`1..10`), IT/EN preset terminology, anchored help links.
+- [x] **Automated Tests & Full Verification**: Updated test fixtures and suites (`39 passed`, `92%` coverage), added dynamic preset CRUD & `v2.0->v2.1` migration tests, verified strict/extended Ruff, translation parity, doc anchors, and live `ha-smart-zone-test`.
 
 ---
 

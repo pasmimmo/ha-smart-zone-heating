@@ -42,9 +42,9 @@ Negli impianti idronici con generatore unico e inerzia termica elevata, pilotare
 
 ## 2. Come Funziona in Generale
 
-Ad ogni variazione dei sensori (o al cambio fascia oraria), il coordinator centrale valuta tutte le zone in tempo reale seguendo quattro passaggi logici:
+Ad ogni variazione dei sensori (o al cambio orario di preset), il coordinator centrale valuta tutte le zone in tempo reale seguendo quattro passaggi logici:
 
-1. **Raccolta dello stato attuale:** legge temperatura ambiente, stato dei gruppi finestra, fascia settimanale attiva (o eventuale modifica manuale sul termostato), modalità *Fuori Casa* e potenza istantanea del generatore (se presente il sensore in Watt).
+1. **Raccolta dello stato attuale:** legge temperatura ambiente, stato dei gruppi finestra, preset attivo dal calendario settimanale (o eventuale modifica manuale sul termostato), modalità *Fuori Casa* e potenza istantanea del generatore (se presente il sensore in Watt).
 2. **Calcolo della domanda termica:** ogni zona verifica se deve accendersi o spegnersi rispetto alle soglie configurate (**tolleranza freddo/caldo**), applicando le protezioni attive come **Gestione Finestre** e **Gestione Anticipata**.
 3. **Attuazione con priorità idraulica:**
    - All'avvio apre **prima** le elettrovalvole delle zone richiedenti, verifica che almeno una valvola sia disponibile e poi accende il **generatore comune**.
@@ -169,7 +169,7 @@ Questa sezione descrive nel dettaglio ogni funzionalità dell'integrazione e il 
     * Se le finestre vengono chiuse **prima della scadenza**, il timer viene annullato senza spegnere l'impianto (`INFO`).
     * Se allo scadere del timer la finestra è **ancora aperta**, il termostato passa in **`OFF`** e viene inviata una notifica di avvenuto spegnimento per finestra aperta.
   * **Spegnimento manuale prioritario:** se l'utente porta manualmente il termostato su `OFF` durante il conto alla rovescia o l'inibizione, la zona resta spenta anche quando la finestra verrà richiusa.
-* **Dove si configura:** per ogni singola zona in **[Sezione 2 — Zone, Piani, Preset e Finestre](#2-zone-piani-preset-e-finestre)** del menu Ingranaggio (abilitazione gruppo, elenco sensori, ritardo in minuti).
+* **Dove si configura:** per ogni singola zona in **[Sezione 2 — Zone, Piani e Finestre](#2-zone-piani-e-finestre)** del menu Ingranaggio (abilitazione gruppo, elenco sensori, ritardo in minuti).
 
 ---
 
@@ -189,14 +189,14 @@ Questa sezione descrive nel dettaglio ogni funzionalità dell'integrazione e il 
 
 ### 3.3 Tolleranze Termiche e Preset Fissi vs Temporanei
 
-* **A cosa serve:** regola con precisione quando accendere e spegnere ciascuna zona mantenendo intatte le temperature salvate per ogni fascia oraria.
+* **A cosa serve:** regola con precisione quando accendere e spegnere ciascuna zona condividendo preset globali univoci su tutto l'impianto senza che modifiche temporanee li sovrascrivano.
 * **Come funziona:**
   * **Tolleranza freddo e caldo indipendenti (`0.0`–`2.0 °C`, passo `0.1 °C`, default `0.3 °C`):**
     * La zona **richiede calore** quando $T_{\text{attuale}} \le T_{\text{target}} - \text{Tolleranza Freddo}$ (o strettamente $< T_{\text{target}}$ se entrambe le tolleranze sono `0.0 °C`, evitando oscillazioni continue sul punto esatto).
     * La zona **smette di richiedere calore** quando $T_{\text{attuale}} \ge T_{\text{target}} + \text{Tolleranza Caldo}$.
-  * **Preset fissi (`Fascia 1..4` e `Fuori Casa`):** rappresentano le temperature preimpostate e non vengono alterati dai comandi rapidi sulla card termostato.
+  * **Preset globali dinamici (`1..10`) e `Fuori Casa`:** ogni preset (es. *Comfort 20.5 °C*, *Eco 19.0 °C*, *Notte 18.0 °C*) definisce un nome e una temperatura target fissa condivisa da tutte le zone. Creandone fino a 10, puoi differenziare liberamente gli scenari assegnandoli alle diverse stanze nel calendario settimanale.
   * **Override temporaneo (`Nessuno` / `none`):** alzando o abbassando manualmente i gradi dal cursore del termostato, il target viene aggiornato momentaneamente e il preset passa a **`Nessuno`**. Al cambio verso un blocco orario differente (o selezionando un preset manualmente, o attivando *Fuori Casa*), la zona riprende regolarmente la temperatura programmata.
-* **Dove si configura:** tolleranze e nomi opzionali delle 4 fasce in **[Sezione 1 — Impianto, Tolleranze e Fasce](#1-impianto-tolleranze-e-fasce)**; temperature fisse per ciascuna zona in **[Sezione 2](#2-zone-piani-preset-e-finestre)**.
+* **Dove si configura:** tolleranze, `Fuori Casa` globale e creazione/modifica/rimozione dei preset in **[Sezione 1 — Impostazioni Generali e Preset Globali](#1-impostazioni-generali-e-preset-globali)**.
 
 ---
 
@@ -204,28 +204,28 @@ Questa sezione descrive nel dettaglio ogni funzionalità dell'integrazione e il 
 
 * **A cosa serve:** offre un'unica interfaccia visuale per monitorare l'intero impianto e personalizzare gli orari piano per piano senza dover aprire impostazioni complesse.
 * **Come funziona:**
-  * All'avvio l'integrazione preconfigura una programmazione standard basata su 4 fasce (`07:00`, `13:00`, `18:00`, `22:00`), subito modificabile.
+  * All'avvio ogni zona riceve una programmazione settimanale iniziale predefinita (`07:00–22:00` primo preset, ore notturne ultimo preset configurato), subito modificabile.
   * Nel menu laterale di Home Assistant è disponibile il pannello dedicato **Smart Zone Heating** con due schede:
     * **Panoramica (`Overview`):** mostra stato del generatore, potenza in Watt, timer smaltimento residuo, eventuali alert sensori, selettori rapidi (*Attiva Termostati*, *Fuori Casa*, *Programmazione Oraria*) e card interattive per ogni zona (`+/- 0.5 °C`, preset rapidi, `HEAT/OFF`, stato valvola e finestre).
-    * **Programmazione (`Schedule`):** griglia interattiva **Ore × Giorni** (`7 giorni × 48 blocchi da 30 min`) per piano. Permette di disegnare con il mouse assegnando **`Fascia 1..4`**, **`Fuori Casa`** o **`Spento`**, usare scorciatoie Feriali/Weekend, copiare la settimana da un piano all'altro o ripristinare i predefiniti.
-  * **Blocchi `Spento` (`Off`):** portano temporaneamente in pausa la zona per quell'intervallo e la riattivano in `HEAT` al rientro in fascia (a meno che l'utente non abbia impostato `OFF` manualmente).
-  * **Continuità override manuale:** se nella griglia due o più celle consecutive da `30 min` usano lo stesso preset (es. `Fascia 1` dalle `08:00` alle `12:00`), un eventuale override temporaneo impostato alle `09:00` resta valido finché il blocco non cambia fascia.
+    * **Programmazione (`Schedule`):** griglia interattiva **Ore × Giorni** (`7 giorni × 48 blocchi da 30 min`) per piano. Permette di disegnare con il mouse assegnando qualsiasi **`Preset globale (1..10)`**, **`Fuori Casa`** o **`Spento`**, usare scorciatoie Feriali/Weekend, copiare la settimana da un piano all'altro o ripristinare i predefiniti.
+  * **Blocchi `Spento` (`Off`):** portano temporaneamente in pausa la zona per quell'intervallo e la riattivano in `HEAT` al rientro in un preset attivo (a meno che l'utente non abbia impostato `OFF` manualmente). Rimuovendo un preset globale in uso, le relative caselle vengono impostate automaticamente su `Spento`.
+  * **Continuità override manuale:** se nella griglia due o più celle consecutive da `30 min` usano lo stesso preset (es. `Comfort` dalle `08:00` alle `12:00`), un eventuale override temporaneo impostato alle `09:00` resta valido finché il blocco non cambia preset.
   * Tutte le modifiche nella griglia si salvano istantaneamente via WebSocket senza ricaricare l'integrazione ed è disponibile anche la Lovelace card auto-registrata **`custom:szh-schedule-card`** *(con modalità opzionale `view: overview`)*.
-* **Dove si configura:** l'abilitazione globale si trova nei **Controlli** (`[SZH] Programmazione Oraria`) e nel pannello laterale; l'abilitazione per singolo piano è in **[Sezione 2](#2-zone-piani-preset-e-finestre)** del menu Ingranaggio.
+* **Dove si configura:** l'abilitazione globale si trova nei **Controlli** (`[SZH] Programmazione Oraria`) e nel pannello laterale; l'abilitazione per singolo piano è in **[Sezione 2](#2-zone-piani-e-finestre)** del menu Ingranaggio.
 
 ---
 
 ### 3.5 Gestione Anticipata (Orizzonte 1 Ora)
 
-* **A cosa serve:** nei generatori a lenta risposta (come stufe idro o caldaie a biomassa), l'accensione da freddo richiede energia e tempo per portare in temperatura l'impianto. Questa funzione evita di accendere il generatore a ridosso di un calo programmato del target o di un passaggio a `Spento` entro la prossima ora, quando l'ambiente si trova già a un livello termico accettabile per la fascia successiva.
+* **A cosa serve:** nei generatori a lenta risposta (come stufe idro o caldaie a biomassa), l'accensione da freddo richiede energia e tempo per portare in temperatura l'impianto. Questa funzione evita di accendere il generatore a ridosso di un calo programmato del target o di un passaggio a `Spento` entro la prossima ora, quando l'ambiente si trova già a un livello termico accettabile per il preset successivo.
 * **Come funziona:**
   * Viene valutata **solo prima di avviare da freddo** una zona attualmente ferma con programmazione automatica attiva (non interviene mai per interrompere un ciclo già acceso, né durante un override manuale `Nessuno`).
   * Verifica la programmazione della zona nell'orizzonte della **prossima ora** (le prossime 2 caselle da `30 minuti`):
-    1. **Passaggio a `Spento` (`Off`):** se entro 60 minuti la fascia passa a `Spento`, l'avvio viene rimandato.
-    2. **Passaggio a un target inferiore:** se entro 60 minuti il target scende, confronta la temperatura attuale con la soglia di accensione della fascia imminente ($T_{\text{target\_futuro}} - \text{Tolleranza Freddo}$). Se la stanza è ancora sopra quella soglia ($T_{\text{attuale}} > T_{\text{target\_futuro}} - \text{Tolleranza Freddo}$), l'accensione viene evitata; se invece la temperatura è già scesa fino o sotto tale soglia, il riscaldamento parte normalmente.
+    1. **Passaggio a `Spento` (`Off`):** se entro 60 minuti la programmazione passa a `Spento`, l'avvio viene rimandato.
+    2. **Passaggio a un target inferiore:** se entro 60 minuti il target scende, confronta la temperatura attuale con la soglia di accensione del preset imminente ($T_{\text{target\_futuro}} - \text{Tolleranza Freddo}$). Se la stanza è ancora sopra quella soglia ($T_{\text{attuale}} > T_{\text{target\_futuro}} - \text{Tolleranza Freddo}$), l'accensione viene evitata; se invece la temperatura è già scesa fino o sotto tale soglia, il riscaldamento parte normalmente.
   * **Condizione fondamentale — Generatore già acceso per un altro piano:** se un altro piano sta già tenendo attivo il generatore nello stesso momento, non esiste costo di accensione a freddo: la **Gestione Anticipata viene ignorata** e la zona richiede regolarmente il calore necessario.
   * **Tracciamento discreto:** quando un avvio viene evitato per questo motivo, l'integrazione registra una singola voce **`ℹ️ [INFO]`** al cambio di stato (senza ripetizioni ad ogni ciclo), lascia invariate tutte le regole sulle finestre aperte ed espone lo stato sui termostati e nelle card della **Panoramica**.
-* **Dove si configura:** attivabile/disattivabile tramite un unico interruttore in **[Sezione 1 — Impianto, Tolleranze e Fasce](#1-impianto-tolleranze-e-fasce)** (`lookahead_enabled`, attivo di default).
+* **Dove si configura:** attivabile/disattivabile tramite un unico interruttore in **[Sezione 1a — Impianto, Tolleranze, Fuori Casa e Gestione Anticipata](#1a-impianto-tolleranze-fuori-casa-e-gestione-anticipata)** (`lookahead_enabled`, attivo di default).
 
 ```mermaid
 flowchart TD
@@ -312,7 +312,7 @@ flowchart TD
 1. Copia la cartella `custom_components/smart_zone_heating` dentro `/config/custom_components/smart_zone_heating`.
 2. **Riavvia Home Assistant**.
 
-> 🔄 **Aggiornamento da versioni `v1.0.x`, `v1.1.x` o `v1.2.x`:** al primo riavvio dopo l'upgrade a `v2.0.0`, Home Assistant esegue automaticamente la migrazione nativa del ConfigEntry (`VERSION = 2`), convertendo isteresi, fasce e orari precedenti nello schema `slot_1..4`, attivando la *Gestione Anticipata*, mantenendo compatibili gli stati salvati dei termostati e rimuovendo eventuali entità `number`/`select`/`time` obsolete senza perdere impostazioni.
+> 🔄 **Aggiornamento da versioni `v1.x` o `v2.0.x`:** al primo riavvio dopo l'upgrade a `v2.1.0`, Home Assistant esegue automaticamente la migrazione nativa del ConfigEntry (`VERSION = 3`), convertendo eventuali vecchie fasce (`v1.x` o `v2.0`) in **preset globali (`1..10`)** senza perdere nomi né temperature per piano, costruendo il calendario settimanale `7×48` e mantenendo compatibili gli stati salvati dei termostati (`RestoreEntity`).
 
 ---
 
@@ -320,15 +320,18 @@ flowchart TD
 
 Vai in **Impostazioni → Dispositivi e servizi → Aggiungi integrazione** e cerca **Smart Zone Heating**:
 
-### Wizard Passo 1: Configurazione Termostati e Zone
-* **Nome dell'impianto** (es. *Riscaldamento Casa*) e **Numero di zone termiche** ($1 \dots 10$).
+### Wizard Passo 1: Configurazione Sistema e Preset
+* **Nome dell'impianto** (es. *Riscaldamento Casa*), **Numero di preset globali** ($1 \dots 10$, default `3`), **Temperatura globale Fuori Casa** (`16.0 °C`) e **Numero di zone termiche** ($1 \dots 10$).
 * **Tolleranza freddo / caldo (°C)** (`0.0`–`2.0 °C`, passo `0.1`, default `0.3 °C`).
-* **Abilita programmazione oraria automatica** (inizializzata con fasce predefinite `07:00`, `13:00`, `18:00`, `22:00`, personalizzabili in seguito dal pannello laterale).
+* **Abilita programmazione oraria automatica** (inizializzata `07:00–22:00` con il primo preset / notturno con l'ultimo, personalizzabile dal pannello laterale).
+
+### Wizard Passo 1b: Creazione Preset Globali
+Ripetuto per ciascun preset richiesto ($1 \dots 10$):
+* **Nome del preset** univoco (es. *Comfort*, *Eco*, *Notte*) e **Temperatura fissa (°C)**.
 
 ### Wizard Passo 2: Termostato e Finestre di Zona
 Ripetuto per ciascuna zona configurata:
 * **Nome zona**, **Switch valvola** e **Sensore di temperatura ambiente**.
-* **Temperature fisse** per **Fascia 1..4** e **Fuori Casa**.
 * **Sensori finestre del piano** (multipli, opzionali) e **Ritardo spegnimento finestra aperta** (default `30 min`).
 
 ### Wizard Passo 3: Generatore, Smaltimento e Ciclo Vita
@@ -344,7 +347,7 @@ Ripetuto per ciascuna zona configurata:
 Aprendo **Impostazioni → Dispositivi e servizi → Smart Zone Heating**, la pagina del dispositivo espone esclusivamente i **Controlli** operativi e la **Diagnostica** in sola lettura (tutte le impostazioni restano ordinate nel menu Ingranaggio):
 
 ### Controlli Quotidiani (`Controls`)
-* **`[SZH] Termostato <Zona>` (`climate`):** modalità `Heat`/`Off`, 4 fasce con nomi personalizzati + `Fuori Casa` e override temporaneo `Nessuno` (`none`).
+* **`[SZH] Termostato <Zona>` (`climate`):** modalità `Heat`/`Off`, tutti i preset globali condivisi + `Fuori Casa` e override temporaneo `Nessuno` (`none`).
 * **`[SZH] Attiva Termostati` (`switch`):** accensione/spegnimento generale sincronizzato con i termostati di zona.
 * **`[SZH] Fuori Casa` (`switch`):** attiva/disattiva la temperatura `Fuori Casa` su tutte le zone.
 * **`[SZH] Programmazione Oraria` (`switch`):** abilita o sospende la programmazione oraria gestita nel pannello laterale **Smart Zone Heating**.
@@ -368,16 +371,22 @@ Aprendo **Impostazioni → Dispositivi e servizi → Smart Zone Heating**, la pa
 
 Cliccando sull'icona dell'**ingranaggio (`Configura`)** nella pagina del dispositivo si accede a un menu diretto diviso per tema in **5 sezioni** che si applicano istantaneamente senza dover ricreare l'integrazione:
 
-### 1. Impianto, Tolleranze e Fasce
+### 1. Impostazioni Generali e Preset Globali
+La Sezione 1 apre il sottomenu dedicato alle impostazioni condivise su tutto l'impianto:
+
+#### 1a. Impianto, Tolleranze, Fuori Casa e Gestione Anticipata
 * **Nome dell'impianto** (`system_name`): aggiorna titolo dispositivo e integrazione.
+* **Temperatura globale Fuori Casa (°C)** (`temp_away`): temperatura condivisa da tutte le zone quando `Fuori Casa` è attivo.
 * **Tolleranza freddo / caldo (°C)** (`cold_tolerance`, `hot_tolerance`): margini termici di avvio e arresto.
 * **Abilita Gestione Anticipata (prossima ora)** (`lookahead_enabled`): attiva/disattiva la prevenzione avvii da freddo descritta in [3.5](#35-gestione-anticipata-orizzonte-1-ora).
-* **Nome Fascia 1..4 (opzionale)** (`slot_1_name`..`slot_4_name`): personalizza le etichette mostrate su termostati e griglia settimanale (lasciando vuoto usa `Fascia 1..4`).
 
-### 2. Zone, Piani, Preset e Finestre
+#### 1b. Gestione Preset Globali (1–10)
+Gestisci dinamicamente i preset condivisi su tutto l'impianto: seleziona un preset esistente per modificarne **nome** e **temperatura fissa**, aggiungi un nuovo preset (**`➕ Aggiungi un nuovo preset`**, fino a `10`) oppure rimuovilo (**`🗑️ Rimuovi un preset`**, mantenendone almeno `1`; le caselle calendario che lo usavano passano automaticamente a `Spento`).
+
+### 2. Zone, Piani e Finestre
 Seleziona la zona da modificare oppure scegli **`➕ Aggiungi nuovo piano / zona`** / **`🗑️ Rimuovi un piano / zona`** (con pulizia automatica del registro entità e riallineamento delle valvole di smaltimento/sicurezza):
 * **Hardware zona:** nome del piano, switch valvola e sensore temperatura (escludendo automaticamente i sensori specchio `[SZH]`).
-* **Programmazione & Preset Fissi:** abilitazione programma per il piano e temperature fisse (`Fascia 1..4` + `Fuori Casa`).
+* **Programmazione di zona:** abilita/disabilita il calendario settimanale per il singolo piano (i preset orari si disegnano dal pannello laterale).
 * **Gruppo Finestre:** abilitazione, selezione multipla sensori `binary_sensor` e ritardo spegnimento a riscaldamento acceso.
 
 ### 3. Generatore di Calore e Sensore Watt

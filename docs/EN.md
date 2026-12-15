@@ -44,7 +44,7 @@ Hydronic installations shared across multiple zones with thermal inertia expose 
 
 On every sensor change or schedule boundary, the central coordinator evaluates all zones in four clean steps:
 
-1. **Collect live plant state:** reads room temperatures, window group states, active weekly schedule slots (or manual thermostat overrides), global *Away* mode, and generator electrical draw (if a Watt sensor is configured).
+1. **Collect live plant state:** reads room temperatures, window group states, active weekly preset blocks (or manual thermostat overrides), global *Away* mode, and generator electrical draw (if a Watt sensor is configured).
 2. **Compute thermal demand:** each zone compares its room temperature against its setpoint using **Cold/Hot tolerances**, applying active operational guards such as **Window Management** and **Lookahead Management**.
 3. **Actuate with hydraulic priority:**
    - On startup, opens the demanding zone valves **first**, verifies valve availability, and only then switches on the common **Heat Generator**.
@@ -169,7 +169,7 @@ Each feature is documented uniformly below (*Purpose*, *Behavior*, and *Where to
     * If all windows close **before expiry**, the shutdown timer cancels cleanly (`INFO`).
     * If still open **when the timer expires**, the thermostat turns **`OFF`** and notifies the user.
   * **Manual `OFF` precedence:** if the user explicitly turns the thermostat `OFF` while a window is open or paused, closing the window later will never unexpectedly turn heating back on.
-* **Where to configure:** per floor inside Gear Menu **[Section 2 — Zones, Floors, Presets & Windows](#2-zones-floors-presets-and-windows)** (monitoring toggle, sensor multi-select, shutdown delay in minutes).
+* **Where to configure:** per floor inside Gear Menu **[Section 2 — Zones, Floors and Windows](#2-zones-floors-and-windows)** (monitoring toggle, sensor multi-select, shutdown delay in minutes).
 
 ---
 
@@ -189,14 +189,14 @@ Each feature is documented uniformly below (*Purpose*, *Behavior*, and *Where to
 
 ### 3.3 Cold/Hot Tolerances and Fixed vs Temporary Presets
 
-* **Purpose:** provides precise turn-on/turn-off thermal deadbands while ensuring manual slider adjustments never overwrite saved preset setpoints.
+* **Purpose:** provides precise turn-on/turn-off thermal deadbands across globally shared presets while ensuring manual slider adjustments never overwrite saved setpoints.
 * **Behavior:**
   * **Independent Cold & Hot Tolerances (`0.0`–`2.0 °C`, step `0.1 °C`, default `0.3 °C`):**
     * **Heat demand starts** when $T_{\text{current}} \le T_{\text{target}} - \text{Cold tolerance}$ (or strictly $< T_{\text{target}}$ when both tolerances are `0.0 °C`, avoiding rapid chattering right on target).
     * **Heat demand stops** when $T_{\text{current}} \ge T_{\text{target}} + \text{Hot tolerance}$.
-  * **Fixed presets (`Slot 1..4` & `Away`):** stored setpoints stay unchanged regardless of ad-hoc adjustments.
+  * **Global Dynamic Presets (`1..10`) & `Away`:** each global preset (e.g., *Comfort 20.5 °C*, *Eco 19.0 °C*, *Night 18.0 °C*) defines a unique label and fixed target temperature shared across the whole plant. Need different targets per floor? Create up to 10 presets and paint each floor's weekly schedule independently.
   * **Temporary override (`None` / `none`):** changing the target temperature on the thermostat card switches the zone to a temporary setpoint (`preset_mode = none`) until the next scheduled transition, preset selection, or *Away* toggle.
-* **Where to configure:** tolerances and optional slot names in **[Section 1 — System, Tolerances & Schedule Slots](#1-system-tolerances-and-schedule-slots)**; per-floor temperatures in **[Section 2](#2-zones-floors-presets-and-windows)**.
+* **Where to configure:** tolerances, global `Away`, and dynamic preset management in **[Section 1 — General Settings and Global Presets](#1-general-settings-and-global-presets)**.
 
 ---
 
@@ -204,14 +204,14 @@ Each feature is documented uniformly below (*Purpose*, *Behavior*, and *Where to
 
 * **Purpose:** gives you a fast, visual workspace to monitor the live heating plant and paint per-floor weekly timetables in 30-minute resolution.
 * **Behavior:**
-  * Ships pre-initialized with a sensible 4-slot baseline (`07:00`, `13:00`, `18:00`, `22:00`), immediately editable without setup friction.
+  * New zones start pre-initialized with a sensible default weekly timetable (`07:00–22:00` primary preset, overnight last preset), immediately editable without setup friction.
   * The **Smart Zone Heating** sidebar panel opens across two tabs:
-    * **`Overview` tab:** displays generator phase, live Watt draw, dissipation countdown, sensor health alerts, global toggles (*Enable Thermostats*, *Away Mode*, *Weekly Schedule*), and interactive per-floor cards (`+/- 0.5 °C`, preset chips, `HEAT/OFF`, valve & window status).
-    * **`Schedule` tab:** interactive **Hours × Days** matrix (`7 days × 48 half-hour slots`) per floor, letting you click/drag paint **`Slot 1..4`**, **`Away`**, or **`Off`**, fill Weekdays/Weekends, copy schedules between floors, or reset defaults.
-  * **`Off` blocks:** temporarily pause a floor for that time interval (`schedule_paused_hvac`) and restore `HEAT` on the next active block (respecting manual user `OFF`).
-  * **Manual override continuity:** adjacent identical cells (e.g., `Slot 1` from `08:00` to `12:00`) form one continuous block so a temporary setpoint adjustment stays active until the block genuinely changes.
+    * **`Overview` tab:** displays generator phase, live Watt draw, dissipation countdown, sensor health alerts, global toggles (*Enable Thermostats*, *Away Mode*, *Weekly Schedule*), and interactive per-floor cards (`+/- 0.5 °C`, global preset chips, `HEAT/OFF`, valve & window status).
+    * **`Schedule` tab:** interactive **Hours × Days** matrix (`7 days × 48 half-hour blocks`) per floor, letting you click/drag paint any **`Global Preset (1..10)`**, **`Away`**, or **`Off`**, fill Weekdays/Weekends, copy schedules between floors, or reset defaults.
+  * **`Off` blocks:** temporarily pause a floor for that time interval (`schedule_paused_hvac`) and restore `HEAT` on the next active block (respecting manual user `OFF`). Deleting a global preset automatically turns any referencing calendar cells into `Off`.
+  * **Manual override continuity:** adjacent identical cells (e.g., `Comfort` from `08:00` to `12:00`) form one continuous block so a temporary setpoint adjustment stays active until the block genuinely changes presets.
   * Edits save live via WebSocket without reloading the config entry, and the auto-registered Lovelace card **`custom:szh-schedule-card`** *(including optional `view: overview`)* can be embedded on any dashboard.
-* **Where to configure:** global enable via **Controls** (`[SZH] Weekly Schedule`) or the sidebar panel; per-floor schedule enable in **[Section 2](#2-zones-floors-presets-and-windows)**.
+* **Where to configure:** global enable via **Controls** (`[SZH] Weekly Schedule`) or the sidebar panel; per-floor schedule enable in **[Section 2](#2-zones-floors-and-windows)**.
 
 ---
 
@@ -225,7 +225,7 @@ Each feature is documented uniformly below (*Purpose*, *Behavior*, and *Where to
     2. **Upcoming lower target:** if target temperature drops within 1 hour, checks the room against the upcoming turn-on threshold ($T_{\text{future}} - \text{Cold tolerance}$). If $T_{\text{current}} > T_{\text{future}} - \text{Cold tolerance}$, startup is deferred; if the room is colder than or equal to that threshold, heating starts normally.
   * **Key safeguard — Generator already active for another floor:** if at least one other floor is already holding the generator ON in the current cycle, there is no cold-start penalty—**Lookahead Management is bypassed** and the zone heats immediately.
   * **Quiet telemetry:** emits a single **`ℹ️ [INFO]`** event when deferring ignition (no spam), leaves open-window rules unchanged, and surfaces status on climate attributes and Overview cards.
-* **Where to configure:** single ON/OFF toggle in **[Section 1 — System, Tolerances & Schedule Slots](#1-system-tolerances-and-schedule-slots)** (`lookahead_enabled`, enabled by default).
+* **Where to configure:** single ON/OFF toggle in **[Section 1a — System, Tolerances, Away and Lookahead](#1a-system-tolerances-away-and-lookahead)** (`lookahead_enabled`, enabled by default).
 
 ```mermaid
 flowchart TD
@@ -312,7 +312,7 @@ flowchart TD
 1. Copy `custom_components/smart_zone_heating` into `/config/custom_components/smart_zone_heating`.
 2. **Restart Home Assistant**.
 
-> 🔄 **Upgrading from `v1.0.x`, `v1.1.x`, or `v1.2.x`:** on first restart after upgrading to `v2.0.0`, Home Assistant runs native ConfigEntry migration (`VERSION = 2`), automatically converting legacy hysteresis, Day/Night or Morning–Night keys into canonical `slot_1..4`, enabling Lookahead Management, keeping restored climate presets compatible, and purging obsolete `number`/`select`/`time` registry entities with zero data loss.
+> 🔄 **Upgrading from `v1.x` or `v2.0.x`:** on first restart after upgrading to `v2.1.0`, Home Assistant runs native ConfigEntry migration (`VERSION = 3`), automatically converting historical slots into **dynamic global presets (`1..10`)** while preserving every floor's custom names, distinct temperatures, `7×48` weekly timetables, and restored thermostat states with zero data loss.
 
 ---
 
@@ -320,15 +320,18 @@ flowchart TD
 
 Go to **Settings → Devices & Services → Add Integration** and search for **Smart Zone Heating**:
 
-### Wizard Step 1: Thermostats and Zones Setup
-* **System name** (e.g., *Home Heating*) and **Number of thermal zones** ($1 \dots 10$).
+### Wizard Step 1: System and Presets Setup
+* **System name** (e.g., *Home Heating*), **Number of global presets** ($1 \dots 10$, default `3`), **Global Away temperature** (`16.0 °C`), and **Number of thermal zones** ($1 \dots 10$).
 * **Cold / Hot tolerance (°C)** (`0.0`–`2.0 °C`, step `0.1`, default `0.3 °C`).
-* **Enable automatic schedule** (pre-configured with `07:00`, `13:00`, `18:00`, `22:00`, customizable anytime in the sidebar panel).
+* **Enable automatic schedule** (initialized `07:00–22:00` primary preset / overnight last preset, customizable anytime in the sidebar panel).
+
+### Wizard Step 1b: Global Presets Setup
+Repeated for each requested preset ($1 \dots 10$):
+* **Unique preset name** (e.g., *Comfort*, *Eco*, *Night*) and **Fixed target temperature (°C)**.
 
 ### Wizard Step 2: Zone Thermostat and Windows
 Repeated for each floor/zone:
 * **Zone name**, **Zone valve switch**, and **Room temperature sensor**.
-* **Fixed preset temperatures** for **Slot 1..4** and **Away**.
 * **Floor window sensors** (multi-select, optional) and **Open-window shutdown delay** (default `30 min`).
 
 ### Wizard Step 3: Heat Generator, Dissipation and Lifecycle
@@ -344,9 +347,9 @@ Repeated for each floor/zone:
 Under **Settings → Devices & Services → Smart Zone Heating**, the Device page cleanly exposes only daily **Controls** and read-only **Diagnostics**, keeping all setup options inside the Gear Menu:
 
 ### Daily Controls (`Controls`)
-* **`[SZH] Termostato <Zone>` (`climate`):** `Heat`/`Off` modes, 4 named presets + `Away`, and temporary `None` (`none`) override.
+* **`[SZH] Termostato <Zone>` (`climate`):** `Heat`/`Off` modes, all shared global presets + `Away`, and temporary `None` (`none`) override.
 * **`[SZH] Attiva Termostati` (`switch`):** global master enable bidirectionally synced with zone thermostats.
-* **`[SZH] Fuori Casa` (`switch`):** switches all zones to their fixed `Away` temperature.
+* **`[SZH] Fuori Casa` (`switch`):** switches all zones to the global `Away` temperature.
 * **`[SZH] Weekly Schedule` (`switch`):** enables/disables weekly timetables edited in the **Smart Zone Heating** sidebar panel.
 
 ### Live Diagnostics (`Diagnostics`)
@@ -368,16 +371,22 @@ Under **Settings → Devices & Services → Smart Zone Heating**, the Device pag
 
 Click **Configure** (gear icon) on the Device page for one-click access to all 5 thematic sections (applied immediately without re-adding the integration):
 
-### 1. System, Tolerances and Schedule Slots
+### 1. General Settings and Global Presets
+Section 1 opens a clean submenu covering system-wide settings:
+
+#### 1a. System, Tolerances, Away and Lookahead
 * **System name** (`system_name`): updates Device & ConfigEntry name.
+* **Global Away temperature (°C)** (`temp_away`): shared Away setpoint across all zones.
 * **Cold / Hot tolerance (°C)** (`cold_tolerance`, `hot_tolerance`): thermal turn-on/turn-off margins.
 * **Enable Lookahead Management (next hour)** (`lookahead_enabled`): toggles the 1-hour guard described in [3.5](#35-lookahead-management-1-hour-horizon).
-* **Slot 1..4 name (optional)** (`slot_1_name`..`slot_4_name`): custom labels on thermostats and the weekly grid (blank restores `Fascia 1..4`).
 
-### 2. Zones, Floors, Presets and Windows
+#### 1b. Global Presets Management (1–10)
+Manage shared presets dynamically across the entire system: pick an existing preset to update its **name** and **fixed temperature**, add a new preset (**`➕ Add new preset`**, up to `10`), or remove one (**`🗑️ Remove a preset`**, keeping at least `1`; any weekly calendar cells using the removed preset switch automatically to `Off`).
+
+### 2. Zones, Floors and Windows
 Pick an existing floor to edit, or select **`➕ Add new floor / zone`** / **`🗑️ Remove a floor / zone`** (automatically cleans up removed entities and rebinds cooldown/safety valves):
 * **Zone Hardware:** floor name, valve switch, and room temperature sensor (automatically excluding `[SZH]` mirror sensors).
-* **Schedule & Fixed Presets:** per-floor schedule toggle and fixed temperatures (`Slot 1..4` + `Away`).
+* **Floor Schedule:** per-floor toggle to enable/disable automatic weekly presets (assign presets to hours from the sidebar panel).
 * **Window Group:** enable toggle, multi-select `binary_sensor` entities, and active-heating shutdown delay.
 
 ### 3. Heat Generator and Watt Sensor

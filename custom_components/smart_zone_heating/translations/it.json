@@ -2,10 +2,12 @@
   "config": {
     "step": {
       "user": {
-        "title": "Passo 1: Configurazione Termostati e Zone",
-        "description": "Imposta il nome dell'impianto, il numero di zone termiche, le tolleranze caldo/freddo e la programmazione settimanale automatica.\n\n[📖 Guida Passo 1]({doc_url})",
+        "title": "Passo 1: Configurazione Impianto, Preset e Zone",
+        "description": "Imposta il nome dell'impianto, il numero di preset globali (1–10), la temperatura Fuori Casa, il numero di zone termiche, le tolleranze caldo/freddo e la programmazione automatica.\n\n[📖 Guida Passo 1]({doc_url})",
         "data": {
           "system_name": "Nome dell'impianto",
+          "preset_count": "Numero di preset globali (1–10)",
+          "temp_away": "Temperatura globale Fuori Casa (°C)",
           "zone_count": "Numero di zone termiche",
           "cold_tolerance": "Tolleranza freddo (°C)",
           "hot_tolerance": "Tolleranza caldo (°C)",
@@ -13,24 +15,33 @@
         },
         "data_description": {
           "system_name": "Nome identificativo del dispositivo in Home Assistant.",
+          "preset_count": "Quanti preset di temperatura globali (es. Comfort, Eco, Notte) creare ora (da 1 a 10; potrai sempre aggiungerne o rimuoverne dalle Impostazioni).",
+          "temp_away": "Temperatura target ridotta condivisa da tutte le zone quando è attiva la modalità Fuori Casa.",
           "zone_count": "Quante zone o piani (valvole indipendenti) vuoi gestire.",
           "cold_tolerance": "Scarto in °C sotto il target prima di accendere il riscaldamento (default 0.3 °C).",
           "hot_tolerance": "Scarto in °C sopra il target prima di spegnere il riscaldamento (default 0.3 °C).",
-          "schedule_enabled": "Parte con una programmazione predefinita a 4 fasce (07:00, 13:00, 18:00, 22:00) personalizzabile graficamente dal pannello Smart Zone Heating."
+          "schedule_enabled": "Parte con una programmazione predefinita (07:00–22:00 / Notte) basata sui tuoi preset globali, personalizzabile graficamente dal pannello Smart Zone Heating."
+        }
+      },
+      "preset": {
+        "title": "Passo 1b: Preset Globale {preset_num} di {preset_total}",
+        "description": "Configura nome e temperatura target fissa del preset globale {preset_num} di {preset_total}. I preset globali sono condivisi su tutte le zone e selezionabili su termostati e calendario.\n\n[📖 Guida Preset Globali]({doc_url})",
+        "data": {
+          "name": "Nome del preset",
+          "temp": "Temperatura fissa (°C)"
+        },
+        "data_description": {
+          "name": "Etichetta univoca del preset (es. Comfort, Eco, Notte, Studio).",
+          "temp": "Temperatura target fissa applicata ogni volta che questo preset è attivo."
         }
       },
       "zone": {
         "title": "Passo 2: Termostato e Finestre Zona {zone_num} di {zone_total}",
-        "description": "Nomi fasce: 1) {slot_1_info} · 2) {slot_2_info} · 3) {slot_3_info} · 4) {slot_4_info}.\nConfigura valvola, sensore di temperatura, temperature fisse e sensori finestre.\n\n[📖 Guida Configurazione Zona]({doc_url})",
+        "description": "Preset globali attivi: {presets_summary}.\nConfigura valvola, sensore di temperatura e l'eventuale gruppo sensori finestre.\n\n[📖 Guida Configurazione Zona]({doc_url})",
         "data": {
           "zone_name": "Nome della zona",
           "valve_entity": "Switch valvola di zona",
           "temp_sensor": "Sensore di temperatura",
-          "temp_slot_1": "Temperatura Fascia 1 (°C)",
-          "temp_slot_2": "Temperatura Fascia 2 (°C)",
-          "temp_slot_3": "Temperatura Fascia 3 (°C)",
-          "temp_slot_4": "Temperatura Fascia 4 (°C)",
-          "temp_away": "Temperatura Fuori Casa (°C)",
           "window_sensors": "Gruppo sensori finestre del piano (opzionale)",
           "window_delay_minutes": "Ritardo spegnimento finestra aperta (minuti)"
         },
@@ -38,11 +49,6 @@
           "zone_name": "Es. Piano 1, Piano 2, Zona Giorno o Zona Notte.",
           "valve_entity": "Lo switch che apre e chiude l'elettrovalvola di questa zona.",
           "temp_sensor": "Il termometro che rileva la temperatura ambiente di questa zona.",
-          "temp_slot_1": "Temperatura fissa per la Fascia 1.",
-          "temp_slot_2": "Temperatura fissa per la Fascia 2.",
-          "temp_slot_3": "Temperatura fissa per la Fascia 3.",
-          "temp_slot_4": "Temperatura fissa per la Fascia 4.",
-          "temp_away": "Temperatura fissa ridotta quando è attiva la modalità Fuori Casa.",
           "window_sensors": "Seleziona uno o più sensori finestra/porta (o un gruppo binary_sensor) per questo piano.",
           "window_delay_minutes": "Se il riscaldamento è acceso quando apri la finestra, attende questi minuti prima di spegnere il termostato (default 30 min)."
         }
@@ -129,12 +135,18 @@
           "notify_warning_repeat_minutes": "Ogni quanti minuti ripetere una notifica Warning ancora attiva (default 30 min; 0 = non ripetere)."
         }
       }
+    },
+    "error": {
+      "invalid_preset_name": "Inserisci un nome valido per il preset.",
+      "reserved_preset_name": "Questo nome è riservato dal sistema (usa un nome diverso da 'Nessuno', 'Fuori Casa' o 'Spento').",
+      "duplicate_preset_name": "Ogni preset globale deve avere un nome univoco."
     }
   },
   "options": {
     "error": {
-      "reserved_slot_name": "Questo nome è riservato dal sistema (usa un nome diverso da 'Nessuno' o 'Fuori Casa').",
-      "duplicate_slot_name": "Ogni fascia deve avere un nome univoco.",
+      "invalid_preset_name": "Inserisci un nome valido per il preset.",
+      "reserved_preset_name": "Questo nome è riservato dal sistema (usa un nome diverso da 'Nessuno', 'Fuori Casa' o 'Spento').",
+      "duplicate_preset_name": "Ogni preset globale deve avere un nome univoco.",
       "power_sensor_required": "Seleziona un sensore di potenza in Watt oppure disattiva la stima via Watt.",
       "manual_safety_requires_watt": "Abilita il monitoraggio in Watt nella Sezione 3 (Generatore di Calore e Sensore Watt) prima di attivare la sicurezza accensione manuale."
     },
@@ -143,40 +155,83 @@
         "title": "Configurazione Impianto (Ingranaggio)",
         "description": "Tutte le impostazioni dell'impianto sono organizzate qui in 5 sezioni tematiche; gli orari settimanali si gestiscono graficamente dal pannello laterale Smart Zone Heating.\n\n[📖 Manuale Completo (Sezioni 1–5)]({doc_url})",
         "menu_options": {
-          "general_settings": "1. Impianto, Tolleranze e Fasce",
-          "zones_select": "2. Zone / Piani, Preset e Finestre",
+          "general_settings": "1. Impostazioni Generali e Preset",
+          "zones_select": "2. Zone / Piani e Finestre",
           "generator_power": "3. Generatore di Calore e Sensore Watt",
           "plant_safety": "4. Sicurezza Idraulica e Protezione Switch",
           "notifications": "5. Notifiche e Promemoria"
         }
       },
       "general_settings": {
-        "title": "1. Impianto, Tolleranze e Fasce",
-        "description": "Configura nome dell'impianto, soglie di tolleranza termica, Gestione Anticipata (1h) e i nomi opzionali delle 4 fasce orarie (lascia vuoto per il nome predefinito).\n\n[📖 Documentazione Sezione 1 — Impianto, Tolleranze e Fasce]({doc_url})",
+        "title": "1. Impostazioni Generali e Preset",
+        "description": "Scegli se regolare i parametri di sistema (Fuori Casa, tolleranze, Gestione Anticipata) oppure creare, modificare o rimuovere dinamicamente i preset globali (1–10).\n\n[📖 Documentazione Sezione 1 — Impostazioni Generali e Preset]({doc_url})",
+        "menu_options": {
+          "system_settings": "1a. Impianto, Tolleranze e Fuori Casa",
+          "presets_select": "1b. Gestione Preset Globali (1–10)"
+        }
+      },
+      "system_settings": {
+        "title": "1a. Impianto, Tolleranze e Fuori Casa",
+        "description": "Configura nome dell'impianto, temperatura globale Fuori Casa, tolleranze termiche e Gestione Anticipata (1h).\n\n[📖 Documentazione Sezione 1a — Impianto e Tolleranze]({doc_url})",
         "data": {
           "system_name": "Nome dell'impianto",
+          "temp_away": "Temperatura globale Fuori Casa (°C)",
           "cold_tolerance": "Tolleranza freddo (°C)",
           "hot_tolerance": "Tolleranza caldo (°C)",
-          "lookahead_enabled": "Abilita Gestione Anticipata (prossima ora)",
-          "slot_1_name": "Nome Fascia 1 (opzionale)",
-          "slot_2_name": "Nome Fascia 2 (opzionale)",
-          "slot_3_name": "Nome Fascia 3 (opzionale)",
-          "slot_4_name": "Nome Fascia 4 (opzionale)"
+          "lookahead_enabled": "Abilita Gestione Anticipata (prossima ora)"
         },
         "data_description": {
           "system_name": "Nome visualizzato per dispositivo e integrazione in Home Assistant.",
+          "temp_away": "Temperatura target ridotta condivisa su tutte le zone quando è attiva la modalità Fuori Casa.",
           "cold_tolerance": "Margine sotto il target in °C prima di avviare la richiesta di calore (default 0.3 °C).",
           "hot_tolerance": "Margine sopra il target in °C oltre il quale fermare la richiesta di calore (default 0.3 °C).",
-          "lookahead_enabled": "Prima di avviare da freddo una zona, controlla la prossima ora (prossime 2 caselle): salta l'accensione (con notifica Info) se arriva Spento o se temp_attuale > (target_futuro - tolleranza_freddo). Ignorata se la stufa è già accesa per un altro piano.",
-          "slot_1_name": "Etichetta opzionale per la Fascia 1 su termostati e griglia settimanale (default: Fascia 1).",
-          "slot_2_name": "Etichetta opzionale per la Fascia 2 su termostati e griglia settimanale (default: Fascia 2).",
-          "slot_3_name": "Etichetta opzionale per la Fascia 3 su termostati e griglia settimanale (default: Fascia 3).",
-          "slot_4_name": "Etichetta opzionale per la Fascia 4 su termostati e griglia settimanale (default: Fascia 4)."
+          "lookahead_enabled": "Prima di avviare da freddo una zona, controlla la prossima ora (prossime 2 caselle): salta l'accensione (con notifica Info) se arriva Spento o se temp_attuale > (target_futuro - tolleranza_freddo). Ignorata se la stufa è già accesa per un altro piano."
+        }
+      },
+      "presets_select": {
+        "title": "1b. Preset Globali ({preset_count}/10)",
+        "description": "Preset configurati: {presets_summary}.\nSeleziona un preset per modificarne nome o temperatura, aggiungine uno nuovo (max 10) o rimuovilo (min 1).\n\n[📖 Documentazione Sezione 1b — Preset Globali]({doc_url})",
+        "data": {
+          "selected_preset_id": "Preset globale o azione"
+        },
+        "data_description": {
+          "selected_preset_id": "Scegli un preset esistente da modificare oppure un'azione per aggiungere o rimuovere preset."
+        }
+      },
+      "preset_config": {
+        "title": "Modifica Preset: {preset_name}",
+        "description": "Aggiorna etichetta e temperatura fissa per {preset_name}. Le modifiche si applicano subito a tutte le zone che utilizzano questo preset.\n\n[📖 Documentazione Sezione 1b — Preset Globali]({doc_url})",
+        "data": {
+          "name": "Nome del preset",
+          "temp": "Temperatura fissa (°C)"
+        },
+        "data_description": {
+          "name": "Etichetta univoca del preset (es. Comfort, Eco, Notte).",
+          "temp": "Temperatura target fissa applicata su tutte le zone quando questo preset è attivo."
+        }
+      },
+      "preset_add": {
+        "title": "Aggiungi Preset Globale ({preset_count}/10)",
+        "description": "Crea un nuovo preset globale (massimo 10) utilizzabile in tutte le zone e nel calendario settimanale.\n\n[📖 Documentazione Sezione 1b — Preset Globali]({doc_url})",
+        "data": {
+          "name": "Nome del preset",
+          "temp": "Temperatura fissa (°C)"
+        },
+        "data_description": {
+          "name": "Etichetta univoca per il nuovo preset.",
+          "temp": "Temperatura target fissa per questo preset."
+        }
+      },
+      "preset_remove": {
+        "title": "Rimuovi Preset Globale",
+        "description": "Seleziona un preset globale da rimuovere (almeno 1 preset resta obbligatorio). Tutte le caselle calendario che lo usavano passeranno automaticamente a Spento.\n\n[📖 Documentazione Sezione 1b — Preset Globali]({doc_url})",
+        "data": {
+          "remove_preset_id": "Preset da rimuovere"
         }
       },
       "zones_select": {
-        "title": "2. Zone / Piani, Preset e Finestre",
-        "description": "Scegli il piano o la zona di cui vuoi modificare nome, valvola, sensore di temperatura, preset e finestre, oppure aggiungi/rimuovi piani.\n\n[📖 Documentazione Sezione 2 — Zone, Preset e Finestre]({doc_url})",
+        "title": "2. Zone / Piani e Finestre",
+        "description": "Scegli il piano o la zona di cui modificare valvola, sensore di temperatura, programmazione e finestre, oppure aggiungi/rimuovi piani.\n\n[📖 Documentazione Sezione 2 — Zone e Finestre]({doc_url})",
         "data": {
           "selected_zone_id": "Seleziona zona / piano"
         },
@@ -186,17 +241,12 @@
       },
       "zone_config": {
         "title": "2.1 Impostazioni Zona: {zone_name}",
-        "description": "Nomi fasce — 1) {slot_1_info} · 2) {slot_2_info} · 3) {slot_3_info} · 4) {slot_4_info}.\nConfigura hardware della zona, temperature fisse e gruppo sensori finestre (gli orari settimanali si modificano dal pannello Smart Zone Heating).\n\n[📖 Documentazione Sezione 2 — Zone, Preset e Finestre]({doc_url})",
+        "description": "Preset globali: {presets_summary}.\nConfigura hardware della zona, programmazione attiva sul piano e gruppo sensori finestre (assegna i preset agli orari dal pannello Smart Zone Heating).\n\n[📖 Documentazione Sezione 2 — Zone e Finestre]({doc_url})",
         "data": {
           "zone_name": "Nome del piano / zona",
           "valve_entity": "Switch valvola di zona",
           "temp_sensor": "Sensore di temperatura ambiente",
           "zone_schedule_enabled": "Abilita programmazione oraria su questo piano",
-          "temp_slot_1": "Temperatura fissa Fascia 1 (°C)",
-          "temp_slot_2": "Temperatura fissa Fascia 2 (°C)",
-          "temp_slot_3": "Temperatura fissa Fascia 3 (°C)",
-          "temp_slot_4": "Temperatura fissa Fascia 4 (°C)",
-          "temp_away": "Temperatura fissa Fuori Casa (°C)",
           "window_enabled": "Abilita controllo finestre su questo piano",
           "window_sensors": "Sensori finestre del piano",
           "window_delay_minutes": "Ritardo spegnimento con riscaldamento acceso (minuti)",
@@ -207,11 +257,6 @@
           "valve_entity": "Switch dell'elettrovalvola di questa zona.",
           "temp_sensor": "Sensore di temperatura reale che guida il termostato di questo piano.",
           "zone_schedule_enabled": "Se attivo, questo piano segue la programmazione settimanale.",
-          "temp_slot_1": "Temperatura preimpostata per la Fascia 1 (non viene sovrascritta da cambi temporanei sul termostato).",
-          "temp_slot_2": "Temperatura preimpostata per la Fascia 2.",
-          "temp_slot_3": "Temperatura preimpostata per la Fascia 3.",
-          "temp_slot_4": "Temperatura preimpostata per la Fascia 4.",
-          "temp_away": "Temperatura preimpostata per Fuori Casa.",
           "window_enabled": "Se attivo e una finestra si apre: spegne/inibisce subito a riscaldamento spento; se acceso avvisa e spegne dopo il ritardo impostato.",
           "window_sensors": "Seleziona i sensori finestra/porta (o gruppo) associati a questo piano.",
           "window_delay_minutes": "Minuti di tolleranza prima di spegnere il termostato quando si apre una finestra a riscaldamento acceso.",
@@ -220,16 +265,11 @@
       },
       "zone_add": {
         "title": "2.2 Aggiungi Nuovo Piano / Zona",
-        "description": "Configura i sensori, la valvola di zona, le temperature delle 4 fasce e le eventuali finestre per il nuovo piano.\n\n[📖 Documentazione Sezione 2 — Zone / Piani]({doc_url})",
+        "description": "Preset globali: {presets_summary}.\nConfigura valvola di zona, sensore di temperatura ed eventuali finestre per il nuovo piano (parte con la programmazione predefinita).\n\n[📖 Documentazione Sezione 2 — Zone e Finestre]({doc_url})",
         "data": {
           "zone_name": "Nome del piano / zona",
           "valve_entity": "Switch valvola di zona",
           "temp_sensor": "Sensore di temperatura ambiente",
-          "temp_slot_1": "Temperatura {slot_1_name} (°C)",
-          "temp_slot_2": "Temperatura {slot_2_name} (°C)",
-          "temp_slot_3": "Temperatura {slot_3_name} (°C)",
-          "temp_slot_4": "Temperatura {slot_4_name} (°C)",
-          "temp_away": "Temperatura Fuori Casa (°C)",
           "window_sensors": "Sensori finestre del piano (opzionale)",
           "window_delay_minutes": "Ritardo spegnimento finestra con riscaldamento acceso (minuti)"
         }
@@ -291,7 +331,7 @@
         },
         "data_description": {
           "notify_service": "Servizio di destinazione per gli avvisi (es. notify.mobile_app_* o notify.persistent_notification), oppure Off / None per disattivarle.",
-          "notify_level": "Soglia minima di evento: Errori, Warning, Info (accensioni/spegnimenti/fasce) o Debug completo.",
+          "notify_level": "Soglia minima di evento: Errori, Warning, Info (accensioni/spegnimenti/preset) o Debug completo.",
           "notify_repeat_enabled": "Abilita l'invio periodico di promemoria finché un Errore o un Warning resta aperto.",
           "notify_error_repeat_minutes": "Intervallo in minuti per ripetere le notifiche Error / Problema (default 10 min; imposta 0 per disattivare solo gli Errori).",
           "notify_warning_repeat_minutes": "Intervallo in minuti per ripetere le notifiche Warning (default 30 min; imposta 0 per disattivare solo i Warning)."

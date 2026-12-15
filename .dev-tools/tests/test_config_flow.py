@@ -1,4 +1,4 @@
-"""Tests for Smart Zone Heating ConfigFlow, 5-section thematic Gear Menu, and v1->v2 migration."""
+"""Tests for Smart Zone Heating ConfigFlow, 5-section thematic Gear Menu, dynamic presets (1..10), and v1/v2->v3 migrations."""
 from __future__ import annotations
 
 from conftest import (
@@ -17,16 +17,14 @@ from conftest import (
     build_default_entry_data,
 )
 from homeassistant import config_entries
-from homeassistant.const import STATE_OFF, STATE_ON
+from homeassistant.components.climate import DOMAIN as CLIMATE_DOMAIN
+from homeassistant.components.climate import SERVICE_SET_PRESET_MODE
+from homeassistant.const import ATTR_ENTITY_ID, STATE_OFF, STATE_ON
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.smart_zone_heating.config_flow import (
-    CONF_EDIT_ANOTHER_ZONE,
-    CONF_SELECTED_ZONE_ID,
-)
 from custom_components.smart_zone_heating.const import (
     CONF_COLD_TOLERANCE,
     CONF_COOLDOWN_ENABLED,
@@ -45,23 +43,19 @@ from custom_components.smart_zone_heating.const import (
     CONF_POWER_GRACE_SECONDS,
     CONF_POWER_SENSOR,
     CONF_POWER_THRESHOLD_WATT,
+    CONF_PRESET_COUNT,
+    CONF_PRESET_ID,
+    CONF_PRESET_NAME,
+    CONF_PRESET_TEMP,
+    CONF_PRESETS,
     CONF_SCHEDULE_ENABLED,
-    CONF_SLOT_1_NAME,
-    CONF_SLOT_1_START_TIME,
-    CONF_SLOT_2_ENABLED,
-    CONF_SLOT_2_NAME,
-    CONF_SLOT_3_NAME,
-    CONF_SLOT_4_NAME,
     CONF_SYSTEM_NAME,
     CONF_TEMP_AWAY,
     CONF_TEMP_SENSOR,
-    CONF_TEMP_SLOT_1,
-    CONF_TEMP_SLOT_2,
-    CONF_TEMP_SLOT_3,
-    CONF_TEMP_SLOT_4,
     CONF_USE_POWER_SENSOR,
     CONF_USE_SEPARATE_MANUAL_ZONE,
     CONF_VALVE_ENTITY,
+    CONF_WEEKLY_SCHEDULE,
     CONF_WINDOW_DELAY_MINUTES,
     CONF_WINDOW_ENABLED,
     CONF_WINDOW_SENSORS,
@@ -71,11 +65,18 @@ from custom_components.smart_zone_heating.const import (
     CONF_ZONE_SCHEDULE_ENABLED,
     CONF_ZONES,
     DOMAIN,
+    MAX_PRESETS,
     NOTIFY_LEVEL_INFO,
-    SLOT_1,
-    SLOT_2,
-    SLOT_3,
-    SLOT_4,
+    WEEKDAYS,
+    WEEKLY_PRESET_OFF,
+)
+from custom_components.smart_zone_heating.flow_helpers import (
+    CONF_EDIT_ANOTHER_ZONE,
+    CONF_REMOVE_PRESET_ID,
+    CONF_SELECTED_PRESET_ID,
+    CONF_SELECTED_ZONE_ID,
+    PRESET_ACTION_ADD,
+    PRESET_ACTION_REMOVE,
 )
 
 
@@ -83,18 +84,20 @@ async def test_full_config_flow_wizard(
     hass: HomeAssistant,
     mock_hardware: MockHardwareTracker,
 ) -> None:
-    """Test the streamlined multi-step ConfigFlow wizard (default slots, windows, notifications)."""
+    """Test multi-step ConfigFlow wizard with dynamic global presets (1..10), zones, and notifications."""
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": config_entries.SOURCE_USER}
     )
     assert result["type"] == FlowResultType.FORM
     assert result["step_id"] == "user"
 
-    # Step 1: User settings proceed directly to Step 2 Zone setup with default schedule slots
+    # Step 1: System name, preset_count=2, global Away temp, zone_count=1, tolerances
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"],
         {
             CONF_SYSTEM_NAME: "Casa Test",
+            CONF_PRESET_COUNT: 2,
+            CONF_TEMP_AWAY: 15.5,
             CONF_ZONE_COUNT: 1,
             CONF_COLD_TOLERANCE: 0.4,
             CONF_HOT_TOLERANCE: 0.2,
@@ -102,20 +105,45 @@ async def test_full_config_flow_wizard(
         },
     )
     assert result["type"] == FlowResultType.FORM
+    assert result["step_id"] == "preset"
+
+    # Reject reserved preset name, then configure Preset 1 of 2
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {CONF_PRESET_NAME: "Fuori Casa", CONF_PRESET_TEMP: 21.0},
+    )
+    assert result["type"] == FlowResultType.FORM
+    assert result["errors"][CONF_PRESET_NAME] == "reserved_preset_name"
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {CONF_PRESET_NAME: "Giorno", CONF_PRESET_TEMP: 21.5},
+    )
+    assert result["type"] == FlowResultType.FORM
+    assert result["step_id"] == "preset"
+
+    # Reject duplicate preset name (case-insensitive), then configure Preset 2 of 2
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {CONF_PRESET_NAME: "giorno", CONF_PRESET_TEMP: 18.0},
+    )
+    assert result["type"] == FlowResultType.FORM
+    assert result["errors"][CONF_PRESET_NAME] == "duplicate_preset_name"
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {CONF_PRESET_NAME: "Notte", CONF_PRESET_TEMP: 17.5},
+    )
+    assert result["type"] == FlowResultType.FORM
     assert result["step_id"] == "zone"
 
-    # Step 2: Zone 1 with 5 fixed presets and window group
+    # Step 2: Simplified Zone 1 setup (hardware + window group; shares global presets)
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"],
         {
             CONF_ZONE_NAME: "Piano 1",
             CONF_VALVE_ENTITY: VALVE_ZONE_1,
             CONF_TEMP_SENSOR: TEMP_ZONE_1,
-            CONF_TEMP_SLOT_1: 20.5,
-            CONF_TEMP_SLOT_2: 20.0,
-            CONF_TEMP_SLOT_3: 21.5,
-            CONF_TEMP_SLOT_4: 18.0,
-            CONF_TEMP_AWAY: 16.0,
             CONF_WINDOW_SENSORS: [WINDOW_P1_1, WINDOW_P1_2],
             CONF_WINDOW_DELAY_MINUTES: 25,
         },
@@ -186,9 +214,11 @@ async def test_full_config_flow_wizard(
     assert result["data"][CONF_POWER_THRESHOLD_WATT] == 12.0
     assert result["data"][CONF_COLD_TOLERANCE] == 0.4
     assert result["data"][CONF_HOT_TOLERANCE] == 0.2
-    assert result["data"][CONF_SLOT_1_NAME] == "Fascia 1"
-    assert result["data"][CONF_SLOT_1_START_TIME] == "07:00:00"
-    assert result["data"][CONF_SLOT_2_ENABLED] is True
+    assert result["data"][CONF_TEMP_AWAY] == 15.5
+    assert result["data"][CONF_PRESETS] == [
+        {CONF_PRESET_ID: "preset_1", CONF_PRESET_NAME: "Giorno", CONF_PRESET_TEMP: 21.5},
+        {CONF_PRESET_ID: "preset_2", CONF_PRESET_NAME: "Notte", CONF_PRESET_TEMP: 17.5},
+    ]
     assert result["data"][CONF_NOTIFY_SERVICE] == "notify.mobile_app_test"
     assert result["data"][CONF_NOTIFY_LEVEL] == NOTIFY_LEVEL_INFO
     assert result["data"][CONF_NOTIFY_REPEAT_ENABLED] is True
@@ -199,18 +229,21 @@ async def test_full_config_flow_wizard(
         WINDOW_P1_2,
     ]
     assert result["data"][CONF_ZONES][0][CONF_WINDOW_DELAY_MINUTES] == 25
+    assert result["data"][CONF_ZONES][0][CONF_WEEKLY_SCHEDULE]["mon"][14] == "preset_1"
+    assert result["data"][CONF_ZONES][0][CONF_WEEKLY_SCHEDULE]["mon"][0] == "preset_2"
 
 
 async def test_options_flow_general_generator_and_empty_config_box(
     hass: HomeAssistant,
     mock_hardware: MockHardwareTracker,
 ) -> None:
-    """Verify Device page has zero Configuration entities and Gear menu updates general & generator settings."""
+    """Verify Device page has zero Configuration entities and Gear menu updates system & generator settings."""
     entry = MockConfigEntry(
         domain=DOMAIN,
         title="Riscaldamento Test",
         data=build_default_entry_data(),
         entry_id="test_opt_flow",
+        version=3,
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -228,7 +261,7 @@ async def test_options_flow_general_generator_and_empty_config_box(
         f"{entry.entry_id}_schedule_enabled",
     }
 
-    # 1. System, Tolerances & Schedule Slots (Section 1) in 1 click
+    # 1. Section 1 submenu -> System, Tolerances & Global Away (1a)
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert result["type"] == FlowResultType.MENU
     assert result["step_id"] == "init"
@@ -243,17 +276,20 @@ async def test_options_flow_general_generator_and_empty_config_box(
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"next_step_id": "general_settings"}
     )
-    assert result["step_id"] == "general_settings"
+    assert result["type"] == FlowResultType.MENU
+    assert list(result["menu_options"]) == ["system_settings", "presets_select"]
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "system_settings"}
+    )
+    assert result["step_id"] == "system_settings"
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
         {
             CONF_SYSTEM_NAME: "Casa Rinnovata",
+            CONF_TEMP_AWAY: 15.0,
             CONF_COLD_TOLERANCE: 0.6,
             CONF_HOT_TOLERANCE: 0.1,
-            CONF_SLOT_1_NAME: "Giorno",
-            CONF_SLOT_2_NAME: "",
-            CONF_SLOT_3_NAME: "Sera",
-            CONF_SLOT_4_NAME: "Notte",
         },
     )
     assert result["type"] == FlowResultType.CREATE_ENTRY
@@ -262,11 +298,9 @@ async def test_options_flow_general_generator_and_empty_config_box(
     coordinator = entry.runtime_data
     assert entry.title == "Casa Rinnovata"
     assert coordinator.system_name == "Casa Rinnovata"
+    assert coordinator.temp_away == 15.0
     assert coordinator.cold_tolerance == 0.6
     assert coordinator.hot_tolerance == 0.1
-    assert coordinator.get_slot_name(SLOT_1) == "Giorno"
-    assert coordinator.get_slot_name(SLOT_2) == "Fascia 2"
-    assert coordinator.get_slot_name(SLOT_3) == "Sera"
 
     # 3. Heat Generator & Watt Sensor (Section 3) in 1 click
     result = await hass.config_entries.options.async_init(entry.entry_id)
@@ -330,6 +364,7 @@ async def test_options_flow_power_and_manual_safety_direct_and_validation(
             **{CONF_USE_POWER_SENSOR: False, CONF_POWER_SENSOR: None}
         ),
         entry_id="test_opt_watt_direct",
+        version=3,
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -459,16 +494,17 @@ async def test_options_flow_power_and_manual_safety_direct_and_validation(
     assert hass.states.get(VALVE_ZONE_2).state == STATE_OFF
 
 
-async def test_options_flow_slot_names_zone_hardware_and_notifications(
+async def test_options_flow_dynamic_presets_zone_hardware_and_notifications(
     hass: HomeAssistant,
     mock_hardware: MockHardwareTracker,
 ) -> None:
-    """Test optional slot name validation in general_settings, zone updates, and notification settings."""
+    """Test dynamic preset add/edit/remove (1..10) + calendar off-cleanup, zone updates, and notifications."""
     entry = MockConfigEntry(
         domain=DOMAIN,
         title="Riscaldamento Test",
         data=build_default_entry_data(),
-        entry_id="test_opt_zones_slots",
+        entry_id="test_opt_zones_presets",
+        version=3,
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -481,47 +517,99 @@ async def test_options_flow_slot_names_zone_hardware_and_notifications(
     assert win1_eid is not None
     assert ent_reg.async_get(win1_eid).hidden_by == er.RegistryEntryHider.INTEGRATION
 
-    # 1. Optional slot names in general_settings: duplicate name error -> valid save
+    # 1a. Edit existing global preset in presets_select -> preset_config (duplicate error -> valid save)
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"next_step_id": "general_settings"}
     )
-    assert result["step_id"] == "general_settings"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "presets_select"}
+    )
+    assert result["step_id"] == "presets_select"
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_SELECTED_PRESET_ID: "preset_1"}
+    )
+    assert result["step_id"] == "preset_config"
 
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
-        {
-            CONF_SYSTEM_NAME: "Riscaldamento Test",
-            CONF_COLD_TOLERANCE: 0.3,
-            CONF_HOT_TOLERANCE: 0.3,
-            CONF_SLOT_1_NAME: "Mattina",
-            CONF_SLOT_2_NAME: "Mattina",
-            CONF_SLOT_3_NAME: "Sera",
-            CONF_SLOT_4_NAME: "Notte",
-        },
+        {CONF_PRESET_NAME: "Eco", CONF_PRESET_TEMP: 21.5},
     )
     assert result["type"] == FlowResultType.FORM
-    assert result["errors"][CONF_SLOT_2_NAME] == "duplicate_slot_name"
+    assert result["errors"][CONF_PRESET_NAME] == "duplicate_preset_name"
 
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
-        {
-            CONF_SYSTEM_NAME: "Riscaldamento Test",
-            CONF_COLD_TOLERANCE: 0.3,
-            CONF_HOT_TOLERANCE: 0.3,
-            CONF_SLOT_1_NAME: "Mattina",
-            CONF_SLOT_2_NAME: "Pranzo",
-            CONF_SLOT_3_NAME: "",
-            CONF_SLOT_4_NAME: "Notte",
-        },
+        {CONF_PRESET_NAME: "Mattina", CONF_PRESET_TEMP: 21.5},
     )
     assert result["type"] == FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
 
     coordinator = entry.runtime_data
-    assert coordinator.get_slot_name(SLOT_1) == "Mattina"
-    assert coordinator.get_slot_name(SLOT_2) == "Pranzo"
-    assert coordinator.get_slot_name(SLOT_3) == "Fascia 3"
+    assert coordinator.get_preset_name("preset_1") == "Mattina"
+    assert coordinator.get_preset_temp("preset_1") == 21.5
+
+    # 1b. Add dynamic global preset ("Studio", 22.0°C) up to MAX_PRESETS = 10 check
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "general_settings"}
+    )
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "presets_select"}
+    )
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_SELECTED_PRESET_ID: PRESET_ACTION_ADD}
+    )
+    assert result["step_id"] == "preset_add"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_PRESET_NAME: "Studio", CONF_PRESET_TEMP: 22.0}
+    )
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+
+    coordinator = entry.runtime_data
+    assert len(coordinator.presets) == 4
+    assert coordinator.get_preset_name("preset_4") == "Studio"
+    assert coordinator.get_preset_temp("preset_4") == 22.0
+
+    # Paint "preset_4" in Zone 1 calendar & activate it on Zone 1 thermostat
+    custom_z1 = coordinator.get_effective_weekly_schedule(coordinator.zones[ZONE_1_ID])
+    custom_z1["mon"][10] = "preset_4"
+    await coordinator.async_set_zone_weekly_schedule(ZONE_1_ID, custom_z1)
+    clim1_eid = ent_reg.async_get_entity_id(
+        CLIMATE_DOMAIN, DOMAIN, f"{entry.entry_id}_{ZONE_1_ID}_climate"
+    )
+    await hass.services.async_call(
+        CLIMATE_DOMAIN,
+        SERVICE_SET_PRESET_MODE,
+        {ATTR_ENTITY_ID: clim1_eid, "preset_mode": "Studio"},
+        blocking=True,
+    )
+    assert coordinator.zones[ZONE_1_ID].preset_mode == "preset_4"
+
+    # 1c. Remove "preset_4" -> remaps referencing calendar cell to "off" cleanly
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "general_settings"}
+    )
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "presets_select"}
+    )
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_SELECTED_PRESET_ID: PRESET_ACTION_REMOVE}
+    )
+    assert result["step_id"] == "preset_remove"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_REMOVE_PRESET_ID: "preset_4"}
+    )
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+
+    coordinator = entry.runtime_data
+    assert len(coordinator.presets) == 3
+    assert "preset_4" not in coordinator.preset_ids
+    assert coordinator.zones[ZONE_1_ID].weekly_schedule["mon"][10] == WEEKLY_PRESET_OFF
 
     # 2. Configure Zone 1 (including temp_sensor swap & name edit) & Zone 2 in zones_select -> zone_config
     result = await hass.config_entries.options.async_init(entry.entry_id)
@@ -541,11 +629,6 @@ async def test_options_flow_slot_names_zone_hardware_and_notifications(
             CONF_VALVE_ENTITY: VALVE_ZONE_1,
             CONF_TEMP_SENSOR: TEMP_ZONE_2,
             CONF_ZONE_SCHEDULE_ENABLED: True,
-            CONF_TEMP_SLOT_1: 21.5,
-            CONF_TEMP_SLOT_2: 20.5,
-            CONF_TEMP_SLOT_3: 21.0,
-            CONF_TEMP_SLOT_4: 18.5,
-            CONF_TEMP_AWAY: 15.5,
             CONF_WINDOW_ENABLED: True,
             CONF_WINDOW_SENSORS: [WINDOW_P1_1, WINDOW_P1_2],
             CONF_WINDOW_DELAY_MINUTES: 15,
@@ -564,11 +647,6 @@ async def test_options_flow_slot_names_zone_hardware_and_notifications(
             CONF_VALVE_ENTITY: VALVE_ZONE_2,
             CONF_TEMP_SENSOR: TEMP_ZONE_2,
             CONF_ZONE_SCHEDULE_ENABLED: True,
-            CONF_TEMP_SLOT_1: 19.5,
-            CONF_TEMP_SLOT_2: 19.5,
-            CONF_TEMP_SLOT_3: 20.5,
-            CONF_TEMP_SLOT_4: 17.5,
-            CONF_TEMP_AWAY: 15.0,
             CONF_WINDOW_ENABLED: True,
             CONF_WINDOW_SENSORS: [WINDOW_P2_1],
             CONF_WINDOW_DELAY_MINUTES: 20,
@@ -583,8 +661,6 @@ async def test_options_flow_slot_names_zone_hardware_and_notifications(
     z2 = coordinator.zones[ZONE_2_ID]
     assert z1.name == "Zona Giorno"
     assert z1.temp_sensor == TEMP_ZONE_2
-    assert z1.slot_temps[SLOT_1] == 21.5
-    assert z1.is_slot_enabled(SLOT_3) is True
     assert z2.name == "Zona Notte"
     assert z2.window_sensors == [WINDOW_P2_1]
     assert ent_reg.async_get(win1_eid).hidden_by is None
@@ -616,11 +692,47 @@ async def test_options_flow_slot_names_zone_hardware_and_notifications(
     assert coordinator.notify_warning_repeat_minutes == 20
 
 
+async def test_options_flow_preset_max_ten_guard(
+    hass: HomeAssistant,
+    mock_hardware: MockHardwareTracker,
+) -> None:
+    """Verify presets_select stops offering add when 10 global presets exist and refuses remove below 1."""
+    presets_10 = [
+        {CONF_PRESET_ID: f"preset_{i}", CONF_PRESET_NAME: f"Preset {i}", CONF_PRESET_TEMP: 18.0 + i * 0.5}
+        for i in range(1, MAX_PRESETS + 1)
+    ]
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Ten Presets",
+        data=build_default_entry_data(**{CONF_PRESETS: presets_10}),
+        entry_id="test_ten_presets",
+        version=3,
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert len(entry.runtime_data.presets) == MAX_PRESETS
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "general_settings"}
+    )
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "presets_select"}
+    )
+    assert result["step_id"] == "presets_select"
+
+    # Guard on direct preset_add step redirects safely back to presets_select
+    flow_obj = hass.config_entries.options._progress[result["flow_id"]]
+    redirected = await flow_obj.async_step_preset_add()
+    assert redirected["step_id"] == "presets_select"
+
+
 async def test_v11_config_entry_migration_and_entity_cleanup(
     hass: HomeAssistant,
     mock_hardware: MockHardwareTracker,
 ) -> None:
-    """Verify v1.1.x entries (day/night + hysteresis + obsolete entities) migrate cleanly to v2."""
+    """Verify v1.1.x entries migrate through v2->v3 global presets and purge legacy entities."""
     legacy_data = {
         CONF_SYSTEM_NAME: "Legacy Casa",
         CONF_HEATER_ENTITY: HEATER_SWITCH,
@@ -660,11 +772,12 @@ async def test_v11_config_entry_migration_and_entity_cleanup(
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
 
-    assert entry.version == 2
+    assert entry.version == 3
     assert "hysteresis" not in entry.data
     assert "day_start_time" not in entry.data
     assert entry.data[CONF_COLD_TOLERANCE] == 0.4
     assert entry.data[CONF_HOT_TOLERANCE] == 0.4
+    assert entry.data[CONF_TEMP_AWAY] == 16.0
 
     remaining = er.async_entries_for_config_entry(ent_reg, entry.entry_id)
     assert not any(e.domain in ("number", "select", "time") for e in remaining)
@@ -674,21 +787,21 @@ async def test_v11_config_entry_migration_and_entity_cleanup(
     assert coordinator.cold_tolerance == 0.4
     assert coordinator.hot_tolerance == 0.4
     assert coordinator.lookahead_enabled is True
-    assert coordinator.get_slot_start_time(SLOT_1).strftime("%H:%M") == "07:30"
-    assert coordinator.get_slot_start_time(SLOT_4).strftime("%H:%M") == "22:30"
-    assert coordinator.zones[ZONE_1_ID].slot_temps[SLOT_1] == 21.0
-    assert coordinator.zones[ZONE_1_ID].slot_temps[SLOT_2] == 21.0
-    assert coordinator.zones[ZONE_1_ID].slot_temps[SLOT_3] == 21.0
-    assert coordinator.zones[ZONE_1_ID].slot_temps[SLOT_4] == 18.0
-    assert coordinator.resolve_preset_key("Giorno") == SLOT_1
-    assert coordinator.resolve_preset_key("Notte") == SLOT_4
+    assert coordinator.get_preset_temp("preset_1") == 21.0
+    assert coordinator.get_preset_temp("preset_4") == 18.0
+    # 07:30 -> cell index 15 is Fascia 1 (preset_1); 22:30 -> cell index 45 is Fascia 4 (preset_4)
+    z1 = coordinator.zones[ZONE_1_ID]
+    assert z1.weekly_schedule["mon"][15] == "preset_1"
+    assert z1.weekly_schedule["mon"][45] == "preset_4"
+    assert coordinator.resolve_preset_key("Giorno") == "preset_1"
+    assert coordinator.resolve_preset_key("Notte") == "preset_4"
 
 
 async def test_v12_and_pre_v2_options_migration_preserves_custom_settings(
     hass: HomeAssistant,
     mock_hardware: MockHardwareTracker,
 ) -> None:
-    """Verify v1.2 / pre-v2 entries with options migrate morning..night & smart_management_enabled."""
+    """Verify v1.2 / pre-v2 entries migrate cleanly to v3 global presets keeping disabled slots skipped."""
     legacy_data = {
         CONF_SYSTEM_NAME: "Casa v1.2",
         CONF_HEATER_ENTITY: HEATER_SWITCH,
@@ -729,7 +842,7 @@ async def test_v12_and_pre_v2_options_migration_preserves_custom_settings(
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
 
-    assert entry.version == 2
+    assert entry.version == 3
     assert "smart_management_enabled" not in entry.data
     assert "smart_management_enabled" not in entry.options
     assert "morning_start_time" not in entry.options
@@ -740,11 +853,91 @@ async def test_v12_and_pre_v2_options_migration_preserves_custom_settings(
 
     coordinator = entry.runtime_data
     assert coordinator.lookahead_enabled is False
-    assert coordinator.is_slot_enabled(SLOT_1) is True
-    assert coordinator.is_slot_enabled(SLOT_4) is False
-    assert coordinator.get_slot_start_time(SLOT_1).strftime("%H:%M") == "06:30"
-    assert coordinator.get_slot_start_time(SLOT_4).strftime("%H:%M") == "23:00"
-    assert coordinator.zones[ZONE_1_ID].slot_temps[SLOT_1] == 20.5
-    assert coordinator.zones[ZONE_1_ID].slot_temps[SLOT_4] == 17.0
-    assert coordinator.resolve_preset_key("Mattina") == SLOT_1
-    assert coordinator.resolve_preset_key("evening") == SLOT_3
+    assert coordinator.temp_away == 15.5
+    assert coordinator.get_preset_temp("preset_1") == 20.5
+    # Disabled slot_night must not be present in active presets
+    assert len(coordinator.presets) == 3
+    assert coordinator.resolve_preset_key("Mattina") == "preset_1"
+    assert coordinator.resolve_preset_key("evening") == "preset_3"
+
+
+async def test_v20_to_v3_migration_preserves_distinct_floor_slot_temps(
+    hass: HomeAssistant,
+    mock_hardware: MockHardwareTracker,
+) -> None:
+    """Verify v2.0 entries with differing per-floor slot temps create distinct global presets seamlessly."""
+    v2_weekly_z1 = {day: ["slot_1"] * 48 for day in WEEKDAYS}
+    v2_weekly_z1["mon"][0] = "slot_4"
+    v2_weekly_z1["mon"][10] = "away"
+    v2_weekly_z2 = {day: ["slot_1"] * 48 for day in WEEKDAYS}
+    v2_weekly_z2["mon"][0] = "slot_4"
+
+    v2_data = {
+        CONF_SYSTEM_NAME: "Casa v2.0",
+        CONF_HEATER_ENTITY: HEATER_SWITCH,
+        CONF_COLD_TOLERANCE: 0.3,
+        CONF_HOT_TOLERANCE: 0.3,
+        CONF_SCHEDULE_ENABLED: True,
+        "slot_1_enabled": True,
+        "slot_2_enabled": False,
+        "slot_3_enabled": False,
+        "slot_4_enabled": True,
+        "slot_1_name": "Giorno",
+        "slot_4_name": "Notte",
+        "slot_1_start_time": "07:00:00",
+        "slot_4_start_time": "22:00:00",
+        CONF_ZONE_COUNT: 2,
+        CONF_ZONES: [
+            {
+                CONF_ZONE_ID: ZONE_1_ID,
+                CONF_ZONE_NAME: "Piano 1",
+                CONF_VALVE_ENTITY: VALVE_ZONE_1,
+                CONF_TEMP_SENSOR: TEMP_ZONE_1,
+                "temp_slot_1": 21.0,
+                "temp_slot_4": 18.0,
+                CONF_TEMP_AWAY: 15.0,
+                CONF_WEEKLY_SCHEDULE: v2_weekly_z1,
+            },
+            {
+                CONF_ZONE_ID: ZONE_2_ID,
+                CONF_ZONE_NAME: "Piano 2",
+                CONF_VALVE_ENTITY: VALVE_ZONE_2,
+                CONF_TEMP_SENSOR: TEMP_ZONE_2,
+                "temp_slot_1": 19.5,
+                "temp_slot_4": 18.0,
+                CONF_TEMP_AWAY: 15.0,
+                CONF_WEEKLY_SCHEDULE: v2_weekly_z2,
+            },
+        ],
+    }
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=2,
+        title="Casa v2.0",
+        data=v2_data,
+        entry_id="test_v2_to_v3",
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert entry.version == 3
+    assert "slot_1_name" not in entry.data
+    assert "temp_slot_1" not in entry.data[CONF_ZONES][0]
+    assert entry.data[CONF_TEMP_AWAY] == 15.0
+
+    coordinator = entry.runtime_data
+    presets_by_name = {p[CONF_PRESET_NAME]: p for p in coordinator.presets}
+    assert presets_by_name["Giorno (Piano 1)"][CONF_PRESET_TEMP] == 21.0
+    assert presets_by_name["Giorno (Piano 2)"][CONF_PRESET_TEMP] == 19.5
+    assert presets_by_name["Notte"][CONF_PRESET_TEMP] == 18.0
+    assert len(coordinator.presets) == 3
+
+    z1_p1_id = presets_by_name["Giorno (Piano 1)"][CONF_PRESET_ID]
+    z2_p1_id = presets_by_name["Giorno (Piano 2)"][CONF_PRESET_ID]
+    notte_id = presets_by_name["Notte"][CONF_PRESET_ID]
+    assert coordinator.zones[ZONE_1_ID].weekly_schedule["mon"][14] == z1_p1_id
+    assert coordinator.zones[ZONE_1_ID].weekly_schedule["mon"][0] == notte_id
+    assert coordinator.zones[ZONE_1_ID].weekly_schedule["mon"][10] == "away"
+    assert coordinator.zones[ZONE_2_ID].weekly_schedule["mon"][14] == z2_p1_id
+    assert coordinator.zones[ZONE_2_ID].weekly_schedule["mon"][0] == notte_id

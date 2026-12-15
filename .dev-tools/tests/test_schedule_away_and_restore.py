@@ -1,4 +1,4 @@
-"""Tests for 4 custom-named slots, fixed presets, temporary override, INFO notifications, and RestoreEntity."""
+"""Tests for global dynamic presets (1..10), temporary override, Away, INFO notifications, and RestoreEntity."""
 from __future__ import annotations
 
 from datetime import datetime, timedelta
@@ -53,11 +53,8 @@ from custom_components.smart_zone_heating.const import (
     CONF_NOTIFY_REPEAT_ENABLED,
     CONF_NOTIFY_SERVICE,
     CONF_NOTIFY_WARNING_REPEAT_MINUTES,
-    CONF_SLOT_1_NAME,
-    CONF_SLOT_2_ENABLED,
-    CONF_SLOT_2_NAME,
-    CONF_SLOT_3_NAME,
-    CONF_SLOT_4_NAME,
+    CONF_PRESETS,
+    CONF_WEEKLY_SCHEDULE,
     CONF_WINDOW_ENABLED,
     CONF_WINDOW_SENSORS,
     CONF_ZONES,
@@ -66,9 +63,7 @@ from custom_components.smart_zone_heating.const import (
     NOTIFY_LEVEL_INFO,
     NOTIFY_LEVEL_WARNING,
     PRESET_AWAY,
-    SLOT_1,
-    SLOT_3,
-    SLOT_4,
+    WEEKDAYS,
 )
 
 
@@ -88,6 +83,7 @@ async def test_controls_switches_update_without_reloading_integration(
         title="Riscaldamento Test",
         data=build_default_entry_data(),
         entry_id="test_no_reload",
+        version=3,
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -128,13 +124,15 @@ async def test_fixed_presets_and_temporary_target_temp_override(
     hass: HomeAssistant,
     mock_hardware: MockHardwareTracker,
 ) -> None:
-    """Verify manual temperature adjustment switches preset to 'none' without altering fixed presets."""
+    """Verify manual temperature adjustment switches preset to 'none' without altering global presets."""
     data = build_default_entry_data(
         **{
-            CONF_SLOT_1_NAME: "Mattina",
-            CONF_SLOT_2_NAME: "Pranzo",
-            CONF_SLOT_3_NAME: "Sera",
-            CONF_SLOT_4_NAME: "Notte",
+            CONF_PRESETS: [
+                {"preset_id": "preset_1", "name": "Mattina", "temp": 20.5},
+                {"preset_id": "preset_2", "name": "Pranzo", "temp": 19.0},
+                {"preset_id": "preset_3", "name": "Sera", "temp": 21.0},
+                {"preset_id": "preset_4", "name": "Notte", "temp": 18.0},
+            ]
         }
     )
     entry = MockConfigEntry(
@@ -142,6 +140,7 @@ async def test_fixed_presets_and_temporary_target_temp_override(
         title="Riscaldamento Test",
         data=data,
         entry_id="test_climate_fixed_presets",
+        version=3,
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -156,19 +155,19 @@ async def test_fixed_presets_and_temporary_target_temp_override(
 
     zone = coordinator.zones[ZONE_1_ID]
 
-    # 1. Select fixed custom preset "Mattina" (slot_1) -> target_temp becomes 20.5°C
+    # 1. Select global preset "Mattina" (preset_1) -> target_temp becomes 20.5°C
     await hass.services.async_call(
         CLIMATE_DOMAIN,
         SERVICE_SET_PRESET_MODE,
         {ATTR_ENTITY_ID: clim_eid, ATTR_PRESET_MODE: "Mattina"},
         blocking=True,
     )
-    assert zone.preset_mode == SLOT_1
+    assert zone.preset_mode == "preset_1"
     assert zone.target_temp == 20.5
     assert hass.states.get(clim_eid).attributes[ATTR_PRESET_MODE] == "Mattina"
 
     # 2. Manually adjust temperature to 22.5°C -> preset switches to PRESET_NONE ('none')
-    # Fixed preset slot_1 MUST remain untouched at 20.5°C!
+    # Global preset preset_1 MUST remain untouched at 20.5°C!
     await hass.services.async_call(
         CLIMATE_DOMAIN,
         SERVICE_SET_TEMPERATURE,
@@ -178,7 +177,7 @@ async def test_fixed_presets_and_temporary_target_temp_override(
     await hass.async_block_till_done()
     assert zone.preset_mode == PRESET_NONE
     assert zone.target_temp == 22.5
-    assert zone.slot_temps[SLOT_1] == 20.5
+    assert coordinator.get_preset_temp("preset_1") == 20.5
     assert hass.states.get(clim_eid).attributes[ATTR_PRESET_MODE] == PRESET_NONE
 
     # 3. Switching back to "Mattina" restores fixed 20.5°C
@@ -188,7 +187,7 @@ async def test_fixed_presets_and_temporary_target_temp_override(
         {ATTR_ENTITY_ID: clim_eid, ATTR_PRESET_MODE: "Mattina"},
         blocking=True,
     )
-    assert zone.preset_mode == SLOT_1
+    assert zone.preset_mode == "preset_1"
     assert zone.target_temp == 20.5
 
     # 4. Select AWAY -> target_temp becomes 16.0°C; manual override leaves temp_away at 16.0°C
@@ -220,27 +219,39 @@ async def test_fixed_presets_and_temporary_target_temp_override(
     assert zone.hvac_mode_enabled is False
 
 
-async def test_four_slot_schedule_partial_slots_and_temp_override_reset(
+async def test_global_presets_schedule_and_temp_override_reset(
     hass: HomeAssistant,
     mock_hardware: MockHardwareTracker,
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    """Test 4 custom slots, partial disabling via config/options, and temporary override reset."""
+    """Test shared global presets across independent zone calendars and temporary override reset."""
     freezer.move_to(_local_dt(8, 0))
+    day_z1 = [
+        "preset_4" if i < 14 or i >= 44 else ("preset_3" if i >= 36 else "preset_1")
+        for i in range(48)
+    ]
+    day_z2 = [
+        "preset_4" if i < 14 or i >= 44 else ("preset_2" if 26 <= i < 36 else "preset_1")
+        for i in range(48)
+    ]
     data = build_default_entry_data(
         **{
-            CONF_SLOT_1_NAME: "Mattina",
-            CONF_SLOT_2_ENABLED: False,
-            CONF_SLOT_2_NAME: "Pranzo",
-            CONF_SLOT_3_NAME: "Sera",
-            CONF_SLOT_4_NAME: "Notte",
+            CONF_PRESETS: [
+                {"preset_id": "preset_1", "name": "Mattina", "temp": 20.5},
+                {"preset_id": "preset_2", "name": "Eco", "temp": 19.0},
+                {"preset_id": "preset_3", "name": "Sera", "temp": 21.0},
+                {"preset_id": "preset_4", "name": "Notte", "temp": 18.0},
+            ]
         }
     )
+    data[CONF_ZONES][0][CONF_WEEKLY_SCHEDULE] = {d: list(day_z1) for d in WEEKDAYS}
+    data[CONF_ZONES][1][CONF_WEEKLY_SCHEDULE] = {d: list(day_z2) for d in WEEKDAYS}
     entry = MockConfigEntry(
         domain=DOMAIN,
         title="Riscaldamento Test",
         data=data,
-        entry_id="test_four_slots",
+        entry_id="test_global_presets_sched",
+        version=3,
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -249,10 +260,10 @@ async def test_four_slot_schedule_partial_slots_and_temp_override_reset(
     coordinator = entry.runtime_data
     z1 = coordinator.zones[ZONE_1_ID]
     z2 = coordinator.zones[ZONE_2_ID]
-    assert z1.preset_mode == SLOT_1
+    assert z1.preset_mode == "preset_1"
     assert z1.target_temp == 20.5
 
-    # Verify disabled slot "Pranzo" is NOT listed in thermostat preset_modes
+    # Verify all configured global presets are exposed in thermostat preset_modes
     ent_reg = er.async_get(hass)
     clim1 = ent_reg.async_get_entity_id(
         CLIMATE_DOMAIN, DOMAIN, f"{entry.entry_id}_{ZONE_1_ID}_climate"
@@ -260,12 +271,13 @@ async def test_four_slot_schedule_partial_slots_and_temp_override_reset(
     assert hass.states.get(clim1).attributes["preset_modes"] == [
         PRESET_NONE,
         "Mattina",
+        "Eco",
         "Sera",
         "Notte",
         PRESET_AWAY,
     ]
 
-    # Set temporary temperature on Zone 1 while in Slot 1
+    # Set temporary temperature on Zone 1 while in "Mattina"
     await hass.services.async_call(
         CLIMATE_DOMAIN,
         SERVICE_SET_TEMPERATURE,
@@ -275,7 +287,7 @@ async def test_four_slot_schedule_partial_slots_and_temp_override_reset(
     assert z1.preset_mode == PRESET_NONE
     assert z1.target_temp == 23.0
 
-    # Advance to 14:00 (Slot 2 is disabled -> stays on Slot 1 / temporary override!)
+    # Advance to 14:00 (Zone 1 stays inside contiguous "Mattina" -> temporary override stays; Zone 2 enters "Eco" 19.0°C!)
     dt_1400 = _local_dt(14, 0)
     freezer.move_to(dt_1400)
     async_fire_time_changed(hass, dt_1400)
@@ -284,29 +296,30 @@ async def test_four_slot_schedule_partial_slots_and_temp_override_reset(
 
     assert z1.preset_mode == PRESET_NONE
     assert z1.target_temp == 23.0
-    assert z2.preset_mode == SLOT_1
+    assert z2.preset_mode == "preset_2"
+    assert z2.target_temp == 19.0
 
-    # Advance to 18:30 (Slot 3 "Sera" starts -> BOTH zones transition to Slot 3; z1 override resets!)
+    # Advance to 18:30 (Zone 1 transitions to "Sera" 21.0°C resetting override; Zone 2 returns to "Mattina" 20.5°C)
     dt_1830 = _local_dt(18, 30)
     freezer.move_to(dt_1830)
     async_fire_time_changed(hass, dt_1830)
     await coordinator.async_evaluate()
     await hass.async_block_till_done()
 
-    assert z1.preset_mode == SLOT_3
+    assert z1.preset_mode == "preset_3"
     assert z1.target_temp == 21.0
     assert hass.states.get(clim1).attributes[ATTR_PRESET_MODE] == "Sera"
-    assert z2.preset_mode == SLOT_3
+    assert z2.preset_mode == "preset_1"
     assert z2.target_temp == 20.5
 
-    # Advance to 22:30 (Slot 4 "Notte" starts)
+    # Advance to 22:30 (Both zones enter "Notte" 18.0°C)
     dt_2230 = _local_dt(22, 30)
     freezer.move_to(dt_2230)
     async_fire_time_changed(hass, dt_2230)
     await coordinator.async_evaluate()
     await hass.async_block_till_done()
 
-    assert z1.preset_mode == SLOT_4
+    assert z1.preset_mode == "preset_4"
     assert z1.target_temp == 18.0
     assert hass.states.get(clim1).attributes[ATTR_PRESET_MODE] == "Notte"
 
@@ -322,6 +335,7 @@ async def test_exclusive_control_and_unavailability_debounce(
         title="Riscaldamento Test",
         data=build_default_entry_data(**{CONF_EXCLUSIVE_CONTROL: True}),
         entry_id="test_excl_unavail",
+        version=3,
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -394,6 +408,7 @@ async def test_configuration_restored_after_restart(
         title="Riscaldamento Test",
         data=data,
         entry_id="test_restart_restore",
+        version=3,
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -406,7 +421,7 @@ async def test_configuration_restored_after_restart(
     assert z1.hvac_mode_enabled is True
     assert z1.preset_mode == PRESET_NONE
     assert z1.target_temp == 22.5
-    assert z1.slot_temps[SLOT_1] == 20.5
+    assert coordinator.get_preset_temp("preset_1") == 20.5
 
     assert z2.hvac_mode_enabled is False
     assert z2.preset_mode == PRESET_AWAY
@@ -435,6 +450,7 @@ async def test_notifications_error_recovery_warning_and_info_levels(
             }
         ),
         entry_id="test_notifications",
+        version=3,
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -548,6 +564,7 @@ async def test_repeat_notifications_for_unresolved_error_and_warning(
             }
         ),
         entry_id="test_repeat_alerts",
+        version=3,
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)

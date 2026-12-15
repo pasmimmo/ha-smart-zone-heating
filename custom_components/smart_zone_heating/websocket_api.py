@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
 
@@ -12,16 +13,20 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from .const import (
+    CONF_PRESET_ID,
+    CONF_PRESET_NAME,
+    CONF_PRESET_TEMP,
     DOMAIN,
-    SCHEDULE_SLOTS,
-    VALID_WEEKLY_VALUES,
+    PRESET_AWAY,
+    PRESET_COLOR_PALETTE,
     WEEKDAYS,
+    WEEKLY_PRESET_OFF,
     WEEKLY_SLOTS_PER_DAY,
 )
 from .models import slot_index_for_datetime
 
 _DAY_SLOTS_VALIDATOR = vol.All(
-    [vol.In(VALID_WEEKLY_VALUES)],
+    [str],
     vol.Length(min=WEEKLY_SLOTS_PER_DAY, max=WEEKLY_SLOTS_PER_DAY),
 )
 
@@ -30,6 +35,17 @@ _WEEKLY_SCHEDULE_SCHEMA = vol.Schema(
 )
 
 _WS_REGISTERED_KEY = f"{DOMAIN}_ws_registered"
+
+
+def _find_invalid_weekly_cell(
+    weekly_schedule: Mapping[str, list[str]], valid_cells: set[str]
+) -> str | None:
+    """Return the first invalid preset key in a 7x48 weekly schedule, or None."""
+    for day_slots in weekly_schedule.values():
+        for cell in day_slots:
+            if cell.strip().lower() not in valid_cells:
+                return cell
+    return None
 
 
 def _serialize_zone_schedule(
@@ -56,14 +72,6 @@ def _serialize_zone_schedule(
         "preset_mode": zone.preset_mode,
         "target_temp": zone.target_temp,
         "current_temp": zone.current_temp,
-        "slot_temps": {
-            **{slot: zone.slot_temps[slot] for slot in SCHEDULE_SLOTS},
-            "away": zone.temp_away,
-        },
-        "slots_enabled": {
-            slot: zone.is_slot_enabled(slot) for slot in SCHEDULE_SLOTS
-        },
-        "has_custom_weekly": zone.weekly_schedule is not None,
         "weekly_schedule": coordinator.get_effective_weekly_schedule(zone),
         "window_enabled": zone.window_enabled,
         "window_sensors_count": len(zone.window_sensors),
@@ -119,14 +127,18 @@ def _serialize_entry_schedule(
             "binary_sensor", DOMAIN, f"{entry_id}_problem"
         ),
     }
-    slots = [
-        {
-            "key": slot,
-            "name": coordinator.get_slot_name(slot),
-            "enabled": coordinator.is_slot_enabled(slot),
-        }
-        for slot in SCHEDULE_SLOTS
-    ]
+    presets: list[dict[str, Any]] = []
+    for idx, preset in enumerate(coordinator.presets):
+        bg_color, text_color = PRESET_COLOR_PALETTE[idx % len(PRESET_COLOR_PALETTE)]
+        presets.append(
+            {
+                "id": str(preset[CONF_PRESET_ID]),
+                "name": str(preset[CONF_PRESET_NAME]),
+                "temp": float(preset[CONF_PRESET_TEMP]),
+                "color": bg_color,
+                "text_color": text_color,
+            }
+        )
     zones = [
         _serialize_zone_schedule(coordinator, zone, now_utc)
         for zone in coordinator.zones.values()
@@ -154,7 +166,8 @@ def _serialize_entry_schedule(
         "tracked_entity_ids": _collect_tracked_entity_ids(coordinator, entity_ids),
         "current_weekday": day_key,
         "current_slot_index": slot_idx,
-        "slots": slots,
+        "temp_away": coordinator.temp_away,
+        "presets": presets,
         "zones": zones,
     }
 
@@ -234,9 +247,20 @@ async def ws_set_schedule(
         )
         return
 
+    weekly_payload = msg["weekly_schedule"]
+    if weekly_payload is not None:
+        valid_cells = {*coord.preset_ids, PRESET_AWAY, WEEKLY_PRESET_OFF}
+        if (bad_cell := _find_invalid_weekly_cell(weekly_payload, valid_cells)) is not None:
+            connection.send_error(
+                msg["id"],
+                "invalid_format",
+                f"Invalid preset key '{bad_cell}' in weekly_schedule",
+            )
+            return
+
     await coord.async_set_zone_weekly_schedule(
         zone_id=zone_id,
-        weekly_schedule=msg["weekly_schedule"],
+        weekly_schedule=weekly_payload,
         apply_to_all=bool(msg.get("apply_to_all", False)),
         context=connection.context(msg),
     )

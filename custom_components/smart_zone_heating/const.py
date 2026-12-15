@@ -4,7 +4,7 @@ from __future__ import annotations
 from enum import StrEnum
 
 DOMAIN = "smart_zone_heating"
-INTEGRATION_VERSION = "2.0.0"
+INTEGRATION_VERSION = "2.1.0"
 
 CONF_SYSTEM_NAME = "system_name"
 CONF_HEATER_ENTITY = "heater_entity"
@@ -22,10 +22,11 @@ CONF_VALVE_ENTITY = "valve_entity"
 CONF_TEMP_SENSOR = "temp_sensor"
 CONF_TARGET_TEMP = "target_temp"
 
-CONF_TEMP_SLOT_1 = "temp_slot_1"
-CONF_TEMP_SLOT_2 = "temp_slot_2"
-CONF_TEMP_SLOT_3 = "temp_slot_3"
-CONF_TEMP_SLOT_4 = "temp_slot_4"
+CONF_PRESETS = "presets"
+CONF_PRESET_ID = "preset_id"
+CONF_PRESET_NAME = "name"
+CONF_PRESET_TEMP = "temp"
+CONF_PRESET_COUNT = "preset_count"
 CONF_TEMP_AWAY = "temp_away"
 
 # Per-zone schedule & window settings
@@ -35,20 +36,8 @@ CONF_WINDOW_ENABLED = "window_enabled"
 CONF_WINDOW_SENSORS = "window_sensors"
 CONF_WINDOW_DELAY_MINUTES = "window_delay_minutes"
 
-# Schedule settings (4 customizable named slots)
+# Weekly schedule matrix configuration
 CONF_SCHEDULE_ENABLED = "schedule_enabled"
-CONF_SLOT_1_ENABLED = "slot_1_enabled"
-CONF_SLOT_2_ENABLED = "slot_2_enabled"
-CONF_SLOT_3_ENABLED = "slot_3_enabled"
-CONF_SLOT_4_ENABLED = "slot_4_enabled"
-CONF_SLOT_1_NAME = "slot_1_name"
-CONF_SLOT_2_NAME = "slot_2_name"
-CONF_SLOT_3_NAME = "slot_3_name"
-CONF_SLOT_4_NAME = "slot_4_name"
-CONF_SLOT_1_START_TIME = "slot_1_start_time"
-CONF_SLOT_2_START_TIME = "slot_2_start_time"
-CONF_SLOT_3_START_TIME = "slot_3_start_time"
-CONF_SLOT_4_START_TIME = "slot_4_start_time"
 
 # Cooldown / Heat dissipation settings
 CONF_COOLDOWN_ENABLED = "cooldown_enabled"
@@ -84,67 +73,34 @@ NOTIFY_LEVELS = [
     NOTIFY_LEVEL_DEBUG,
 ]
 
-# Preset / slot identifiers
-SLOT_1 = "slot_1"
-SLOT_2 = "slot_2"
-SLOT_3 = "slot_3"
-SLOT_4 = "slot_4"
+# Global dynamic preset identifiers & weekly schedule constants
+MIN_PRESETS = 1
+MAX_PRESETS = 10
+DEFAULT_PRESET_COUNT = 3
+
 PRESET_AWAY = "away"
 WEEKLY_PRESET_OFF = "off"
-
-SCHEDULE_SLOTS: tuple[str, ...] = (SLOT_1, SLOT_2, SLOT_3, SLOT_4)
 WEEKDAYS: tuple[str, ...] = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 WEEKLY_SLOTS_PER_DAY = 48
-VALID_WEEKLY_VALUES: tuple[str, ...] = (*SCHEDULE_SLOTS, PRESET_AWAY, WEEKLY_PRESET_OFF)
 
-SLOT_ENABLE_KEYS: dict[str, str] = {
-    SLOT_1: CONF_SLOT_1_ENABLED,
-    SLOT_2: CONF_SLOT_2_ENABLED,
-    SLOT_3: CONF_SLOT_3_ENABLED,
-    SLOT_4: CONF_SLOT_4_ENABLED,
-}
+DEFAULT_PRESET_SPECS: tuple[tuple[str, str, float], ...] = (
+    ("preset_1", "Comfort", 20.5),
+    ("preset_2", "Eco", 19.0),
+    ("preset_3", "Notte", 18.0),
+)
 
-SLOT_NAME_KEYS: dict[str, str] = {
-    SLOT_1: CONF_SLOT_1_NAME,
-    SLOT_2: CONF_SLOT_2_NAME,
-    SLOT_3: CONF_SLOT_3_NAME,
-    SLOT_4: CONF_SLOT_4_NAME,
-}
-
-SLOT_TIME_KEYS: dict[str, str] = {
-    SLOT_1: CONF_SLOT_1_START_TIME,
-    SLOT_2: CONF_SLOT_2_START_TIME,
-    SLOT_3: CONF_SLOT_3_START_TIME,
-    SLOT_4: CONF_SLOT_4_START_TIME,
-}
-
-SLOT_TEMP_KEYS: dict[str, str] = {
-    SLOT_1: CONF_TEMP_SLOT_1,
-    SLOT_2: CONF_TEMP_SLOT_2,
-    SLOT_3: CONF_TEMP_SLOT_3,
-    SLOT_4: CONF_TEMP_SLOT_4,
-}
-
-DEFAULT_SLOT_NAMES: dict[str, str] = {
-    SLOT_1: "Fascia 1",
-    SLOT_2: "Fascia 2",
-    SLOT_3: "Fascia 3",
-    SLOT_4: "Fascia 4",
-}
-
-DEFAULT_SLOT_TIMES: dict[str, str] = {
-    SLOT_1: "07:00:00",
-    SLOT_2: "13:00:00",
-    SLOT_3: "18:00:00",
-    SLOT_4: "22:00:00",
-}
-
-DEFAULT_SLOT_TEMPS: dict[str, float] = {
-    SLOT_1: 20.5,
-    SLOT_2: 20.5,
-    SLOT_3: 21.0,
-    SLOT_4: 18.0,
-}
+PRESET_COLOR_PALETTE: tuple[tuple[str, str], ...] = (
+    ("#c2520e", "#ffffff"),
+    ("#1c754d", "#ffffff"),
+    ("#2f436e", "#ffffff"),
+    ("#8b2f5d", "#ffffff"),
+    ("#00788c", "#ffffff"),
+    ("#6d4c9f", "#ffffff"),
+    ("#a86500", "#ffffff"),
+    ("#0b6bcb", "#ffffff"),
+    ("#2c7a4b", "#ffffff"),
+    ("#9c3d28", "#ffffff"),
+)
 
 DEFAULT_COLD_TOLERANCE = 0.3
 DEFAULT_HOT_TOLERANCE = 0.3

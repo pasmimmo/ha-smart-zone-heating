@@ -5,12 +5,8 @@ const OVERVIEW_TAG = "szh-overview-view";
 const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 const SLOTS_PER_DAY = 48;
 
-const PRESET_META = {
-  slot_1: { color: "#f59e0b", text: "#111827" },
-  slot_2: { color: "#0ea5e9", text: "#ffffff" },
-  slot_3: { color: "#ef4444", text: "#ffffff" },
-  slot_4: { color: "#6366f1", text: "#ffffff" },
-  away: { color: "#10b981", text: "#ffffff" },
+const SPECIAL_PRESET_META = {
+  away: { color: "#3a6f92", text: "#ffffff" },
   off: { color: "#64748b", text: "#ffffff" },
 };
 
@@ -29,11 +25,10 @@ const TRANSLATION_PAIRS = {
   },
   away: ["Fuori Casa", "Away"],
   off: ["Spento", "Off"],
-  disabledSuffix: ["(disabilitata)", "(disabled)"],
   globalSchedule: ["Programmazione oraria globale", "Global schedule"],
   zoneSchedule: ["Attiva su questo piano", "Active for this floor"],
   brushLabel: [
-    "Seleziona fascia da applicare (click o trascina col mouse):",
+    "Seleziona preset da applicare (click o trascina col mouse):",
     "Select preset brush (click or mouse-drag cells):",
   ],
   dayHint: ["Clicca un giorno per riempirlo", "Click day name to fill entire day"],
@@ -44,18 +39,16 @@ const TRANSLATION_PAIRS = {
   applyAllDays: ["Tutti i giorni", "All 7 days"],
   copyFromZone: ["Copia da altro piano...", "Copy from floor..."],
   applyAllZones: ["Applica a tutti i piani", "Apply to all floors"],
-  resetBase: ["Ripristina da fasce base", "Reset to 4 base slots"],
+  resetBase: ["Ripristina predefinito", "Reset to default"],
   save: ["Salva", "Save"],
   discard: ["Annulla", "Discard"],
   unsaved: ["Modifiche non salvate", "Unsaved changes"],
   savedOk: ["Programmazione settimanale salvata.", "Weekly schedule saved."],
   resetOk: [
-    "Ripristinata programmazione dalle 4 fasce orarie base.",
-    "Reset schedule from the 4 base time slots.",
+    "Ripristinata programmazione predefinita (07:00-22:00 / Notte).",
+    "Reset schedule to default preset timetable.",
   ],
   saveErr: ["Errore nel salvataggio della programmazione.", "Failed to save schedule."],
-  customBadge: ["Settimanale personalizzata", "Custom weekly grid"],
-  baseBadge: ["Derivata da 4 fasce base", "Derived from 4 base slots"],
   currentPrefix: ["Attuale:", "Now:"],
   hvacOff: ["OFF", "OFF"],
   disabledTag: ["Pausa", "Paused"],
@@ -85,7 +78,7 @@ const TRANSLATION_PAIRS = {
   winOpenPaused: ["Finestra aperta (spento)", "Window open (off)"],
   winOpenCountdown: ["Finestra aperta", "Window open"],
   scheduleActive: ["Programmazione attiva", "Schedule active"],
-  schedulePaused: ["Pausa da fascia OFF", "Paused by OFF slot"],
+  schedulePaused: ["Pausa da preset Spento", "Paused by OFF preset"],
   scheduleDisabled: ["Programmazione zona OFF", "Floor schedule OFF"],
   editScheduleBtn: ["Modifica orari →", "Edit hours →"],
   hvacHeat: ["HEAT", "HEAT"],
@@ -123,12 +116,12 @@ function formatSlotRange(idx) {
   return `${fmt(startMin)}-${endMin === 1440 ? "24:00" : fmt(endMin)}`;
 }
 
-function cloneWeekly(weekly) {
+function cloneWeekly(weekly, defaultBrush = "preset_1") {
   const out = {};
   for (const day of WEEKDAYS) {
     out[day] = Array.isArray(weekly?.[day])
       ? [...weekly[day]]
-      : new Array(SLOTS_PER_DAY).fill("slot_1");
+      : new Array(SLOTS_PER_DAY).fill(defaultBrush);
   }
   return out;
 }
@@ -161,7 +154,7 @@ function computeTrackedSignature(hass, entry) {
   for (const [eid, st] of Object.entries(states)) {
     const attrs = st?.attributes || {};
     const isZoneClimate =
-      eid.startsWith("climate.") && attrs.active_slot_key !== undefined;
+      eid.startsWith("climate.") && attrs.active_preset_key !== undefined;
     const isScheduleSwitch =
       eid.includes("programmazione_oraria") || eid.includes("schedule_enabled");
     if (isZoneClimate || isScheduleSwitch) {
@@ -293,9 +286,6 @@ const EDITOR_STYLES = `
   border-color: var(--primary-text-color, #000);
   box-shadow: 0 0 0 2px rgba(255,255,255,0.6) inset;
   transform: translateY(-1px);
-}
-.brush-btn.disabled-slot {
-  opacity: 0.55;
 }
 .grid-scroll {
   overflow-x: auto;
@@ -433,7 +423,7 @@ class SzhScheduleEditor extends HTMLElement {
     this._config = {};
     this._entry = null;
     this._selectedZoneId = null;
-    this._activeBrush = "slot_1";
+    this._activeBrush = "preset_1";
     this._sourceDay = "mon";
     this._draftWeekly = null;
     this._dirty = false;
@@ -461,7 +451,8 @@ class SzhScheduleEditor extends HTMLElement {
     if (this._config.zone_id && !this._dirty) {
       this._selectedZoneId = this._config.zone_id;
       const activeZone = this._getActiveZone();
-      if (activeZone) this._draftWeekly = cloneWeekly(activeZone.weekly_schedule);
+      const firstPresetId = this._entry?.presets?.[0]?.id || "preset_1";
+      if (activeZone) this._draftWeekly = cloneWeekly(activeZone.weekly_schedule, firstPresetId);
     }
     if (this._config.entry_id && prevEntry && this._config.entry_id !== prevEntry) {
       this._dirty = false;
@@ -507,6 +498,15 @@ class SzhScheduleEditor extends HTMLElement {
       this._entry = entries[0] || null;
       if (this._entry?.zones?.length) {
         this._sourceDay = this._entry.current_weekday || "mon";
+        const validIds = new Set([
+          ...(this._entry.presets || []).map((p) => p.id),
+          "away",
+          "off",
+        ]);
+        const firstPresetId = this._entry.presets?.[0]?.id || "preset_1";
+        if (!validIds.has(this._activeBrush)) {
+          this._activeBrush = firstPresetId;
+        }
         const validZone = this._entry.zones.some(
           (z) => z.zone_id === this._selectedZoneId
         );
@@ -516,7 +516,7 @@ class SzhScheduleEditor extends HTMLElement {
         if (!this._dirty) {
           const activeZone = this._getActiveZone();
           this._draftWeekly = activeZone
-            ? cloneWeekly(activeZone.weekly_schedule)
+            ? cloneWeekly(activeZone.weekly_schedule, firstPresetId)
             : null;
         }
       }
@@ -545,7 +545,8 @@ class SzhScheduleEditor extends HTMLElement {
     }
     this._selectedZoneId = zoneId;
     const zone = this._getActiveZone();
-    this._draftWeekly = zone ? cloneWeekly(zone.weekly_schedule) : null;
+    const firstPresetId = this._entry?.presets?.[0]?.id || "preset_1";
+    this._draftWeekly = zone ? cloneWeekly(zone.weekly_schedule, firstPresetId) : null;
     this._dirty = false;
     this._render();
   }
@@ -561,8 +562,7 @@ class SzhScheduleEditor extends HTMLElement {
       `td[data-day="${day}"][data-idx="${idx}"]`
     );
     if (cell) {
-      const meta = PRESET_META[this._activeBrush] || PRESET_META.slot_1;
-      cell.style.background = meta.color;
+      cell.style.background = this._presetMeta(this._activeBrush).color;
     }
     this._updateFooterButtons();
   }
@@ -591,7 +591,8 @@ class SzhScheduleEditor extends HTMLElement {
     if (!sourceZoneId || !this._entry) return;
     const src = this._entry.zones.find((z) => z.zone_id === sourceZoneId);
     if (!src) return;
-    this._draftWeekly = cloneWeekly(src.weekly_schedule);
+    const firstPresetId = this._entry?.presets?.[0]?.id || "preset_1";
+    this._draftWeekly = cloneWeekly(src.weekly_schedule, firstPresetId);
     this._dirty = true;
     this._feedback = { kind: "warn", text: getLangStrings(this._hass).unsaved };
     this._render();
@@ -614,7 +615,8 @@ class SzhScheduleEditor extends HTMLElement {
       });
       this._entry = updated;
       const zone = this._getActiveZone();
-      this._draftWeekly = zone ? cloneWeekly(zone.weekly_schedule) : null;
+      const firstPresetId = this._entry?.presets?.[0]?.id || "preset_1";
+      this._draftWeekly = zone ? cloneWeekly(zone.weekly_schedule, firstPresetId) : null;
       this._dirty = false;
       this._feedback = { kind: "ok", text: resetBase ? t.resetOk : t.savedOk };
       this.dispatchEvent(new CustomEvent("szh-refresh", { bubbles: true, composed: true }));
@@ -644,16 +646,27 @@ class SzhScheduleEditor extends HTMLElement {
     }
   }
 
-  _presetLabel(zone, key, t) {
+  _presetMeta(key) {
+    if (key === "away") return SPECIAL_PRESET_META.away;
+    if (key === "off") return SPECIAL_PRESET_META.off;
+    const preset = this._entry?.presets?.find((p) => p.id === key);
+    if (preset) {
+      return { color: preset.color || "#c2520e", text: preset.text_color || "#ffffff" };
+    }
+    return this._entry?.presets?.[0]
+      ? { color: this._entry.presets[0].color || "#c2520e", text: this._entry.presets[0].text_color || "#ffffff" }
+      : SPECIAL_PRESET_META.off;
+  }
+
+  _presetLabel(key, t) {
     if (key === "away") {
-      const temp = zone?.slot_temps?.away;
-      return temp !== undefined ? `${t.away} (${temp}°C)` : t.away;
+      const temp = this._entry?.temp_away;
+      return temp !== undefined ? `${t.away} · ${temp}°C` : t.away;
     }
     if (key === "off") return t.off;
-    const slotInfo = this._entry?.slots?.find((s) => s.key === key);
-    const name = slotInfo?.name || key;
-    const temp = zone?.slot_temps?.[key];
-    return temp !== undefined ? `${name} · ${temp}°C` : name;
+    const preset = this._entry?.presets?.find((p) => p.id === key);
+    if (!preset) return key;
+    return preset.temp !== undefined ? `${preset.name} · ${preset.temp}°C` : preset.name;
   }
 
   _updateFooterButtons() {
@@ -673,13 +686,6 @@ class SzhScheduleEditor extends HTMLElement {
     const left = el("div", "title-group");
     const customTitle = this._config.title || `${t.title} — ${this._entry.system_name}`;
     left.appendChild(el("div", "title", customTitle));
-
-    const badge = el(
-      "span",
-      `badge ${zone.has_custom_weekly ? "custom" : ""}`.trim(),
-      zone.has_custom_weekly ? t.customBadge : t.baseBadge
-    );
-    left.appendChild(badge);
     row.appendChild(left);
 
     const toggles = el("div", "toggles-row");
@@ -724,28 +730,28 @@ class SzhScheduleEditor extends HTMLElement {
     row.appendChild(tabs);
 
     const activeState = activeZone.hvac_mode_enabled
-      ? `${this._presetLabel(activeZone, activeZone.preset_mode, t)}`
+      ? `${this._presetLabel(activeZone.preset_mode, t)}`
       : t.hvacOff;
     row.appendChild(el("div", "live-status", `${t.currentPrefix} ${activeState}`));
     return row;
   }
 
-  _buildPalette(t, zone) {
+  _buildPalette(t) {
     const box = el("div", "palette-box");
     box.appendChild(el("div", "palette-label", `${t.brushLabel} (${t.dayHint})`));
     const row = el("div", "palette-row");
-    const keys = ["slot_1", "slot_2", "slot_3", "slot_4", "away", "off"];
+    const keys = [
+      ...(this._entry?.presets || []).map((p) => p.id),
+      "away",
+      "off",
+    ];
     for (const key of keys) {
-      const meta = PRESET_META[key];
-      const slotGlobal = this._entry.slots.find((s) => s.key === key);
-      const isDisabled =
-        slotGlobal && (!slotGlobal.enabled || !zone.slots_enabled?.[key]);
-      let text = this._presetLabel(zone, key, t);
-      if (isDisabled) text = `${text} ${t.disabledSuffix}`;
+      const meta = this._presetMeta(key);
+      const text = this._presetLabel(key, t);
 
       const btn = el(
         "button",
-        `brush-btn ${this._activeBrush === key ? "selected" : ""} ${isDisabled ? "disabled-slot" : ""}`.trim(),
+        `brush-btn ${this._activeBrush === key ? "selected" : ""}`.trim(),
         text
       );
       btn.type = "button";
@@ -761,8 +767,8 @@ class SzhScheduleEditor extends HTMLElement {
     return box;
   }
 
-  _buildSlotCell(day, idx, val, zone, t, isNow) {
-    const meta = PRESET_META[val] || PRESET_META.slot_1;
+  _buildSlotCell(day, idx, val, t, isNow) {
+    const meta = this._presetMeta(val);
     const borderCls = idx % 2 === 0 ? "hour-start" : "half-hour";
     const cell = el(
       "td",
@@ -772,7 +778,7 @@ class SzhScheduleEditor extends HTMLElement {
     cell.dataset.idx = String(idx);
     cell.style.background = meta.color;
     const dayLabel = t.days[day] || day;
-    cell.title = `${dayLabel} ${formatSlotRange(idx)} · ${this._presetLabel(zone, val, t)}`;
+    cell.title = `${dayLabel} ${formatSlotRange(idx)} · ${this._presetLabel(val, t)}`;
     cell.addEventListener("pointerdown", (ev) => {
       if (ev.pointerType === "mouse") {
         ev.preventDefault();
@@ -822,7 +828,7 @@ class SzhScheduleEditor extends HTMLElement {
       for (let idx = 0; idx < SLOTS_PER_DAY; idx += 1) {
         const isNow = day === nowDay && idx === nowIdx;
         tr.appendChild(
-          this._buildSlotCell(day, idx, daySlots[idx], zone, t, isNow)
+          this._buildSlotCell(day, idx, daySlots[idx], t, isNow)
         );
       }
       tbody.appendChild(tr);
@@ -875,7 +881,8 @@ class SzhScheduleEditor extends HTMLElement {
     btnDiscard.addEventListener("click", () => {
       this._dirty = false;
       this._feedback = { kind: "", text: "" };
-      this._draftWeekly = cloneWeekly(zone.weekly_schedule);
+      const firstPresetId = this._entry?.presets?.[0]?.id || "preset_1";
+      this._draftWeekly = cloneWeekly(zone.weekly_schedule, firstPresetId);
       this._render();
     });
     saves.appendChild(btnDiscard);
@@ -959,7 +966,7 @@ class SzhScheduleEditor extends HTMLElement {
 
     card.appendChild(this._buildHeader(t, zone));
     card.appendChild(this._buildZoneTabs(t, zone));
-    card.appendChild(this._buildPalette(t, zone));
+    card.appendChild(this._buildPalette(t));
     card.appendChild(this._buildGrid(t, zone));
     card.appendChild(this._buildToolbar(t, zone));
 
@@ -1482,13 +1489,11 @@ class SzhOverviewView extends HTMLElement {
     if (zone.preset_mode === "none") {
       row.appendChild(el("span", "preset-pill override", t.manualOverride));
     }
-    for (const slot of entry.slots || []) {
-      if (!slot.enabled || !zone.slots_enabled?.[slot.key]) continue;
-      const temp = zone.slot_temps?.[slot.key];
-      const label = temp !== undefined ? `${slot.name} · ${temp}°` : slot.name;
+    for (const preset of entry.presets || []) {
+      const label = preset.temp !== undefined ? `${preset.name} · ${preset.temp}°` : preset.name;
       const btn = el(
         "button",
-        `preset-pill ${zone.preset_mode === slot.key ? "active" : ""}`.trim(),
+        `preset-pill ${zone.preset_mode === preset.id ? "active" : ""}`.trim(),
         label
       );
       btn.type = "button";
@@ -1496,12 +1501,12 @@ class SzhOverviewView extends HTMLElement {
       btn.addEventListener("click", () => {
         void this._callService("climate", "set_preset_mode", {
           entity_id: zone.climate_entity_id,
-          preset_mode: slot.name,
+          preset_mode: preset.name,
         });
       });
       row.appendChild(btn);
     }
-    const awayTemp = zone.slot_temps?.away;
+    const awayTemp = entry.temp_away;
     const awayLabel = awayTemp !== undefined ? `${t.away} · ${awayTemp}°` : t.away;
     const awayBtn = el(
       "button",

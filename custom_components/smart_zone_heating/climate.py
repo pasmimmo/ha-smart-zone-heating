@@ -1,4 +1,4 @@
-"""Climate entities for Smart Zone Heating zones with 4 customizable slots, Away, and temporary override."""
+"""Climate entities for Smart Zone Heating zones with global dynamic presets, Away, and temporary override."""
 from __future__ import annotations
 
 import contextlib
@@ -19,14 +19,11 @@ from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.util import dt as dt_util
 
 from .const import (
+    CONF_PRESET_NAME,
+    CONF_PRESET_TEMP,
     NOTIFY_LEVEL_INFO,
     NOTIFY_LEVEL_WARNING,
     PRESET_AWAY,
-    SCHEDULE_SLOTS,
-    SLOT_1,
-    SLOT_2,
-    SLOT_3,
-    SLOT_4,
 )
 from .coordinator import SmartZoneConfigEntry, SmartZoneHeatingCoordinator
 from .entity import SmartZoneEntity
@@ -49,7 +46,7 @@ async def async_setup_entry(
 
 
 class SmartZoneThermostat(SmartZoneEntity, ClimateEntity, RestoreEntity):
-    """Virtual Thermostat for a single heating zone with customizable 4-slot / Away presets and temporary override."""
+    """Virtual Thermostat for a single heating zone with global presets / Away and temporary override."""
 
     _attr_translation_key = "zone_thermostat"
     _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
@@ -100,17 +97,8 @@ class SmartZoneThermostat(SmartZoneEntity, ClimateEntity, RestoreEntity):
             self._try_restore_float_attr(
                 last_state.attributes.get(ATTR_TEMPERATURE), "target_temp"
             )
-        elif canonical in (*SCHEDULE_SLOTS, PRESET_AWAY):
-            if canonical != PRESET_AWAY and not (
-                self.coordinator.is_slot_enabled(canonical)
-                and self.zone.is_slot_enabled(canonical)
-            ):
-                fallback = self.coordinator.get_current_schedule_preset_for_zone(
-                    self.zone
-                )
-                self.zone.apply_preset(fallback or PRESET_NONE)
-            else:
-                self.zone.apply_preset(canonical)
+        elif canonical in (*self.coordinator.preset_ids, PRESET_AWAY):
+            self.zone.apply_preset(canonical)
 
     def _try_restore_float_attr(self, raw_val: Any, attr_name: str) -> None:
         """Safely parse and assign a float attribute on self.zone."""
@@ -129,18 +117,17 @@ class SmartZoneThermostat(SmartZoneEntity, ClimateEntity, RestoreEntity):
 
     @property
     def preset_mode(self) -> str | None:
-        if self.zone.preset_mode in SCHEDULE_SLOTS:
-            return self.coordinator.get_slot_name(self.zone.preset_mode)
+        if self.zone.preset_mode in self.coordinator.preset_ids:
+            return self.coordinator.get_preset_name(self.zone.preset_mode)
         return self.zone.preset_mode
 
     @property
     def preset_modes(self) -> list[str]:
-        active_slots = self.coordinator.get_active_slots_for_zone(self.zone)
         modes: list[str] = [PRESET_NONE]
-        for slot in active_slots:
-            slot_name = self.coordinator.get_slot_name(slot)
-            if slot_name not in modes:
-                modes.append(slot_name)
+        for preset_id in self.coordinator.preset_ids:
+            preset_name = self.coordinator.get_preset_name(preset_id)
+            if preset_name not in modes:
+                modes.append(preset_name)
         modes.append(PRESET_AWAY)
         current = self.preset_mode
         if current and current not in modes:
@@ -162,16 +149,12 @@ class SmartZoneThermostat(SmartZoneEntity, ClimateEntity, RestoreEntity):
         return {
             "valve_entity": self.zone.valve_entity,
             "temp_sensor": self.zone.temp_sensor,
-            "active_slot_key": self.zone.preset_mode,
-            "slot_1_name": self.coordinator.get_slot_name(SLOT_1),
-            "slot_2_name": self.coordinator.get_slot_name(SLOT_2),
-            "slot_3_name": self.coordinator.get_slot_name(SLOT_3),
-            "slot_4_name": self.coordinator.get_slot_name(SLOT_4),
-            "temp_slot_1": self.zone.slot_temps[SLOT_1],
-            "temp_slot_2": self.zone.slot_temps[SLOT_2],
-            "temp_slot_3": self.zone.slot_temps[SLOT_3],
-            "temp_slot_4": self.zone.slot_temps[SLOT_4],
-            "temp_away": self.zone.temp_away,
+            "active_preset_key": self.zone.preset_mode,
+            "presets": {
+                str(p[CONF_PRESET_NAME]): float(p[CONF_PRESET_TEMP])
+                for p in self.coordinator.presets
+            },
+            "temp_away": self.coordinator.temp_away,
             "requesting_heat": self.zone.requesting_heat,
             "lookahead_inhibited": self.zone.lookahead_inhibited,
             "lookahead_skip_reason": self.zone.lookahead_skip_reason,
@@ -209,7 +192,7 @@ class SmartZoneThermostat(SmartZoneEntity, ClimateEntity, RestoreEntity):
             await self.coordinator.async_evaluate()
 
     async def async_set_preset_mode(self, preset_mode: str) -> None:
-        """Set preset mode (none, custom slot name, or away) using fixed preset temperatures."""
+        """Set preset mode (none, global preset name, or away) using fixed preset temperatures."""
         canonical = self.coordinator.resolve_preset_key(preset_mode)
         if canonical is None:
             return

@@ -29,6 +29,10 @@ from .const import (
     CONF_POWER_GRACE_SECONDS,
     CONF_POWER_SENSOR,
     CONF_POWER_THRESHOLD_WATT,
+    CONF_PRESET_ID,
+    CONF_PRESET_NAME,
+    CONF_PRESET_TEMP,
+    CONF_PRESETS,
     CONF_SYSTEM_NAME,
     CONF_TARGET_TEMP,
     CONF_TEMP_AWAY,
@@ -36,12 +40,14 @@ from .const import (
     CONF_USE_POWER_SENSOR,
     CONF_USE_SEPARATE_MANUAL_ZONE,
     CONF_VALVE_ENTITY,
+    CONF_WEEKLY_SCHEDULE,
     CONF_WINDOW_DELAY_MINUTES,
     CONF_WINDOW_ENABLED,
     CONF_WINDOW_SENSORS,
     CONF_ZONE_ID,
     CONF_ZONE_NAME,
     CONF_ZONE_SCHEDULE_ENABLED,
+    CONF_ZONES,
     DEFAULT_COLD_TOLERANCE,
     DEFAULT_COOLDOWN_MINUTES,
     DEFAULT_HOT_TOLERANCE,
@@ -52,31 +58,36 @@ from .const import (
     DEFAULT_NOTIFY_WARNING_REPEAT_MINUTES,
     DEFAULT_POWER_GRACE_SECONDS,
     DEFAULT_POWER_THRESHOLD_WATT,
-    DEFAULT_SLOT_NAMES,
-    DEFAULT_SLOT_TEMPS,
-    DEFAULT_SLOT_TIMES,
     DEFAULT_TEMP_AWAY,
     DEFAULT_WINDOW_DELAY_MINUTES,
     DOMAIN,
+    MAX_PRESETS,
+    MIN_PRESETS,
     NOTIFY_LEVELS,
-    SCHEDULE_SLOTS,
-    SLOT_1,
-    SLOT_ENABLE_KEYS,
-    SLOT_NAME_KEYS,
-    SLOT_TEMP_KEYS,
-    SLOT_TIME_KEYS,
 )
-from .models import read_slot_temp_from_cfg
+from .models import (
+    RESERVED_PRESET_NAMES,
+    build_default_presets,
+    build_default_weekly_schedule,
+    remap_invalid_presets_to_off,
+)
 
 CONF_SELECTED_ZONE_ID = "selected_zone_id"
 CONF_EDIT_ANOTHER_ZONE = "edit_another_zone"
-RESERVED_PRESET_NAMES = {"none", "nessuno", "away", "fuori casa"}
+CONF_SELECTED_PRESET_ID = "selected_preset_id"
+CONF_REMOVE_PRESET_ID = "remove_preset_id"
+PRESET_ACTION_ADD = "__add_preset__"
+PRESET_ACTION_REMOVE = "__remove_preset__"
 
 _DOCS_BASE = "https://github.com/pasmimmo/ha-smart-zone-heating/blob/main/docs"
 DOC_SECTION_ANCHORS: dict[str, tuple[str, str]] = {
     "user": (
-        "wizard-passo-1-configurazione-termostati-e-zone",
-        "wizard-step-1-thermostats-and-zones-setup",
+        "wizard-passo-1-configurazione-sistema-e-preset",
+        "wizard-step-1-system-and-presets-setup",
+    ),
+    "preset": (
+        "wizard-passo-1b-creazione-preset-globali",
+        "wizard-step-1b-global-presets-setup",
     ),
     "zone": (
         "wizard-passo-2-termostato-e-finestre-di-zona",
@@ -95,12 +106,20 @@ DOC_SECTION_ANCHORS: dict[str, tuple[str, str]] = {
         "7-system-configuration-gear-menu--5-sections",
     ),
     "general_settings": (
-        "1-impianto-tolleranze-e-fasce",
-        "1-system-tolerances-and-schedule-slots",
+        "1-impostazioni-generali-e-preset-globali",
+        "1-general-settings-and-global-presets",
+    ),
+    "system_settings": (
+        "1a-impianto-tolleranze-fuori-casa-e-gestione-anticipata",
+        "1a-system-tolerances-away-and-lookahead",
+    ),
+    "presets_select": (
+        "1b-gestione-preset-globali-110",
+        "1b-global-presets-management-110",
     ),
     "zone_config": (
-        "2-zone-piani-preset-e-finestre",
-        "2-zones-floors-presets-and-windows",
+        "2-zone-piani-e-finestre",
+        "2-zones-floors-and-windows",
     ),
     "generator_power": (
         "3-generatore-di-calore-e-sensore-watt",
@@ -258,39 +277,106 @@ def build_notify_service_options(
     return options
 
 
-def resolve_slot_name_default(data: Mapping[str, Any], slot: str) -> str:
-    """Resolve custom slot name with default fallback."""
-    raw = str(data.get(SLOT_NAME_KEYS[slot], "") or "").strip()
-    return raw or DEFAULT_SLOT_NAMES[slot]
+def build_preset_select_options(
+    presets: list[dict[str, Any]],
+) -> list[selector.SelectOptionDict]:
+    """Build dropdown options listing configured global presets."""
+    return [
+        selector.SelectOptionDict(
+            value=str(preset[CONF_PRESET_ID]),
+            label=f"🏷️ {preset[CONF_PRESET_NAME]} ({float(preset[CONF_PRESET_TEMP]):g}°C)",
+        )
+        for preset in presets
+    ]
 
 
-def build_slot_placeholders(data: Mapping[str, Any]) -> dict[str, str]:
-    """Build description placeholders summarizing custom slot names."""
-    placeholders: dict[str, str] = {}
-    for idx, slot in enumerate(SCHEDULE_SLOTS, start=1):
-        name = resolve_slot_name_default(data, slot)
-        placeholders[f"slot_{idx}_name"] = name
-        placeholders[f"slot_{idx}_info"] = name
-    return placeholders
+def build_preset_manage_options(
+    hass: HomeAssistant, presets: list[dict[str, Any]]
+) -> list[selector.SelectOptionDict]:
+    """Build dropdown options for Section 1b global preset management (1..10)."""
+    options = build_preset_select_options(presets)
+    is_it = str(getattr(hass.config, "language", "it") or "it").lower().startswith("it")
+    if len(presets) < MAX_PRESETS:
+        add_label = "➕ Aggiungi un nuovo preset" if is_it else "➕ Add new preset"
+        options.append(
+            selector.SelectOptionDict(value=PRESET_ACTION_ADD, label=add_label)
+        )
+    if len(presets) > MIN_PRESETS:
+        rem_label = "🗑️ Rimuovi un preset" if is_it else "🗑️ Remove a preset"
+        options.append(
+            selector.SelectOptionDict(value=PRESET_ACTION_REMOVE, label=rem_label)
+        )
+    return options
 
 
-def validate_slot_names(user_input: Mapping[str, Any]) -> dict[str, str]:
-    """Ensure optional custom slot names are unique and not reserved preset names."""
-    errors: dict[str, str] = {}
-    seen: set[str] = set()
-    for slot in SCHEDULE_SLOTS:
-        name_key = SLOT_NAME_KEYS[slot]
-        raw = str(user_input.get(name_key, "") or "").strip()
-        effective = raw or DEFAULT_SLOT_NAMES[slot]
-        lowered = effective.lower()
-        if lowered in RESERVED_PRESET_NAMES:
-            errors[name_key] = "reserved_slot_name"
+def build_preset_summary(presets: list[dict[str, Any]]) -> str:
+    """Format a compact comma-separated summary of active global presets."""
+    if not presets:
+        return "-"
+    return ", ".join(
+        f"{p[CONF_PRESET_NAME]} ({float(p[CONF_PRESET_TEMP]):g}°C)" for p in presets
+    )
+
+
+def validate_preset_input(
+    user_input: Mapping[str, Any],
+    existing_presets: list[dict[str, Any]],
+    exclude_preset_id: str | None = None,
+) -> dict[str, str]:
+    """Ensure preset name is non-empty, non-reserved, and case-insensitively unique."""
+    raw = str(user_input.get(CONF_PRESET_NAME, "") or "").strip()
+    if not raw:
+        return {CONF_PRESET_NAME: "invalid_preset_name"}
+    lowered = raw.lower()
+    if lowered in RESERVED_PRESET_NAMES:
+        return {CONF_PRESET_NAME: "reserved_preset_name"}
+    for preset in existing_presets:
+        if preset[CONF_PRESET_ID] == exclude_preset_id:
             continue
-        if lowered in seen:
-            errors[name_key] = "duplicate_slot_name"
+        if str(preset[CONF_PRESET_NAME]).strip().lower() == lowered:
+            return {CONF_PRESET_NAME: "duplicate_preset_name"}
+    return {}
+
+
+def build_preset_form_schema(
+    name_default: str, temp_default: float
+) -> vol.Schema:
+    """Build schema for configuring one global preset (name + temperature)."""
+    return vol.Schema(
+        {
+            vol.Required(CONF_PRESET_NAME, default=name_default): selector.TextSelector(),
+            vol.Required(CONF_PRESET_TEMP, default=temp_default): temp_selector(),
+        }
+    )
+
+
+def apply_preset_remove(
+    data: dict[str, Any], removed_preset_id: str
+) -> None:
+    """Delete a global preset and remap any referencing zone weekly cells to off."""
+    current_presets = list(data.get(CONF_PRESETS) or build_default_presets())
+    remaining = [
+        dict(p) for p in current_presets if p.get(CONF_PRESET_ID) != removed_preset_id
+    ]
+    if not remaining:
+        return
+    data[CONF_PRESETS] = remaining
+    valid_ids = [str(p[CONF_PRESET_ID]) for p in remaining]
+
+    updated_zones: list[dict[str, Any]] = []
+    for raw_zone in data.get(CONF_ZONES, []):
+        if not isinstance(raw_zone, Mapping):
             continue
-        seen.add(lowered)
-    return errors
+        zone_dict = dict(raw_zone)
+        raw_weekly = zone_dict.get(CONF_WEEKLY_SCHEDULE)
+        if isinstance(raw_weekly, Mapping) and raw_weekly:
+            zone_dict[CONF_WEEKLY_SCHEDULE] = remap_invalid_presets_to_off(
+                raw_weekly, valid_ids
+            )
+        else:
+            zone_dict[CONF_WEEKLY_SCHEDULE] = build_default_weekly_schedule(valid_ids)
+        updated_zones.append(zone_dict)
+    data[CONF_ZONES] = updated_zones
 
 
 def validate_generator_power(user_input: Mapping[str, Any]) -> dict[str, str]:
@@ -312,81 +398,62 @@ def validate_plant_safety(
     return {}
 
 
-def apply_slot_names_input(
-    target: dict[str, Any],
-    user_input: Mapping[str, Any],
-) -> None:
-    """Apply optional custom slot names onto a target configuration dict."""
-    for slot in SCHEDULE_SLOTS:
-        name_key = SLOT_NAME_KEYS[slot]
-        raw = str(user_input.get(name_key, "") or "").strip()
-        target[name_key] = raw or DEFAULT_SLOT_NAMES[slot]
-        target.setdefault(SLOT_ENABLE_KEYS[slot], True)
-        target.setdefault(SLOT_TIME_KEYS[slot], DEFAULT_SLOT_TIMES[slot])
-
-
 def build_zone_dict_from_setup(
-    zone_id: str, user_input: Mapping[str, Any]
+    zone_id: str,
+    user_input: Mapping[str, Any],
+    presets: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Build normalized zone configuration dict from Wizard Step 2 input."""
-    temp_slot_1 = float(
-        user_input.get(SLOT_TEMP_KEYS[SLOT_1], DEFAULT_SLOT_TEMPS[SLOT_1])
-    )
+    """Build normalized zone configuration dict from Wizard Step 2 / zone_add input."""
+    active_presets = presets or build_default_presets()
+    preset_ids = [str(p[CONF_PRESET_ID]) for p in active_presets]
+    first_temp = float(active_presets[0][CONF_PRESET_TEMP]) if active_presets else 20.0
     window_sensors = [
         str(s) for s in (user_input.get(CONF_WINDOW_SENSORS) or []) if s
     ]
     window_delay = int(
         user_input.get(CONF_WINDOW_DELAY_MINUTES, DEFAULT_WINDOW_DELAY_MINUTES)
     )
-    zone_dict: dict[str, Any] = {
+    return {
         CONF_ZONE_ID: zone_id,
         CONF_ZONE_NAME: str(user_input[CONF_ZONE_NAME]).strip(),
         CONF_VALVE_ENTITY: user_input[CONF_VALVE_ENTITY],
         CONF_TEMP_SENSOR: user_input[CONF_TEMP_SENSOR],
-        CONF_TEMP_AWAY: float(user_input.get(CONF_TEMP_AWAY, DEFAULT_TEMP_AWAY)),
         CONF_ZONE_SCHEDULE_ENABLED: True,
+        CONF_WEEKLY_SCHEDULE: build_default_weekly_schedule(preset_ids),
         CONF_WINDOW_ENABLED: bool(window_sensors),
         CONF_WINDOW_SENSORS: window_sensors,
         CONF_WINDOW_DELAY_MINUTES: window_delay,
-        CONF_TARGET_TEMP: temp_slot_1,
+        CONF_TARGET_TEMP: first_temp,
     }
-    for slot in SCHEDULE_SLOTS:
-        zone_dict[SLOT_TEMP_KEYS[slot]] = float(
-            user_input.get(SLOT_TEMP_KEYS[slot], DEFAULT_SLOT_TEMPS[slot])
-        )
-        zone_dict[SLOT_ENABLE_KEYS[slot]] = True
-    return zone_dict
 
 
-def build_general_settings_schema(data: Mapping[str, Any]) -> vol.Schema:
-    """Build OptionsFlow Section 1 schema: System, Cold/Hot Tolerances, Lookahead, and Slot Names."""
+def build_system_settings_schema(data: Mapping[str, Any]) -> vol.Schema:
+    """Build OptionsFlow Section 1a schema: System name, Away temp, Tolerances, and Lookahead."""
     tol_sel = tolerance_selector()
-    fields: dict[Any, Any] = {
-        vol.Required(
-            CONF_SYSTEM_NAME,
-            default=str(data.get(CONF_SYSTEM_NAME, "Riscaldamento Casa")),
-        ): selector.TextSelector(),
-        vol.Required(
-            CONF_COLD_TOLERANCE,
-            default=float(data.get(CONF_COLD_TOLERANCE, DEFAULT_COLD_TOLERANCE)),
-        ): tol_sel,
-        vol.Required(
-            CONF_HOT_TOLERANCE,
-            default=float(data.get(CONF_HOT_TOLERANCE, DEFAULT_HOT_TOLERANCE)),
-        ): tol_sel,
-        vol.Required(
-            CONF_LOOKAHEAD_ENABLED,
-            default=bool(data.get(CONF_LOOKAHEAD_ENABLED, DEFAULT_LOOKAHEAD_ENABLED)),
-        ): selector.BooleanSelector(),
-    }
-    for slot in SCHEDULE_SLOTS:
-        fields[
-            vol.Optional(
-                SLOT_NAME_KEYS[slot],
-                description={"suggested_value": resolve_slot_name_default(data, slot)},
-            )
-        ] = selector.TextSelector()
-    return vol.Schema(fields)
+    return vol.Schema(
+        {
+            vol.Required(
+                CONF_SYSTEM_NAME,
+                default=str(data.get(CONF_SYSTEM_NAME, "Riscaldamento Casa")),
+            ): selector.TextSelector(),
+            vol.Required(
+                CONF_TEMP_AWAY,
+                default=float(data.get(CONF_TEMP_AWAY, DEFAULT_TEMP_AWAY)),
+            ): temp_selector(),
+            vol.Required(
+                CONF_COLD_TOLERANCE,
+                default=float(data.get(CONF_COLD_TOLERANCE, DEFAULT_COLD_TOLERANCE)),
+            ): tol_sel,
+            vol.Required(
+                CONF_HOT_TOLERANCE,
+                default=float(data.get(CONF_HOT_TOLERANCE, DEFAULT_HOT_TOLERANCE)),
+            ): tol_sel,
+            vol.Required(
+                CONF_LOOKAHEAD_ENABLED,
+                default=bool(data.get(CONF_LOOKAHEAD_ENABLED, DEFAULT_LOOKAHEAD_ENABLED)),
+            ): selector.BooleanSelector(),
+        }
+    )
 
 
 def build_generator_power_schema(data: Mapping[str, Any]) -> vol.Schema:
@@ -605,16 +672,6 @@ def apply_zone_config_input(
     updated[CONF_ZONE_SCHEDULE_ENABLED] = bool(
         user_input.get(CONF_ZONE_SCHEDULE_ENABLED, True)
     )
-    for slot in SCHEDULE_SLOTS:
-        enable_key = SLOT_ENABLE_KEYS[slot]
-        temp_key = SLOT_TEMP_KEYS[slot]
-        if enable_key in user_input:
-            updated[enable_key] = bool(user_input[enable_key])
-        updated[temp_key] = float(user_input.get(temp_key, DEFAULT_SLOT_TEMPS[slot]))
-
-    updated[CONF_TEMP_AWAY] = float(
-        user_input.get(CONF_TEMP_AWAY, DEFAULT_TEMP_AWAY)
-    )
     updated[CONF_WINDOW_ENABLED] = bool(user_input.get(CONF_WINDOW_ENABLED, False))
     updated[CONF_WINDOW_SENSORS] = [
         str(s) for s in (user_input.get(CONF_WINDOW_SENSORS) or []) if s
@@ -662,25 +719,17 @@ def apply_notifications_input(
 def build_zone_setup_schema(
     zone_num: int, zone_count: int
 ) -> vol.Schema:
-    """Build ConfigFlow Step 2 schema for a zone/floor."""
+    """Build ConfigFlow Step 2 schema for a zone/floor (hardware & window group)."""
     default_name = f"Piano {zone_num}" if zone_count <= 3 else f"Zona {zone_num}"
-    temp_sel = temp_selector()
-    schema_fields: dict[Any, Any] = {
-        vol.Required(CONF_ZONE_NAME, default=default_name): selector.TextSelector(),
-        vol.Required(CONF_VALVE_ENTITY): selector.EntitySelector(
-            selector.EntitySelectorConfig(domain=["switch", "input_boolean"])
-        ),
-        vol.Required(CONF_TEMP_SENSOR): selector.EntitySelector(
-            selector.EntitySelectorConfig(domain=["sensor", "input_number"])
-        ),
-    }
-    for slot in SCHEDULE_SLOTS:
-        schema_fields[
-            vol.Required(SLOT_TEMP_KEYS[slot], default=DEFAULT_SLOT_TEMPS[slot])
-        ] = temp_sel
-    schema_fields.update(
+    return vol.Schema(
         {
-            vol.Required(CONF_TEMP_AWAY, default=DEFAULT_TEMP_AWAY): temp_sel,
+            vol.Required(CONF_ZONE_NAME, default=default_name): selector.TextSelector(),
+            vol.Required(CONF_VALVE_ENTITY): selector.EntitySelector(
+                selector.EntitySelectorConfig(domain=["switch", "input_boolean"])
+            ),
+            vol.Required(CONF_TEMP_SENSOR): selector.EntitySelector(
+                selector.EntitySelectorConfig(domain=["sensor", "input_number"])
+            ),
             vol.Optional(CONF_WINDOW_SENSORS, default=[]): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="binary_sensor", multiple=True)
             ),
@@ -689,14 +738,12 @@ def build_zone_setup_schema(
             ): window_delay_selector(),
         }
     )
-    return vol.Schema(schema_fields)
 
 
 def build_zone_config_schema(
     hass: HomeAssistant, zone_data: Mapping[str, Any], allow_another_zone: bool
 ) -> vol.Schema:
-    """Build OptionsFlow schema for editing zone hardware, schedule toggles, presets, and windows."""
-    temp_sel = temp_selector()
+    """Build OptionsFlow schema for editing zone hardware, schedule toggle, and windows."""
     window_sensors = list(zone_data.get(CONF_WINDOW_SENSORS) or [])
     excluded_sensors = get_excluded_szh_temp_sensors(hass)
 
@@ -724,42 +771,25 @@ def build_zone_config_schema(
             CONF_ZONE_SCHEDULE_ENABLED,
             default=bool(zone_data.get(CONF_ZONE_SCHEDULE_ENABLED, True)),
         ): selector.BooleanSelector(),
-    }
-
-    for slot in SCHEDULE_SLOTS:
-        fields[
-            vol.Required(
-                SLOT_TEMP_KEYS[slot],
-                default=read_slot_temp_from_cfg(zone_data, slot),
-            )
-        ] = temp_sel
-
-    fields.update(
-        {
-            vol.Required(
-                CONF_TEMP_AWAY,
-                default=float(zone_data.get(CONF_TEMP_AWAY, DEFAULT_TEMP_AWAY)),
-            ): temp_sel,
-            vol.Required(
-                CONF_WINDOW_ENABLED,
-                default=bool(zone_data.get(CONF_WINDOW_ENABLED, bool(window_sensors))),
-            ): selector.BooleanSelector(),
-            vol.Optional(
-                CONF_WINDOW_SENSORS,
-                default=window_sensors,
-            ): selector.EntitySelector(
-                selector.EntitySelectorConfig(domain="binary_sensor", multiple=True)
+        vol.Required(
+            CONF_WINDOW_ENABLED,
+            default=bool(zone_data.get(CONF_WINDOW_ENABLED, bool(window_sensors))),
+        ): selector.BooleanSelector(),
+        vol.Optional(
+            CONF_WINDOW_SENSORS,
+            default=window_sensors,
+        ): selector.EntitySelector(
+            selector.EntitySelectorConfig(domain="binary_sensor", multiple=True)
+        ),
+        vol.Required(
+            CONF_WINDOW_DELAY_MINUTES,
+            default=int(
+                zone_data.get(
+                    CONF_WINDOW_DELAY_MINUTES, DEFAULT_WINDOW_DELAY_MINUTES
+                )
             ),
-            vol.Required(
-                CONF_WINDOW_DELAY_MINUTES,
-                default=int(
-                    zone_data.get(
-                        CONF_WINDOW_DELAY_MINUTES, DEFAULT_WINDOW_DELAY_MINUTES
-                    )
-                ),
-            ): window_delay_selector(),
-        }
-    )
+        ): window_delay_selector(),
+    }
     if allow_another_zone:
         fields[vol.Required(CONF_EDIT_ANOTHER_ZONE, default=False)] = (
             selector.BooleanSelector()
