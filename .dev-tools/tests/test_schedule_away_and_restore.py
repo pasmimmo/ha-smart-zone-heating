@@ -93,7 +93,7 @@ async def test_controls_switches_update_without_reloading_integration(
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
 
-    coordinator_before = hass.data[DOMAIN][entry.entry_id]
+    coordinator_before = entry.runtime_data
     ent_reg = er.async_get(hass)
     away_eid = ent_reg.async_get_entity_id(
         SWITCH_DOMAIN, DOMAIN, f"{entry.entry_id}_global_away"
@@ -118,7 +118,7 @@ async def test_controls_switches_update_without_reloading_integration(
     )
     await hass.async_block_till_done()
 
-    coordinator_after = hass.data[DOMAIN][entry.entry_id]
+    coordinator_after = entry.runtime_data
     assert coordinator_after is coordinator_before
     assert coordinator_after.global_away_mode is True
     assert coordinator_after.schedule_enabled is False
@@ -147,7 +147,7 @@ async def test_fixed_presets_and_temporary_target_temp_override(
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
 
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     ent_reg = er.async_get(hass)
     clim_eid = ent_reg.async_get_entity_id(
         CLIMATE_DOMAIN, DOMAIN, f"{entry.entry_id}_{ZONE_1_ID}_climate"
@@ -246,7 +246,7 @@ async def test_four_slot_schedule_partial_slots_and_temp_override_reset(
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
 
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     z1 = coordinator.zones[ZONE_1_ID]
     z2 = coordinator.zones[ZONE_2_ID]
     assert z1.preset_mode == SLOT_1
@@ -327,7 +327,7 @@ async def test_exclusive_control_and_unavailability_debounce(
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
 
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     coordinator._startup_grace_until = None
 
     # 1. Exclusive control: manually turning ON Valve 1 while idle reverts it back to OFF
@@ -365,7 +365,7 @@ async def test_configuration_restored_after_restart(
         hass,
         [
             State(
-                "climate.riscaldamento_test_szh_termostato_piano_1",
+                "climate.riscaldamento_test_szh_thermostat_piano_1",
                 HVACMode.HEAT,
                 {
                     ATTR_PRESET_MODE: PRESET_NONE,
@@ -373,7 +373,7 @@ async def test_configuration_restored_after_restart(
                 },
             ),
             State(
-                "climate.riscaldamento_test_szh_termostato_piano_2",
+                "climate.riscaldamento_test_szh_thermostat_piano_2",
                 HVACMode.OFF,
                 {
                     ATTR_PRESET_MODE: PRESET_AWAY,
@@ -399,7 +399,7 @@ async def test_configuration_restored_after_restart(
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
 
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     z1 = coordinator.zones[ZONE_1_ID]
     z2 = coordinator.zones[ZONE_2_ID]
 
@@ -440,7 +440,7 @@ async def test_notifications_error_recovery_warning_and_info_levels(
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
 
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     coordinator._startup_grace_until = None
     mock_hardware.clear_log()
 
@@ -553,7 +553,7 @@ async def test_repeat_notifications_for_unresolved_error_and_warning(
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
 
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     coordinator._startup_grace_until = None
     mock_hardware.clear_log()
 

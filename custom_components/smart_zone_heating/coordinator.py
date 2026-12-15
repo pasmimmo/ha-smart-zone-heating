@@ -24,7 +24,7 @@ from .const import (
     CONF_EXCLUSIVE_CONTROL,
     CONF_HEATER_ENTITY,
     CONF_HOT_TOLERANCE,
-    CONF_HYSTERESIS,
+    CONF_LOOKAHEAD_ENABLED,
     CONF_MANUAL_SAFETY_ENABLED,
     CONF_MANUAL_SAFETY_ZONE_ID,
     CONF_MASTER_ENABLED,
@@ -44,7 +44,7 @@ from .const import (
     DEFAULT_COLD_TOLERANCE,
     DEFAULT_COOLDOWN_MINUTES,
     DEFAULT_HOT_TOLERANCE,
-    DEFAULT_HYSTERESIS,
+    DEFAULT_LOOKAHEAD_ENABLED,
     DEFAULT_NOTIFY_ERROR_REPEAT_MINUTES,
     DEFAULT_NOTIFY_LEVEL,
     DEFAULT_NOTIFY_REPEAT_ENABLED,
@@ -55,52 +55,63 @@ from .const import (
     DEFAULT_SLOT_TIMES,
     DOMAIN,
     INTEGRATION_VERSION,
-    LEGACY_SLOT_MAP,
+    NOTIFY_LEVEL_DEBUG,
     NOTIFY_LEVEL_INFO,
     NOTIFY_LEVEL_WARNING,
     PRESET_AWAY,
     SCHEDULE_SLOTS,
     SLOT_1,
-    SLOT_LEGACY_TIME_KEYS,
     SLOT_NAME_KEYS,
     SLOT_TIME_KEYS,
     STATE_DISABLED,
     STATE_IDLE,
+    WEEKLY_PRESET_OFF,
     GeneratorPhase,
 )
-from .generator_lifecycle import CoordinatorGeneratorLifecycleMixin
+from .generator_lifecycle import GeneratorLifecycleManager
+from .migration import LEGACY_PRESET_ALIASES
 from .models import (
     LOGBOOK_NAME,
     NOTIFY_PREFIX,
     PRESET_NONE,
     ZoneRuntimeState,
+    build_weekly_schedule_from_slots,
     fmt_temp,
+    normalize_weekly_schedule,
     parse_time,
     read_slot_enabled_from_cfg,
+    resolve_effective_weekly_cell,
+    resolve_lookahead_next_hour,
+    should_skip_by_lookahead,
+    should_start_heating,
+    slot_index_for_datetime,
 )
-from .notifier import CoordinatorNotificationMixin
-from .switch_controller import CoordinatorSwitchMixin
+from .notifier import NotificationManager
+from .repairs import sync_unavailable_repair_issue
+from .switch_controller import SwitchController
 
 __all__ = [
-    "CONF_HYSTERESIS",
     "LOGBOOK_NAME",
     "NOTIFY_PREFIX",
+    "SmartZoneConfigEntry",
     "SmartZoneHeatingCoordinator",
     "ZoneRuntimeState",
 ]
 
 
-class SmartZoneHeatingCoordinator(
-    CoordinatorNotificationMixin,
-    CoordinatorSwitchMixin,
-    CoordinatorGeneratorLifecycleMixin,
-):
+class SmartZoneHeatingCoordinator:
     """Manages multi-zone valves, presets/schedule, generator lifecycle estimation, and SZH logbook/debug."""
 
-    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+    config_entry: SmartZoneConfigEntry
+
+    def __init__(self, hass: HomeAssistant, entry: SmartZoneConfigEntry) -> None:
         self.hass = hass
         self.entry = entry
+        self.config_entry = entry
         self._ignore_update_listener_count: int = 0
+        self.notifier = NotificationManager(self)
+        self.switches = SwitchController(self)
+        self.lifecycle = GeneratorLifecycleManager(self)
         data = {**entry.data, **entry.options}
 
         self.system_name: str = str(
@@ -111,6 +122,7 @@ class SmartZoneHeatingCoordinator(
         self.exclusive_control: bool = bool(data.get(CONF_EXCLUSIVE_CONTROL, False))
         self.cold_tolerance: float = DEFAULT_COLD_TOLERANCE
         self.hot_tolerance: float = DEFAULT_HOT_TOLERANCE
+        self.lookahead_enabled: bool = DEFAULT_LOOKAHEAD_ENABLED
         self.notify_service: str | None = None
         self.notify_level: str = DEFAULT_NOTIFY_LEVEL
         self.notify_repeat_enabled: bool = DEFAULT_NOTIFY_REPEAT_ENABLED
@@ -121,7 +133,6 @@ class SmartZoneHeatingCoordinator(
         self._load_general_and_notification_settings(data)
         self.system_state: str = STATE_IDLE
 
-        # Schedule settings (4 customizable named slots)
         self.schedule_enabled: bool = bool(data.get(CONF_SCHEDULE_ENABLED, True))
         self.slots_enabled: dict[str, bool] = {}
         self.slot_names: dict[str, str] = {}
@@ -130,6 +141,11 @@ class SmartZoneHeatingCoordinator(
         self.global_away_mode: bool = False
 
         self.zones: dict[str, ZoneRuntimeState] = {}
+        self._init_zones(data)
+        self._init_runtime_tracking(data)
+
+    def _init_zones(self, data: Mapping[str, Any]) -> None:
+        """Build ZoneRuntimeState objects from configuration."""
         for z_cfg in data.get(CONF_ZONES, []):
             z = ZoneRuntimeState(z_cfg, initial_enabled=self.master_enabled)
             initial_slot = self.get_current_schedule_preset_for_zone(z)
@@ -138,11 +154,12 @@ class SmartZoneHeatingCoordinator(
                 and z.zone_schedule_enabled
                 and initial_slot is not None
             ):
-                z.apply_preset(initial_slot)
+                self._apply_schedule_target_to_zone(z, initial_slot)
                 z.last_scheduled_period = initial_slot
             self.zones[z.zone_id] = z
 
-        # Cooldown / heat dissipation & Generator lifecycle / Manual ignition settings
+    def _init_runtime_tracking(self, data: Mapping[str, Any]) -> None:
+        """Initialize cooldown, Watt safety, unavailability, and timer state."""
         self.cooldown_enabled: bool = True
         self.cooldown_minutes: int = DEFAULT_COOLDOWN_MINUTES
         self.cooldown_zone_id: str | None = None
@@ -166,23 +183,20 @@ class SmartZoneHeatingCoordinator(
         self._was_manual_safety_active: bool = False
         self.generator_phase: GeneratorPhase = GeneratorPhase.OFF
 
-        # Problem / unavailability tracking
         self.unavailable_entities: list[str] = []
         self.problem_detected: bool = False
         self._prev_unavailable_set: set[str] = set()
         self._unavail_first_seen: dict[str, datetime] = {}
         self._unavail_cause_contexts: dict[str, Context] = {}
         self.problem_binary_sensor_entity_id: str | None = None
+        self._repair_issue_active: bool = False
         self._startup_grace_until: datetime | None = dt_util.utcnow() + timedelta(
             seconds=45
         )
         self._is_stopping: bool = False
 
-        # Switch command tracking
         self._last_desired_switch_state: dict[str, bool] = {}
         self._pending_switch_cmd: dict[str, tuple[bool, datetime]] = {}
-
-        # Context tracking for Home Assistant Logbook attribution
         self._last_trigger_context: Context | None = None
         self.current_eval_context: Context | None = None
 
@@ -201,19 +215,14 @@ class SmartZoneHeatingCoordinator(
         """Load system name, cold/hot tolerances, and notification settings from configuration."""
         if raw_name := str(data.get(CONF_SYSTEM_NAME, "") or "").strip():
             self.system_name = raw_name
-        legacy_hyst = float(data.get(CONF_HYSTERESIS, DEFAULT_HYSTERESIS))
-        hyst_present = CONF_HYSTERESIS in data
         self.cold_tolerance = float(
-            data.get(
-                CONF_COLD_TOLERANCE,
-                legacy_hyst if hyst_present else DEFAULT_COLD_TOLERANCE,
-            )
+            data.get(CONF_COLD_TOLERANCE, DEFAULT_COLD_TOLERANCE)
         )
         self.hot_tolerance = float(
-            data.get(
-                CONF_HOT_TOLERANCE,
-                legacy_hyst if hyst_present else DEFAULT_HOT_TOLERANCE,
-            )
+            data.get(CONF_HOT_TOLERANCE, DEFAULT_HOT_TOLERANCE)
+        )
+        self.lookahead_enabled = bool(
+            data.get(CONF_LOOKAHEAD_ENABLED, DEFAULT_LOOKAHEAD_ENABLED)
         )
         raw_notify = data.get(CONF_NOTIFY_SERVICE) or None
         if raw_notify and raw_notify != "none":
@@ -250,13 +259,9 @@ class SmartZoneHeatingCoordinator(
             self.slots_enabled[slot] = read_slot_enabled_from_cfg(data, slot)
             raw_name = str(data.get(SLOT_NAME_KEYS[slot], "") or "").strip()
             self.slot_names[slot] = raw_name or DEFAULT_SLOT_NAMES[slot]
-            raw_val = data.get(SLOT_TIME_KEYS[slot])
-            if raw_val is None:
-                for legacy_key in SLOT_LEGACY_TIME_KEYS[slot]:
-                    if (legacy_val := data.get(legacy_key)) is not None:
-                        raw_val = legacy_val
-                        break
-            self.slot_start_times[slot] = parse_time(raw_val, DEFAULT_SLOT_TIMES[slot])
+            self.slot_start_times[slot] = parse_time(
+                data.get(SLOT_TIME_KEYS[slot]), DEFAULT_SLOT_TIMES[slot]
+            )
 
     def _load_advanced_settings(self, data: Mapping[str, Any]) -> None:
         """Load heater, exclusive control, cooldown, power threshold, and manual safety settings from config."""
@@ -308,7 +313,7 @@ class SmartZoneHeatingCoordinator(
         self._load_schedule_settings(data)
         self._load_advanced_settings(data)
         if not self.cooldown_enabled and self.in_cooldown:
-            self._cancel_cooldown()
+            self.lifecycle.cancel_cooldown()
         if not self.use_power_sensor:
             self.current_power_watt = None
             self.manual_safety_active = False
@@ -330,6 +335,61 @@ class SmartZoneHeatingCoordinator(
             self.apply_dynamic_config_visibility()
             self._resubscribe_listeners()
             self.hass.async_create_task(self.async_evaluate())
+
+    @property
+    def generator_phase_label(self) -> str:
+        """Return localized Italian label for the current estimated generator phase."""
+        return self.lifecycle.generator_phase_label
+
+    @property
+    def cooldown_remaining_minutes(self) -> int:
+        """Return remaining minutes of fallback cooldown timer when active."""
+        return self.lifecycle.cooldown_remaining_minutes
+
+    def friendly_entity_label(self, entity_id: str | None) -> str:
+        """Return human-friendly label for an entity_id."""
+        return self.notifier.friendly_entity_label(entity_id)
+
+    async def async_record_action(
+        self,
+        entity_id: str | None,
+        action_desc: str,
+        context: Context | None = None,
+        level: str = NOTIFY_LEVEL_DEBUG,
+    ) -> Context:
+        """Record an action in Home Assistant Logbook and configured notify.* service."""
+        return await self.notifier.async_record_action(
+            entity_id=entity_id,
+            action_desc=action_desc,
+            context=context,
+            level=level,
+        )
+
+    def mark_alert_sent(self, alert_key: str, when: datetime) -> None:
+        """Record timestamp of latest repeat notification for an alert key."""
+        self.notifier.mark_alert_sent(alert_key, when)
+
+    def clear_alert(self, alert_key: str) -> None:
+        """Clear repeat notification tracking for a resolved alert key."""
+        self.notifier.clear_alert(alert_key)
+
+    @callback
+    def apply_dynamic_config_visibility(self) -> None:
+        """Show/hide dynamic per-zone window binary sensor entities."""
+        self.switches.apply_dynamic_config_visibility()
+
+    @callback
+    def apply_exclusive_control_visibility(self, force_unhide: bool = False) -> None:
+        """Show/hide managed physical switch entities based on exclusive_control."""
+        self.switches.apply_exclusive_control_visibility(force_unhide=force_unhide)
+
+    async def async_set_exclusive_control(
+        self, enabled: bool, entity_id: str | None = None, context: Context | None = None
+    ) -> None:
+        """Toggle exclusive physical switch control."""
+        await self.switches.async_set_exclusive_control(
+            enabled, entity_id=entity_id, context=context
+        )
 
     @property
     def device_info(self) -> DeviceInfo:
@@ -378,6 +438,7 @@ class SmartZoneHeatingCoordinator(
         self.persist_config_option(CONF_MASTER_ENABLED, enabled)
         self._last_trigger_context = context
         for zone in self.zones.values():
+            zone.schedule_paused_hvac = False
             if not enabled:
                 self._cancel_window_timer(zone)
                 zone.hvac_mode_enabled = False
@@ -426,26 +487,29 @@ class SmartZoneHeatingCoordinator(
             return "Nessuno"
         if preset == PRESET_AWAY:
             return "Fuori Casa"
+        if preset == WEEKLY_PRESET_OFF:
+            return "Spento"
         return self.get_slot_name(preset)
 
     def resolve_preset_key(self, raw_preset: str | None) -> str | None:
-        """Resolve a display name, legacy name, or canonical slot key into its canonical preset key."""
+        """Resolve a display name or canonical slot key into its canonical preset key."""
         if not raw_preset:
             return None
-        clean = raw_preset.strip()
-        lowered = clean.lower()
-        if lowered in (PRESET_NONE, "nessuno", "none"):
-            return PRESET_NONE
-        if lowered in (PRESET_AWAY, "fuori casa"):
-            return PRESET_AWAY
-        if lowered in SCHEDULE_SLOTS:
-            return lowered
-        if lowered in LEGACY_SLOT_MAP:
-            return LEGACY_SLOT_MAP[lowered]
+        lowered = raw_preset.strip().lower()
+        aliases: dict[str, str] = {
+            PRESET_NONE: PRESET_NONE,
+            "nessuno": PRESET_NONE,
+            "none": PRESET_NONE,
+            PRESET_AWAY: PRESET_AWAY,
+            "fuori casa": PRESET_AWAY,
+            **{slot: slot for slot in SCHEDULE_SLOTS},
+        }
+        if lowered in aliases:
+            return aliases[lowered]
         for slot in SCHEDULE_SLOTS:
             if self.get_slot_name(slot).strip().lower() == lowered:
                 return slot
-        return None
+        return LEGACY_PRESET_ALIASES.get(lowered)
 
     def get_slot_start_time(self, slot: str) -> time:
         """Return configured start time for a schedule slot."""
@@ -459,10 +523,46 @@ class SmartZoneHeatingCoordinator(
             if self.is_slot_enabled(slot) and zone.is_slot_enabled(slot)
         ]
 
+    def _get_weekly_schedule_value(
+        self, zone: ZoneRuntimeState, local_now: datetime
+    ) -> str | None:
+        """Resolve current active value from a zone's custom 7x48 weekly grid."""
+        weekly = zone.weekly_schedule
+        if weekly is None:
+            return None
+        day_key, slot_idx = slot_index_for_datetime(local_now)
+        return resolve_effective_weekly_cell(
+            weekly,
+            day_key,
+            slot_idx,
+            lambda slot: self.is_slot_enabled(slot) and zone.is_slot_enabled(slot),
+        )
+
+    def get_effective_weekly_schedule(
+        self, zone: ZoneRuntimeState
+    ) -> dict[str, list[str]]:
+        """Return explicit 7x48 weekly schedule or synthesize one from 4-slot times."""
+        if zone.weekly_schedule is not None:
+            return {day: list(slots) for day, slots in zone.weekly_schedule.items()}
+        enabled_map = {
+            slot: self.is_slot_enabled(slot) and zone.is_slot_enabled(slot)
+            for slot in SCHEDULE_SLOTS
+        }
+        return build_weekly_schedule_from_slots(self.slot_start_times, enabled_map)
+
     def get_current_schedule_preset_for_zone(
         self, zone: ZoneRuntimeState | None = None
     ) -> str | None:
-        """Return the active schedule slot based on current local time and enabled slots."""
+        """Return the active schedule slot based on weekly matrix (or 4-slot times) and enabled slots."""
+        if (
+            zone is not None
+            and zone.weekly_schedule is not None
+            and (
+                weekly_val := self._get_weekly_schedule_value(zone, dt_util.now())
+            )
+            is not None
+        ):
+            return weekly_val
         now_time = dt_util.now().time()
         candidates: list[tuple[time, str]] = []
         for slot in SCHEDULE_SLOTS:
@@ -502,6 +602,71 @@ class SmartZoneHeatingCoordinator(
         await self.async_record_action(
             entity_id=entity_id,
             action_desc=f"-> {state_str}, {detail}",
+            context=context,
+            level=NOTIFY_LEVEL_INFO,
+        )
+        await self.async_evaluate()
+
+    async def async_set_zone_weekly_schedule(
+        self,
+        zone_id: str,
+        weekly_schedule: dict[str, Any] | None,
+        apply_to_all: bool = False,
+        context: Context | None = None,
+    ) -> None:
+        """Update and persist one zone's (or all zones') 7x48 weekly schedule without reload."""
+        if zone_id not in self.zones:
+            return
+        normalized = (
+            normalize_weekly_schedule(weekly_schedule)
+            if weekly_schedule is not None
+            else None
+        )
+        targets = (
+            list(self.zones.values()) if apply_to_all else [self.zones[zone_id]]
+        )
+        for z in targets:
+            z.weekly_schedule = (
+                {day: list(slots) for day, slots in normalized.items()}
+                if normalized is not None
+                else None
+            )
+            z.last_scheduled_period = None
+        self.persist_zones_config()
+        self._last_trigger_context = context
+        target_names = ", ".join(z.name for z in targets)
+        action = (
+            "ripristino programmazione base"
+            if normalized is None
+            else "programmazione settimanale aggiornata"
+        )
+        await self.async_record_action(
+            entity_id=None,
+            action_desc=f"-> {action} ({target_names})",
+            context=context,
+            level=NOTIFY_LEVEL_INFO,
+        )
+        await self.async_evaluate()
+
+    async def async_set_zone_schedule_enabled(
+        self,
+        zone_id: str,
+        enabled: bool,
+        context: Context | None = None,
+    ) -> None:
+        """Toggle automatic schedule for a single zone without reloading the integration."""
+        if zone_id not in self.zones:
+            return
+        zone = self.zones[zone_id]
+        zone.zone_schedule_enabled = enabled
+        if enabled:
+            zone.last_scheduled_period = None
+        self.persist_zones_config()
+        self._last_trigger_context = context
+        state_str = "on" if enabled else "off"
+        await self.async_record_action(
+            entity_id=zone.climate_entity_id,
+            action_desc=f"-> {state_str}, programmazione oraria ({zone.name})",
             context=context,
             level=NOTIFY_LEVEL_INFO,
         )
@@ -594,7 +759,7 @@ class SmartZoneHeatingCoordinator(
             self._async_on_state_change,
         )
 
-    async def async_stop(self) -> None:  # NOSONAR
+    def stop(self) -> None:
         """Clean up listeners on unload or Home Assistant stop."""
         self._is_stopping = True
         for unsub_attr in (
@@ -606,7 +771,8 @@ class SmartZoneHeatingCoordinator(
             "_unsub_periodic_tick",
             "_unsub_repeat_timer",
         ):
-            if unsub := getattr(self, unsub_attr, None):
+            unsub = getattr(self, unsub_attr, None)
+            if unsub is not None:
                 unsub()
                 setattr(self, unsub_attr, None)
         for unsub in self._unsub_window_timers.values():
@@ -631,6 +797,15 @@ class SmartZoneHeatingCoordinator(
             return False
         state = self.hass.states.get(entity_id)
         return state is not None and state.state == STATE_ON
+
+    @property
+    def is_heater_on(self) -> bool:
+        """Return True if the common heat generator switch is currently ON."""
+        return self._is_entity_on(self.heater_entity)
+
+    def is_zone_valve_on(self, zone: ZoneRuntimeState) -> bool:
+        """Return True if the given zone's motorized valve switch is currently ON."""
+        return self._is_entity_on(zone.valve_entity)
 
     def has_open_window(self, zone: ZoneRuntimeState) -> bool:
         """Return True if window control is enabled for zone and at least one window is open."""
@@ -726,7 +901,7 @@ class SmartZoneHeatingCoordinator(
                     or self.get_current_schedule_preset()
                 )
             )
-            zone.apply_preset(target_preset)
+            self._apply_schedule_target_to_zone(zone, target_preset)
         self.current_eval_context = context
         self._notify_listeners()
         self.current_eval_context = None
@@ -776,6 +951,28 @@ class SmartZoneHeatingCoordinator(
         if not self.use_separate_manual_zone:
             self.manual_safety_zone_id = self.cooldown_zone_id
 
+    def _apply_schedule_target_to_zone(
+        self, zone: ZoneRuntimeState, target_preset: str
+    ) -> None:
+        """Apply a scheduled target (slot_1..4, away, or off) managing scheduled HVAC pause."""
+        if target_preset == WEEKLY_PRESET_OFF:
+            self._cancel_window_timer(zone)
+            if zone.hvac_mode_enabled:
+                zone.schedule_paused_hvac = True
+                zone.hvac_mode_enabled = False
+            zone.requesting_heat = False
+            return
+
+        if zone.schedule_paused_hvac:
+            zone.schedule_paused_hvac = False
+            if self.has_open_window(zone):
+                zone.hvac_mode_enabled = False
+                zone.window_paused_hvac = True
+                zone.window_inhibited = True
+            else:
+                zone.hvac_mode_enabled = True
+        zone.apply_preset(target_preset)
+
     def _apply_zone_schedule_transition(self, zone: ZoneRuntimeState) -> str | None:
         """Advance a single zone's scheduled slot; return new slot if notified."""
         if not zone.zone_schedule_enabled:
@@ -785,10 +982,19 @@ class SmartZoneHeatingCoordinator(
             return None
         prev_period = zone.last_scheduled_period
         zone.last_scheduled_period = current_period
-        if zone.preset_mode == PRESET_AWAY or self.global_away_mode:
+        is_manual_away = self.global_away_mode or (
+            zone.preset_mode == PRESET_AWAY and prev_period != PRESET_AWAY
+        )
+        if is_manual_away:
             return None
-        zone.apply_preset(current_period)
+        self._apply_schedule_target_to_zone(zone, current_period)
         return current_period if prev_period is not None else None
+
+    def _format_transition_detail(self, zone: ZoneRuntimeState, slot: str) -> str:
+        """Format human-readable schedule transition detail for a zone."""
+        if slot == WEEKLY_PRESET_OFF:
+            return f"{zone.name}: Spento"
+        return f"{zone.name}: {self.get_preset_label(slot)} ({fmt_temp(zone.target_temp)}°C)"
 
     async def _async_record_schedule_transitions(
         self,
@@ -801,13 +1007,12 @@ class SmartZoneHeatingCoordinator(
         self.current_eval_context = None
         slots_unique = {slot for _, slot in transitioned}
         main_slot = (
-            self.get_slot_name(next(iter(slots_unique)))
+            self.get_preset_label(next(iter(slots_unique)))
             if len(slots_unique) == 1
             else "cambio fascia"
         )
         details = ", ".join(
-            f"{z.name}: {self.get_slot_name(slot)} ({fmt_temp(z.target_temp)}°C)"
-            for z, slot in transitioned
+            self._format_transition_detail(z, slot) for z, slot in transitioned
         )
         await self.async_record_action(
             entity_id=None,
@@ -844,33 +1049,126 @@ class SmartZoneHeatingCoordinator(
             unavailable.append(self.power_sensor)
         return True, power_ok
 
-    def _evaluate_zone_heat_requests(self, unavailable: list[str]) -> None:
-        """Update current_temp and cold/hot tolerance heat requests for all zones."""
-        for zone in self.zones.values():
-            valve_ok = self._is_entity_available(zone.valve_entity)
-            if not valve_ok:
-                unavailable.append(zone.valve_entity)
+    def _can_use_lookahead(
+        self, zone: ZoneRuntimeState, now_local: datetime
+    ) -> tuple[bool, float | None, bool]:
+        """Return (should_skip, future_target, next_is_off) if 1h Gestione Anticipata skips start."""
+        if (
+            not self.lookahead_enabled
+            or not self.schedule_enabled
+            or not zone.zone_schedule_enabled
+            or self.global_away_mode
+            or zone.preset_mode == PRESET_NONE
+        ):
+            return False, None, False
+        enabled_slots = self.get_active_slots_for_zone(zone)
+        future_state = resolve_lookahead_next_hour(
+            zone,
+            now_local,
+            lambda slot: self.is_slot_enabled(slot) and zone.is_slot_enabled(slot),
+            self.slot_start_times,
+            enabled_slots,
+        )
+        return should_skip_by_lookahead(
+            zone, future_state, self.cold_tolerance, self.hot_tolerance
+        )
 
-            temp_val, temp_ok = self._read_sensor_float(zone.temp_sensor)
-            zone.current_temp = temp_val
-            if not temp_ok:
-                unavailable.append(zone.temp_sensor)
+    def _read_zone_hardware_status(
+        self, zone: ZoneRuntimeState, unavailable: list[str]
+    ) -> bool:
+        """Read zone valve availability and current temperature, updating unavailable list."""
+        valve_ok = self._is_entity_available(zone.valve_entity)
+        if not valve_ok:
+            unavailable.append(zone.valve_entity)
+        temp_val, temp_ok = self._read_sensor_float(zone.temp_sensor)
+        zone.current_temp = temp_val
+        if not temp_ok:
+            unavailable.append(zone.temp_sensor)
+        return valve_ok
 
-            zone.forced_open_reason = None
-            open_block = self.has_open_window(zone) and not zone.requesting_heat
-            self._update_single_zone_request(
-                zone,
-                valve_available=valve_ok,
-                allow_start=not (zone.window_inhibited or open_block),
+    def _evaluate_single_zone_pass1(
+        self,
+        zone: ZoneRuntimeState,
+        now_local: datetime,
+        unavailable: list[str],
+    ) -> tuple[ZoneRuntimeState, float | None, bool, bool] | None:
+        """Evaluate one zone's demand and return lookahead hold tuple if cold start is held."""
+        valve_ok = self._read_zone_hardware_status(zone, unavailable)
+        zone.forced_open_reason = None
+        was_inhibited = zone.lookahead_inhibited
+        zone.lookahead_inhibited = False
+        zone.lookahead_skip_reason = None
+
+        if zone.requesting_heat:
+            self._update_single_zone_request(zone, valve_available=valve_ok)
+            return None
+
+        open_block = self.has_open_window(zone)
+        if (
+            not valve_ok
+            or not zone.hvac_mode_enabled
+            or zone.current_temp is None
+            or zone.window_inhibited
+            or open_block
+        ):
+            return None
+
+        if not should_start_heating(
+            zone.current_temp,
+            zone.target_temp,
+            self.cold_tolerance,
+            self.hot_tolerance,
+        ):
+            return None
+
+        should_skip, next_target, next_is_off = self._can_use_lookahead(zone, now_local)
+        if should_skip:
+            return (zone, next_target, next_is_off, was_inhibited)
+        zone.requesting_heat = True
+        return None
+
+    def _finalize_lookahead_holds(
+        self,
+        lookahead_held: list[tuple[ZoneRuntimeState, float | None, bool, bool]],
+    ) -> list[tuple[ZoneRuntimeState, float | None, bool]]:
+        """Release held zones if stove is already demanded elsewhere, or confirm skip alerts."""
+        if not lookahead_held:
+            return []
+        if any(z.requesting_heat for z in self.zones.values()):
+            for zone, _, _, _ in lookahead_held:
+                zone.requesting_heat = True
+            return []
+
+        newly_skipped: list[tuple[ZoneRuntimeState, float | None, bool]] = []
+        for zone, next_target, next_is_off, was_inhibited in lookahead_held:
+            zone.lookahead_inhibited = True
+            zone.lookahead_skip_reason = (
+                "prossima ora Spento"
+                if next_is_off
+                else f"prossima ora target {fmt_temp(next_target)}"
             )
+            if not was_inhibited:
+                newly_skipped.append((zone, next_target, next_is_off))
+        return newly_skipped
+
+    def _evaluate_zone_heat_requests(
+        self, unavailable: list[str]
+    ) -> list[tuple[ZoneRuntimeState, float | None, bool]]:
+        """Update current_temp, tolerance requests, and 1-hour Gestione Anticipata skips."""
+        now_local = dt_util.now()
+        lookahead_held = [
+            held
+            for zone in self.zones.values()
+            if (held := self._evaluate_single_zone_pass1(zone, now_local, unavailable))
+        ]
+        return self._finalize_lookahead_holds(lookahead_held)
 
     def _update_single_zone_request(
         self,
         zone: ZoneRuntimeState,
         valve_available: bool = True,
-        allow_start: bool = True,
     ) -> None:
-        """Apply cold/hot tolerance thresholds to a single zone's heat request (requires available valve)."""
+        """Apply cold/hot tolerance thresholds to a zone's heat request (requires available valve)."""
         if (
             not zone.hvac_mode_enabled
             or zone.current_temp is None
@@ -881,14 +1179,13 @@ class SmartZoneHeatingCoordinator(
         if zone.requesting_heat:
             if zone.current_temp >= zone.target_temp + self.hot_tolerance:
                 zone.requesting_heat = False
-        elif allow_start:
-            should_start = (
-                zone.current_temp < zone.target_temp
-                if self.cold_tolerance <= 0.0 and self.hot_tolerance <= 0.0
-                else zone.current_temp <= zone.target_temp - self.cold_tolerance
-            )
-            if should_start:
-                zone.requesting_heat = True
+        elif should_start_heating(
+            zone.current_temp,
+            zone.target_temp,
+            self.cold_tolerance,
+            self.hot_tolerance,
+        ):
+            zone.requesting_heat = True
 
     async def _async_evaluate_single_zone_window(
         self, zone: ZoneRuntimeState, now: datetime, eval_ctx: Context
@@ -1173,6 +1470,32 @@ class SmartZoneHeatingCoordinator(
             valve_commands.append((zone, should_open, reason))
         return valve_commands
 
+    def _format_cooldown_reason(self, cooldown_mode: str) -> str:
+        """Build human-readable valve reason during generator heat dissipation."""
+        if cooldown_mode != "power":
+            return f"smaltimento timer ({self.cooldown_remaining_minutes}m)"
+        w_str = (
+            f"{self.current_power_watt:.0f}W>={self.power_threshold_watt:g}W"
+            if self.current_power_watt is not None
+            else "attesa potenza"
+        )
+        return f"smaltimento calore ({w_str})"
+
+    def _format_idle_valve_reason(
+        self, zone: ZoneRuntimeState, t_curr: str, t_targ: str
+    ) -> str:
+        """Build human-readable reason when a zone valve remains closed."""
+        if not zone.hvac_mode_enabled:
+            if zone.window_inhibited:
+                return f"Termostato {zone.name} off (finestra aperta)"
+            return f"Termostato {zone.name} off"
+        if zone.current_temp is None:
+            return f"sensore {self.friendly_entity_label(zone.temp_sensor)} indisponibile"
+        if zone.lookahead_inhibited:
+            detail = zone.lookahead_skip_reason or "prossima ora <=60m"
+            return f"gestione anticipata ({t_curr}, {detail})"
+        return f"nessuna richiesta ({t_curr}>={t_targ})"
+
     def _resolve_single_zone_valve(
         self, zone: ZoneRuntimeState, cooldown_mode: str | None
     ) -> tuple[bool, str]:
@@ -1184,17 +1507,7 @@ class SmartZoneHeatingCoordinator(
             return True, f"Termostato {zone.name} ({t_curr}<{t_targ})"
 
         if cooldown_mode is not None and zone.zone_id == self.cooldown_zone_id:
-            if cooldown_mode == "power":
-                w_str = (
-                    f"{self.current_power_watt:.0f}W>={self.power_threshold_watt:g}W"
-                    if self.current_power_watt is not None
-                    else "attesa potenza"
-                )
-                zone.forced_open_reason = f"smaltimento calore ({w_str})"
-            else:
-                zone.forced_open_reason = (
-                    f"smaltimento timer ({self.cooldown_remaining_minutes}m)"
-                )
+            zone.forced_open_reason = self._format_cooldown_reason(cooldown_mode)
             return True, zone.forced_open_reason
 
         if self.manual_safety_active and zone.zone_id == self.manual_safety_zone_id:
@@ -1204,13 +1517,7 @@ class SmartZoneHeatingCoordinator(
             )
             return True, zone.forced_open_reason
 
-        if not zone.hvac_mode_enabled:
-            if zone.window_inhibited:
-                return False, f"Termostato {zone.name} off (finestra aperta)"
-            return False, f"Termostato {zone.name} off"
-        if zone.current_temp is None:
-            return False, f"sensore {self.friendly_entity_label(zone.temp_sensor)} indisponibile"
-        return False, f"nessuna richiesta ({t_curr}>={t_targ})"
+        return False, self._format_idle_valve_reason(zone, t_curr, t_targ)
 
     def _resolve_zone_context(
         self,
@@ -1260,7 +1567,7 @@ class SmartZoneHeatingCoordinator(
             )
             heater_reason = f"richiesta calore ({active_zones_str})"
             for zone, should_open_valve, valve_reason in valve_commands:
-                await self._async_command_switch(
+                await self.switches.command_switch(
                     entity_id=zone.valve_entity,
                     turn_on=should_open_valve,
                     reason=valve_reason,
@@ -1268,21 +1575,21 @@ class SmartZoneHeatingCoordinator(
                         zone, trigger_ctx, eval_ctx
                     ),
                 )
-            await self._async_command_switch(
+            await self.switches.command_switch(
                 entity_id=self.heater_entity,
                 turn_on=True,
                 reason=heater_reason,
                 trigger_context=self._resolve_heater_context(trigger_ctx, eval_ctx),
             )
         else:
-            await self._async_command_switch(
+            await self.switches.command_switch(
                 entity_id=self.heater_entity,
                 turn_on=False,
                 reason="nessuna richiesta",
                 trigger_context=self._resolve_heater_context(trigger_ctx, eval_ctx),
             )
             for zone, should_open_valve, valve_reason in valve_commands:
-                await self._async_command_switch(
+                await self.switches.command_switch(
                     entity_id=zone.valve_entity,
                     turn_on=should_open_valve,
                     reason=valve_reason,
@@ -1305,25 +1612,38 @@ class SmartZoneHeatingCoordinator(
         power_sensor_configured, power_sensor_available = self._check_heater_and_power(
             unavailable
         )
-        self._evaluate_zone_heat_requests(unavailable)
+        newly_skipped = self._evaluate_zone_heat_requests(unavailable)
+        for skipped_zone, next_target, next_is_off in newly_skipped:
+            detail = (
+                "prossima ora Spento"
+                if next_is_off
+                else f"prossima ora target {fmt_temp(next_target)}"
+            )
+            await self.async_record_action(
+                entity_id=skipped_zone.climate_entity_id or skipped_zone.valve_entity,
+                action_desc=(
+                    f"-> accensione skippata, gestione anticipata: "
+                    f"{detail} (temp attuale {fmt_temp(skipped_zone.current_temp)})"
+                ),
+                context=eval_ctx,
+                level=NOTIFY_LEVEL_INFO,
+            )
 
         now = dt_util.utcnow()
         any_heating = await self._async_evaluate_windows(now, eval_ctx)
         use_watt_for_cooldown = self.use_power_sensor and power_sensor_configured
-        cooldown_mode = await self._async_evaluate_cooldown(
+        cooldown_mode = await self.lifecycle.evaluate_cooldown(
             any_heating, use_watt_for_cooldown, power_sensor_available, now, trigger_ctx
         )
 
-        await self._async_evaluate_manual_safety(
+        await self.lifecycle.evaluate_manual_safety(
             any_heating,
             cooldown_mode,
-            power_sensor_configured,
             power_sensor_available,
-            now,
             trigger_ctx,
         )
 
-        self._update_generator_phase(
+        self.lifecycle.update_generator_phase(
             any_heating,
             cooldown_mode,
             power_sensor_configured,
@@ -1345,11 +1665,34 @@ class SmartZoneHeatingCoordinator(
         self._notify_listeners()
         self.current_eval_context = None
 
-        await self._async_emit_problem_logbook_entries(
+        await self.notifier.emit_problem_logbook_entries(
             newly_unavailable, newly_restored, eval_ctx, now=now
         )
-        await self._async_process_repeat_notifications(now)
+        if (
+            self.problem_detected != self._repair_issue_active
+            or newly_unavailable
+            or newly_restored
+        ):
+            issue_labels = (
+                [
+                    f"{self.friendly_entity_label(eid)} ({eid})"
+                    for eid in self.unavailable_entities
+                ]
+                if self.problem_detected
+                else []
+            )
+            sync_unavailable_repair_issue(
+                self.hass,
+                self.entry.entry_id,
+                self.system_name,
+                issue_labels,
+            )
+            self._repair_issue_active = self.problem_detected
+        await self.notifier.process_repeat_notifications(now)
 
         await self._async_actuate_valves_and_heater(
             any_heating, valve_commands, trigger_ctx, eval_ctx
         )
+
+
+type SmartZoneConfigEntry = ConfigEntry[SmartZoneHeatingCoordinator]

@@ -78,7 +78,7 @@ async def test_window_open_while_zone_idle_inhibits_thermostat_immediately(
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
 
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     z1 = coordinator.zones[ZONE_1_ID]
     z1.target_temp = 20.5
     await coordinator.async_evaluate()
@@ -159,7 +159,7 @@ async def test_window_open_while_zone_heating_notifies_and_turns_off_after_delay
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
 
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     z1 = coordinator.zones[ZONE_1_ID]
     z2 = coordinator.zones[ZONE_2_ID]
     z1.target_temp = 20.5
@@ -238,7 +238,7 @@ async def test_multi_window_group_and_early_close_cancels_timer(
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
 
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     z1 = coordinator.zones[ZONE_1_ID]
     z1.target_temp = 20.5
 
@@ -296,7 +296,7 @@ async def test_manual_hvac_off_while_window_open_does_not_auto_resume(
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
 
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     z1 = coordinator.zones[ZONE_1_ID]
     z1.target_temp = 20.5
 

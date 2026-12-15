@@ -8,6 +8,7 @@ import voluptuous as vol
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import selector
+from homeassistant.util import slugify
 
 from .const import (
     CONF_COLD_TOLERANCE,
@@ -17,6 +18,7 @@ from .const import (
     CONF_EXCLUSIVE_CONTROL,
     CONF_HEATER_ENTITY,
     CONF_HOT_TOLERANCE,
+    CONF_LOOKAHEAD_ENABLED,
     CONF_MANUAL_SAFETY_ENABLED,
     CONF_MANUAL_SAFETY_ZONE_ID,
     CONF_NOTIFY_ERROR_REPEAT_MINUTES,
@@ -27,7 +29,6 @@ from .const import (
     CONF_POWER_GRACE_SECONDS,
     CONF_POWER_SENSOR,
     CONF_POWER_THRESHOLD_WATT,
-    CONF_SCHEDULE_ENABLED,
     CONF_SYSTEM_NAME,
     CONF_TARGET_TEMP,
     CONF_TEMP_AWAY,
@@ -44,6 +45,7 @@ from .const import (
     DEFAULT_COLD_TOLERANCE,
     DEFAULT_COOLDOWN_MINUTES,
     DEFAULT_HOT_TOLERANCE,
+    DEFAULT_LOOKAHEAD_ENABLED,
     DEFAULT_NOTIFY_ERROR_REPEAT_MINUTES,
     DEFAULT_NOTIFY_LEVEL,
     DEFAULT_NOTIFY_REPEAT_ENABLED,
@@ -60,12 +62,11 @@ from .const import (
     SCHEDULE_SLOTS,
     SLOT_1,
     SLOT_ENABLE_KEYS,
-    SLOT_LEGACY_TIME_KEYS,
     SLOT_NAME_KEYS,
     SLOT_TEMP_KEYS,
     SLOT_TIME_KEYS,
 )
-from .models import read_slot_enabled_from_cfg, read_slot_temp_from_cfg
+from .models import read_slot_temp_from_cfg
 
 CONF_SELECTED_ZONE_ID = "selected_zone_id"
 CONF_EDIT_ANOTHER_ZONE = "edit_another_zone"
@@ -76,10 +77,6 @@ DOC_SECTION_ANCHORS: dict[str, tuple[str, str]] = {
     "user": (
         "wizard-passo-1-configurazione-termostati-e-zone",
         "wizard-step-1-thermostats-and-zones-setup",
-    ),
-    "schedule_hours": (
-        "wizard-passo-1b-fasce-orarie-personalizzabili",
-        "wizard-step-1b-customizable-schedule-slots",
     ),
     "zone": (
         "wizard-passo-2-termostato-e-finestre-di-zona",
@@ -94,32 +91,28 @@ DOC_SECTION_ANCHORS: dict[str, tuple[str, str]] = {
         "wizard-step-4-optional-notifications",
     ),
     "options_init": (
-        "-6-configurazione-impianto-menu-ingranaggio-configura--6-sezioni",
-        "-6-system-configuration-gear-menu-configure--6-sections",
+        "7-configurazione-impianto-menu-ingranaggio--5-sezioni",
+        "7-system-configuration-gear-menu--5-sections",
     ),
     "general_settings": (
-        "1-generale-tolleranze-e-controllo-esclusivo",
-        "1-general-tolerances-and-exclusive-control",
-    ),
-    "generator_cooldown": (
-        "2-generatore-di-calore-e-smaltimento-residuo",
-        "2-heat-generator-and-residual-heat-dissipation",
-    ),
-    "power_and_safety": (
-        "3-sensore-watt-ciclo-vita-e-accensione-manuale",
-        "3-watt-sensor-lifecycle-and-manual-ignition-safety",
-    ),
-    "schedule_slots": (
-        "4-fasce-orarie-abilitazione-nomi-e-orari",
-        "4-schedule-slots-enable-custom-names-and-start-times",
+        "1-impianto-tolleranze-e-fasce",
+        "1-system-tolerances-and-schedule-slots",
     ),
     "zone_config": (
-        "5-zone-e-piani-sensori-preset-fissi-e-finestre",
-        "5-zones-and-floors-sensors-fixed-presets-and-windows",
+        "2-zone-piani-preset-e-finestre",
+        "2-zones-floors-presets-and-windows",
+    ),
+    "generator_power": (
+        "3-generatore-di-calore-e-sensore-watt",
+        "3-heat-generator-and-watt-sensor",
+    ),
+    "plant_safety": (
+        "4-sicurezza-idraulica-e-protezione-switch",
+        "4-plant-safety-and-switch-protection",
     ),
     "notifications": (
-        "6-notifiche-e-livello-avvisi",
-        "6-notifications-and-alert-level",
+        "5-notifiche-e-promemoria",
+        "5-notifications-and-reminders",
     ),
 }
 
@@ -141,6 +134,61 @@ def build_zone_select_options(
         selector.SelectOptionDict(value=z[CONF_ZONE_ID], label=z[CONF_ZONE_NAME])
         for z in zones
     ]
+
+
+ZONE_ACTION_ADD = "__add_zone__"
+ZONE_ACTION_REMOVE = "__remove_zone__"
+CONF_REMOVE_ZONE_ID = "remove_zone_id"
+
+
+def build_zone_manage_options(
+    hass: HomeAssistant, zones: list[dict[str, Any]]
+) -> list[selector.SelectOptionDict]:
+    """Build dropdown options for Zone Section 5 including Add/Remove actions."""
+    options = build_zone_select_options(zones)
+    is_it = str(getattr(hass.config, "language", "it") or "it").lower().startswith("it")
+    add_label = (
+        "➕ Aggiungi nuovo piano / zona" if is_it else "➕ Add new floor / zone"
+    )
+    options.append(selector.SelectOptionDict(value=ZONE_ACTION_ADD, label=add_label))
+    if len(zones) > 1:
+        rem_label = (
+            "🗑️ Rimuovi un piano / zona" if is_it else "🗑️ Remove a floor / zone"
+        )
+        options.append(
+            selector.SelectOptionDict(value=ZONE_ACTION_REMOVE, label=rem_label)
+        )
+    return options
+
+
+def build_unique_zone_id(
+    existing_zones: list[Mapping[str, Any]], zone_name: str
+) -> str:
+    """Generate a unique slugified zone_id avoiding collisions with existing zones."""
+    existing_ids = {str(z.get(CONF_ZONE_ID, "")) for z in existing_zones}
+    idx = len(existing_zones) + 1
+    slug = slugify(zone_name) or "zone"
+    candidate = f"zone_{idx}_{slug}"
+    while candidate in existing_ids:
+        idx += 1
+        candidate = f"zone_{idx}_{slug}"
+    return candidate
+
+
+def remove_zone_entities(
+    hass: HomeAssistant, entry_id: str, zone_id: str
+) -> None:
+    """Remove Entity Registry entries belonging to a deleted zone."""
+    ent_reg = er.async_get(hass)
+    targets = (
+        ("climate", f"{entry_id}_{zone_id}_climate"),
+        ("sensor", f"{entry_id}_{zone_id}_diag_temp"),
+        ("sensor", f"{entry_id}_{zone_id}_diag_valve"),
+        ("binary_sensor", f"{entry_id}_{zone_id}_window_group"),
+    )
+    for domain, unique_id in targets:
+        if entity_id := ent_reg.async_get_entity_id(domain, DOMAIN, unique_id):
+            ent_reg.async_remove(entity_id)
 
 
 def temp_selector() -> selector.NumberSelector:
@@ -203,20 +251,11 @@ def build_notify_service_options(
         candidates.add(f"notify.{svc_name}")
 
     options = [selector.SelectOptionDict(value="none", label="Off / None")]
-    for svc in sorted(candidates):
-        options.append(selector.SelectOptionDict(value=svc, label=svc))
+    options.extend(
+        selector.SelectOptionDict(value=svc, label=svc)
+        for svc in sorted(candidates)
+    )
     return options
-
-
-def resolve_slot_time_default(data: Mapping[str, Any], slot: str) -> str:
-    """Resolve slot start time string with fallback for legacy config keys."""
-    raw = data.get(SLOT_TIME_KEYS[slot])
-    if raw is None:
-        for legacy_key in SLOT_LEGACY_TIME_KEYS[slot]:
-            if (legacy_val := data.get(legacy_key)) is not None:
-                raw = legacy_val
-                break
-    return str(raw or DEFAULT_SLOT_TIMES[slot])
 
 
 def resolve_slot_name_default(data: Mapping[str, Any], slot: str) -> str:
@@ -226,28 +265,24 @@ def resolve_slot_name_default(data: Mapping[str, Any], slot: str) -> str:
 
 
 def build_slot_placeholders(data: Mapping[str, Any]) -> dict[str, str]:
-    """Build description placeholders summarizing custom slot names, times, and status."""
+    """Build description placeholders summarizing custom slot names."""
     placeholders: dict[str, str] = {}
     for idx, slot in enumerate(SCHEDULE_SLOTS, start=1):
         name = resolve_slot_name_default(data, slot)
-        enabled = read_slot_enabled_from_cfg(data, slot)
-        time_str = resolve_slot_time_default(data, slot)[:5]
-        state_lbl = "ON" if enabled else "OFF"
-        placeholders[f"slot_{idx}_info"] = f"{name} ({time_str}, {state_lbl})"
+        placeholders[f"slot_{idx}_name"] = name
+        placeholders[f"slot_{idx}_info"] = name
     return placeholders
 
 
-def validate_schedule_slots(user_input: Mapping[str, Any]) -> dict[str, str]:
-    """Ensure custom slot names are non-empty, unique, and not reserved preset names."""
+def validate_slot_names(user_input: Mapping[str, Any]) -> dict[str, str]:
+    """Ensure optional custom slot names are unique and not reserved preset names."""
     errors: dict[str, str] = {}
     seen: set[str] = set()
     for slot in SCHEDULE_SLOTS:
         name_key = SLOT_NAME_KEYS[slot]
-        name = str(user_input.get(name_key, "") or "").strip()
-        if not name:
-            errors[name_key] = "empty_slot_name"
-            continue
-        lowered = name.lower()
+        raw = str(user_input.get(name_key, "") or "").strip()
+        effective = raw or DEFAULT_SLOT_NAMES[slot]
+        lowered = effective.lower()
         if lowered in RESERVED_PRESET_NAMES:
             errors[name_key] = "reserved_slot_name"
             continue
@@ -258,33 +293,36 @@ def validate_schedule_slots(user_input: Mapping[str, Any]) -> dict[str, str]:
     return errors
 
 
-def validate_power_and_safety(user_input: Mapping[str, Any]) -> dict[str, str]:
+def validate_generator_power(user_input: Mapping[str, Any]) -> dict[str, str]:
     """Validate Watt monitoring form (power_sensor required when use_power_sensor is active)."""
     if user_input.get(CONF_USE_POWER_SENSOR) and not user_input.get(CONF_POWER_SENSOR):
         return {CONF_POWER_SENSOR: "power_sensor_required"}
     return {}
 
 
-def apply_schedule_slots_input(
+def validate_plant_safety(
+    user_input: Mapping[str, Any], data: Mapping[str, Any]
+) -> dict[str, str]:
+    """Ensure manual ignition protection is enabled only when Watt sensor monitoring is configured."""
+    has_power_sensor = bool(
+        data.get(CONF_USE_POWER_SENSOR) and data.get(CONF_POWER_SENSOR)
+    )
+    if user_input.get(CONF_MANUAL_SAFETY_ENABLED) and not has_power_sensor:
+        return {CONF_MANUAL_SAFETY_ENABLED: "manual_safety_requires_watt"}
+    return {}
+
+
+def apply_slot_names_input(
     target: dict[str, Any],
     user_input: Mapping[str, Any],
-    include_master_toggle: bool = False,
 ) -> None:
-    """Apply validated schedule slot fields onto a target configuration dict."""
-    if include_master_toggle:
-        target[CONF_SCHEDULE_ENABLED] = bool(
-            user_input.get(CONF_SCHEDULE_ENABLED, True)
-        )
+    """Apply optional custom slot names onto a target configuration dict."""
     for slot in SCHEDULE_SLOTS:
-        target[SLOT_ENABLE_KEYS[slot]] = bool(
-            user_input.get(SLOT_ENABLE_KEYS[slot], True)
-        )
-        target[SLOT_NAME_KEYS[slot]] = str(
-            user_input.get(SLOT_NAME_KEYS[slot], DEFAULT_SLOT_NAMES[slot])
-        ).strip()
-        target[SLOT_TIME_KEYS[slot]] = user_input.get(
-            SLOT_TIME_KEYS[slot], DEFAULT_SLOT_TIMES[slot]
-        )
+        name_key = SLOT_NAME_KEYS[slot]
+        raw = str(user_input.get(name_key, "") or "").strip()
+        target[name_key] = raw or DEFAULT_SLOT_NAMES[slot]
+        target.setdefault(SLOT_ENABLE_KEYS[slot], True)
+        target.setdefault(SLOT_TIME_KEYS[slot], DEFAULT_SLOT_TIMES[slot])
 
 
 def build_zone_dict_from_setup(
@@ -321,85 +359,43 @@ def build_zone_dict_from_setup(
 
 
 def build_general_settings_schema(data: Mapping[str, Any]) -> vol.Schema:
-    """Build OptionsFlow schema for General Settings, Cold/Hot Tolerances, and Exclusive Control."""
+    """Build OptionsFlow Section 1 schema: System, Cold/Hot Tolerances, Lookahead, and Slot Names."""
     tol_sel = tolerance_selector()
-    return vol.Schema(
-        {
-            vol.Required(
-                CONF_SYSTEM_NAME,
-                default=str(data.get(CONF_SYSTEM_NAME, "Riscaldamento Casa")),
-            ): selector.TextSelector(),
-            vol.Required(
-                CONF_COLD_TOLERANCE,
-                default=float(data.get(CONF_COLD_TOLERANCE, DEFAULT_COLD_TOLERANCE)),
-            ): tol_sel,
-            vol.Required(
-                CONF_HOT_TOLERANCE,
-                default=float(data.get(CONF_HOT_TOLERANCE, DEFAULT_HOT_TOLERANCE)),
-            ): tol_sel,
-            vol.Required(
-                CONF_EXCLUSIVE_CONTROL,
-                default=bool(data.get(CONF_EXCLUSIVE_CONTROL, False)),
-            ): selector.BooleanSelector(),
-        }
-    )
+    fields: dict[Any, Any] = {
+        vol.Required(
+            CONF_SYSTEM_NAME,
+            default=str(data.get(CONF_SYSTEM_NAME, "Riscaldamento Casa")),
+        ): selector.TextSelector(),
+        vol.Required(
+            CONF_COLD_TOLERANCE,
+            default=float(data.get(CONF_COLD_TOLERANCE, DEFAULT_COLD_TOLERANCE)),
+        ): tol_sel,
+        vol.Required(
+            CONF_HOT_TOLERANCE,
+            default=float(data.get(CONF_HOT_TOLERANCE, DEFAULT_HOT_TOLERANCE)),
+        ): tol_sel,
+        vol.Required(
+            CONF_LOOKAHEAD_ENABLED,
+            default=bool(data.get(CONF_LOOKAHEAD_ENABLED, DEFAULT_LOOKAHEAD_ENABLED)),
+        ): selector.BooleanSelector(),
+    }
+    for slot in SCHEDULE_SLOTS:
+        fields[
+            vol.Optional(
+                SLOT_NAME_KEYS[slot],
+                description={"suggested_value": resolve_slot_name_default(data, slot)},
+            )
+        ] = selector.TextSelector()
+    return vol.Schema(fields)
 
 
-def build_generator_cooldown_schema(
-    zones: list[dict[str, Any]], data: Mapping[str, Any]
-) -> vol.Schema:
-    """Build OptionsFlow schema for Heat Generator switch and Residual Heat Dissipation."""
-    zone_options = build_zone_select_options(zones)
-    default_zone_id = zones[0][CONF_ZONE_ID] if zones else ""
+def build_generator_power_schema(data: Mapping[str, Any]) -> vol.Schema:
+    """Build OptionsFlow Section 3 schema: Heat Generator switch and Watt Power Sensor."""
     heater_default = data.get(CONF_HEATER_ENTITY)
     heater_key = (
         vol.Required(CONF_HEATER_ENTITY, default=heater_default)
         if heater_default
         else vol.Required(CONF_HEATER_ENTITY)
-    )
-    return vol.Schema(
-        {
-            heater_key: selector.EntitySelector(
-                selector.EntitySelectorConfig(domain=["switch", "input_boolean"])
-            ),
-            vol.Required(
-                CONF_COOLDOWN_ENABLED,
-                default=bool(data.get(CONF_COOLDOWN_ENABLED, True)),
-            ): selector.BooleanSelector(),
-            vol.Required(
-                CONF_COOLDOWN_ZONE_ID,
-                default=data.get(CONF_COOLDOWN_ZONE_ID, default_zone_id),
-            ): selector.SelectSelector(
-                selector.SelectSelectorConfig(
-                    options=zone_options,
-                    mode=selector.SelectSelectorMode.DROPDOWN,
-                )
-            ),
-            vol.Required(
-                CONF_COOLDOWN_MINUTES,
-                default=int(data.get(CONF_COOLDOWN_MINUTES, DEFAULT_COOLDOWN_MINUTES)),
-            ): selector.NumberSelector(
-                selector.NumberSelectorConfig(
-                    min=1,
-                    max=240,
-                    step=5,
-                    unit_of_measurement="min",
-                    mode=selector.NumberSelectorMode.BOX,
-                )
-            ),
-        }
-    )
-
-
-def build_power_and_safety_schema(
-    zones: list[dict[str, Any]], data: Mapping[str, Any]
-) -> vol.Schema:
-    """Build OptionsFlow schema for Watt Power Monitoring and Manual Ignition Safety."""
-    zone_options = build_zone_select_options(zones)
-    default_manual_zone = (
-        data.get(CONF_MANUAL_SAFETY_ZONE_ID)
-        or data.get(CONF_COOLDOWN_ZONE_ID)
-        or (zones[0][CONF_ZONE_ID] if zones else "")
     )
     current_power_sensor = data.get(CONF_POWER_SENSOR) or None
     power_key = (
@@ -415,6 +411,9 @@ def build_power_and_safety_schema(
     )
     return vol.Schema(
         {
+            heater_key: selector.EntitySelector(
+                selector.EntitySelectorConfig(domain=["switch", "input_boolean"])
+            ),
             vol.Required(
                 CONF_USE_POWER_SENSOR,
                 default=default_use_power,
@@ -450,9 +449,58 @@ def build_power_and_safety_schema(
                     mode=selector.NumberSelectorMode.BOX,
                 )
             ),
+        }
+    )
+
+
+def build_plant_safety_schema(
+    zones: list[dict[str, Any]], data: Mapping[str, Any]
+) -> vol.Schema:
+    """Build OptionsFlow Section 4 schema: Hydraulic Cooldown, Manual Ignition Safety, and Exclusive Control."""
+    zone_options = build_zone_select_options(zones)
+    default_zone_id = zones[0][CONF_ZONE_ID] if zones else ""
+    default_cooldown_zone = data.get(CONF_COOLDOWN_ZONE_ID) or default_zone_id
+    default_manual_zone = (
+        data.get(CONF_MANUAL_SAFETY_ZONE_ID)
+        or default_cooldown_zone
+        or default_zone_id
+    )
+    has_power_sensor = bool(
+        data.get(CONF_USE_POWER_SENSOR) and data.get(CONF_POWER_SENSOR)
+    )
+    default_manual_safety = has_power_sensor and bool(
+        data.get(CONF_MANUAL_SAFETY_ENABLED, True)
+    )
+    return vol.Schema(
+        {
+            vol.Required(
+                CONF_COOLDOWN_ENABLED,
+                default=bool(data.get(CONF_COOLDOWN_ENABLED, True)),
+            ): selector.BooleanSelector(),
+            vol.Required(
+                CONF_COOLDOWN_ZONE_ID,
+                default=default_cooldown_zone,
+            ): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=zone_options,
+                    mode=selector.SelectSelectorMode.DROPDOWN,
+                )
+            ),
+            vol.Required(
+                CONF_COOLDOWN_MINUTES,
+                default=int(data.get(CONF_COOLDOWN_MINUTES, DEFAULT_COOLDOWN_MINUTES)),
+            ): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=1,
+                    max=240,
+                    step=5,
+                    unit_of_measurement="min",
+                    mode=selector.NumberSelectorMode.BOX,
+                )
+            ),
             vol.Required(
                 CONF_MANUAL_SAFETY_ENABLED,
-                default=bool(data.get(CONF_MANUAL_SAFETY_ENABLED, True)),
+                default=default_manual_safety,
             ): selector.BooleanSelector(),
             vol.Required(
                 CONF_MANUAL_SAFETY_ZONE_ID,
@@ -463,6 +511,10 @@ def build_power_and_safety_schema(
                     mode=selector.SelectSelectorMode.DROPDOWN,
                 )
             ),
+            vol.Required(
+                CONF_EXCLUSIVE_CONTROL,
+                default=bool(data.get(CONF_EXCLUSIVE_CONTROL, False)),
+            ): selector.BooleanSelector(),
         }
     )
 
@@ -556,7 +608,8 @@ def apply_zone_config_input(
     for slot in SCHEDULE_SLOTS:
         enable_key = SLOT_ENABLE_KEYS[slot]
         temp_key = SLOT_TEMP_KEYS[slot]
-        updated[enable_key] = bool(user_input.get(enable_key, True))
+        if enable_key in user_input:
+            updated[enable_key] = bool(user_input[enable_key])
         updated[temp_key] = float(user_input.get(temp_key, DEFAULT_SLOT_TEMPS[slot]))
 
     updated[CONF_TEMP_AWAY] = float(
@@ -604,38 +657,6 @@ def apply_notifications_input(
             )
         ),
     )
-
-
-def build_schedule_slots_schema(
-    data: Mapping[str, Any], include_master_toggle: bool = False
-) -> vol.Schema:
-    """Build schema for the 4 customizable schedule slots (toggle, custom name, start time)."""
-    fields: dict[Any, Any] = {}
-    if include_master_toggle:
-        fields[
-            vol.Required(
-                CONF_SCHEDULE_ENABLED,
-                default=bool(data.get(CONF_SCHEDULE_ENABLED, True)),
-            )
-        ] = selector.BooleanSelector()
-
-    for slot in SCHEDULE_SLOTS:
-        fields[
-            vol.Required(
-                SLOT_ENABLE_KEYS[slot], default=read_slot_enabled_from_cfg(data, slot)
-            )
-        ] = selector.BooleanSelector()
-        fields[
-            vol.Required(
-                SLOT_NAME_KEYS[slot], default=resolve_slot_name_default(data, slot)
-            )
-        ] = selector.TextSelector()
-        fields[
-            vol.Required(
-                SLOT_TIME_KEYS[slot], default=resolve_slot_time_default(data, slot)
-            )
-        ] = selector.TimeSelector()
-    return vol.Schema(fields)
 
 
 def build_zone_setup_schema(
@@ -704,13 +725,6 @@ def build_zone_config_schema(
             default=bool(zone_data.get(CONF_ZONE_SCHEDULE_ENABLED, True)),
         ): selector.BooleanSelector(),
     }
-    for slot in SCHEDULE_SLOTS:
-        fields[
-            vol.Required(
-                SLOT_ENABLE_KEYS[slot],
-                default=read_slot_enabled_from_cfg(zone_data, slot),
-            )
-        ] = selector.BooleanSelector()
 
     for slot in SCHEDULE_SLOTS:
         fields[

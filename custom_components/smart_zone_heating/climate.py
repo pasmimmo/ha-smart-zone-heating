@@ -12,7 +12,6 @@ from homeassistant.components.climate import (
     HVACAction,
     HVACMode,
 )
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -20,7 +19,6 @@ from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.util import dt as dt_util
 
 from .const import (
-    DOMAIN,
     NOTIFY_LEVEL_INFO,
     NOTIFY_LEVEL_WARNING,
     PRESET_AWAY,
@@ -30,17 +28,19 @@ from .const import (
     SLOT_3,
     SLOT_4,
 )
-from .coordinator import SmartZoneHeatingCoordinator
+from .coordinator import SmartZoneConfigEntry, SmartZoneHeatingCoordinator
 from .entity import SmartZoneEntity
 
+PARALLEL_UPDATES = 0
 
-async def async_setup_entry(  # NOSONAR
-    hass: HomeAssistant,
-    entry: ConfigEntry,
+
+async def async_setup_entry(
+    _hass: HomeAssistant,
+    entry: SmartZoneConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up zone thermostats from config entry."""
-    coordinator: SmartZoneHeatingCoordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     entities = [
         SmartZoneThermostat(coordinator, zone_id)
         for zone_id in coordinator.zones
@@ -68,8 +68,7 @@ class SmartZoneThermostat(SmartZoneEntity, ClimateEntity, RestoreEntity):
     def __init__(self, coordinator: SmartZoneHeatingCoordinator, zone_id: str) -> None:
         super().__init__(coordinator, zone_id)
         self._attr_unique_id = f"{coordinator.entry.entry_id}_{zone_id}_climate"
-        # Leading non-breaking space sorts Thermostats first in the Controls box
-        self._attr_name = f"\u00a0[SZH] Termostato {self.zone.name}"
+        self._attr_translation_placeholders = {"zone_name": self.zone.name}
 
     async def async_added_to_hass(self) -> None:
         """Restore previous HVAC mode, window pause state, preset mode, and temporary temperature."""
@@ -89,6 +88,9 @@ class SmartZoneThermostat(SmartZoneEntity, ClimateEntity, RestoreEntity):
         )
         self.zone.window_inhibited = bool(
             last_state.attributes.get("window_inhibited", False)
+        )
+        self.zone.schedule_paused_hvac = bool(
+            last_state.attributes.get("schedule_paused_hvac", False)
         )
 
         restored_raw = last_state.attributes.get(ATTR_PRESET_MODE)
@@ -171,10 +173,14 @@ class SmartZoneThermostat(SmartZoneEntity, ClimateEntity, RestoreEntity):
             "temp_slot_4": self.zone.slot_temps[SLOT_4],
             "temp_away": self.zone.temp_away,
             "requesting_heat": self.zone.requesting_heat,
+            "lookahead_inhibited": self.zone.lookahead_inhibited,
+            "lookahead_skip_reason": self.zone.lookahead_skip_reason,
             "forced_open_reason": self.zone.forced_open_reason,
             "window_sensors": self.zone.window_sensors,
             "window_inhibited": self.zone.window_inhibited,
             "window_paused_hvac": self.zone.window_paused_hvac,
+            "schedule_paused_hvac": self.zone.schedule_paused_hvac,
+            "has_custom_weekly_schedule": self.zone.weekly_schedule is not None,
             "open_windows": [
                 self.coordinator.friendly_entity_label(eid)
                 for eid in self.zone.open_window_entities
@@ -227,6 +233,7 @@ class SmartZoneThermostat(SmartZoneEntity, ClimateEntity, RestoreEntity):
         """Set new target hvac mode, respecting active window inhibition."""
         if hvac_mode == HVACMode.HEAT and self.coordinator.has_open_window(self.zone):
             self.zone.hvac_mode_enabled = False
+            self.zone.schedule_paused_hvac = False
             self.zone.window_paused_hvac = True
             self.zone.window_inhibited = True
             self.coordinator._last_trigger_context = self._context
@@ -254,9 +261,11 @@ class SmartZoneThermostat(SmartZoneEntity, ClimateEntity, RestoreEntity):
             self.coordinator._cancel_window_timer(self.zone)
             self.coordinator.clear_alert(f"window:{self.zone.zone_id}")
             self.zone.window_paused_hvac = False
+            self.zone.schedule_paused_hvac = False
             self.zone.hvac_mode_enabled = False
         else:
             self.zone.window_paused_hvac = False
+            self.zone.schedule_paused_hvac = False
             self.zone.hvac_mode_enabled = True
 
         self.coordinator._last_trigger_context = self._context

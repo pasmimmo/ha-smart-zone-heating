@@ -1,0 +1,6 @@
+{
+    "sonarlint.connectedMode.project": {
+        "connectionId": "pasmimmo",
+        "projectKey": "pasmimmo_ha-smart-zone-heating"
+    }
+}

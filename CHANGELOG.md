@@ -2,6 +2,52 @@
 
 All notable changes to **Smart Zone Heating** are documented in this file.
 
+## [2.0.0] - 2026-12-15
+
+### ⚠️ Breaking / Requirements
+- **Minimum Home Assistant Version Raised to `2026.12.2`**: Updated `hacs.json` and integration architecture to require Home Assistant `2026.12.2+` (Python `3.14.10`), leveraging `ConfigEntry.runtime_data`, `OptionsFlow` native `self.config_entry`, `StaticPathConfig`, `async_migrate_entry` (`VERSION = 2`), and entity `translation_placeholders`.
+
+### Added
+- **Seamless Automatic Upgrade Migration (`v1.x` -> `v2.0.0`) (`migration.py`, `VERSION = 2`)**:
+  - Added native Home Assistant `async_migrate_entry` (`VERSION = 2`) automatically converting `v1.0.x`, `v1.1.x`, and `v1.2.x` config entries (`hysteresis`, `day`/`night`/`morning`/`afternoon`/`evening` slot temps, times, and enable flags, plus any pre-v2 `smart_management_enabled`) into clean canonical `v2.0` keys without data loss.
+  - Preserved legacy preset alias fallback (`day`, `giorno`, `morning`, `mattina`, etc.) in `resolve_preset_key` so restored thermostat states after reboot map seamlessly onto `slot_1..4`, and restored one-time legacy `number`/`select`/`time`/`switch` Entity Registry cleanup during v1->v2 migration.
+- **Dual-Tab Sidebar Panel (`Overview` + `Weekly Schedule`) & Lovelace Card**:
+  - Added `custom_components/smart_zone_heating/frontend/szh-schedule-card.js` (zero-build ES module Web Component) registered automatically as the **Smart Zone Heating** sidebar panel (`Overview` default tab + `Schedule` tab) and auto-loaded Lovelace card (`custom:szh-schedule-card`, with optional `view: "overview"`).
+  - **Live Overview Tab**: displays system status banner (`GeneratorPhase`, live Watt draw, dissipation timer, sensor/device alerts), interactive master/away/schedule toggles, and per-floor cards with live room/target temps, `+/- 0.5°C` step controls, preset pills, `HEAT/OFF` toggle, valve/window status, and one-click jump to edit that floor's weekly schedule.
+  - **Weekly Schedule Tab (`Hours × Days`, 30-min)**: supports painting 7×48 half-hour slots per floor with colored preset chips (`Slot 1..4`, `Away`, `Off`), mouse click/drag painting, Weekday/Weekend/All-day fill shortcuts, copying from/applying to other floors, resetting back to default 4-slot times, live current-slot highlighting, dark/light theme support, and EN/IT localization.
+  - Added real-time WebSocket API (`smart_zone_heating/get_schedule`, `smart_zone_heating/set_schedule`, `smart_zone_heating/set_schedule_enabled`) persisting changes immediately via `entry.runtime_data` without entry reload and exporting live Overview telemetry.
+  - Preserved contiguous `PRESET_NONE` temporary overrides across consecutive identical 30-min blocks and introduced `schedule_paused_hvac` for scheduled `Off` blocks alongside backward-compatible synthesis from v1.x 4-slot start times.
+- **Lookahead Management (`Gestione Anticipata` — 1-Hour / Next 2 Cells Guard)**:
+  - Added toggle `lookahead_enabled` (default `True`) inside Gear Menu Section 1 (`general_settings`), keeping the initial Setup Wizard clean.
+  - Before cold-starting an idle zone, checks the next hour (`+1` and `+2` half-hour cells or upcoming 60m slot transitions): skips ignition and logs a single `ℹ️ [INFO]` notification when `Off` arrives or when `current_temp > (future_target - cold_tolerance)` (for example `16.4 °C > 16.0 - 0.5`).
+  - Automatically bypassed if the stove/generator is already active for another floor, never interrupts an already running cycle, honors manual `PRESET_NONE` overrides, and keeps all open-window rules unchanged.
+  - Exposed `lookahead_enabled`, `lookahead_inhibited`, and `lookahead_skip_reason` in `climate` attributes, Diagnostics, WebSocket telemetry, and Overview zone badges.
+- **Native Home Assistant `Diagnostics`, `Repairs`, & Dynamic Add/Remove Floors**:
+  - Added `diagnostics.py` (`async_get_config_entry_diagnostics` + `async_redact_data`) exporting sanitized config, generator phase/cooldown/Watt state, and per-zone runtime/weekly schedules.
+  - Added `repairs.py` creating and auto-clearing translated `unavailable_entities` Repair issues when critical hardware remains unavailable past the 5s debounce window.
+  - Added `zone_add` and `zone_remove` flows inside Gear Menu Section 2 (`zones_select`) with automatic Entity Registry cleanup and `cooldown_zone_id` / `manual_safety_zone_id` rebinding.
+
+### Changed
+- **Thematic 5-Section Gear Menu Reorganization & Default Schedule Setup**:
+  - Reorganized the Gear Menu (`OptionsFlow`) cleanly by functional theme:
+    1. `general_settings` — System, Tolerances & Schedule Slots (`system_name`, `cold_tolerance`, `hot_tolerance`, `lookahead_enabled`, `slot_1_name`..`slot_4_name`).
+    2. `zones_select` — Zones / Floors, Presets & Windows (moved right after climate/slot settings for daily convenience, including `zone_add` / `zone_remove`).
+    3. `generator_power` — Heat Generator & Watt Sensor (`heater_entity`, `use_power_sensor`, `power_sensor`, `power_threshold_watt`, `power_grace_seconds`).
+    4. `plant_safety` — Plant Safety & Switch Protection (`cooldown_*`, `manual_safety_*` validated against active Watt monitoring, plus `exclusive_control`).
+    5. `notifications` — Notifications & Reminders (`notify_service`, `notify_level`, `notify_repeat_enabled`, intervals).
+  - Removed the manual time/slot configuration step (`schedule_hours`) from the initial Setup Wizard and removed redundant schedule checkboxes from `OptionsFlow`, initializing default 4-slot boundaries (`07:00`, `13:00`, `18:00`, `22:00`) automatically.
+- **Organic EN/IT Manual & Documentation Overhaul (`README.md`, `docs/IT.md`, `docs/EN.md`)**:
+  - Restructured both manuals from a clean general architecture overview (`Section 2`) into uniform dedicated feature deep-dives (`Section 3.1–3.8`: Window Management, Exclusive Control, Tolerances/Presets, 7×48 Weekly Panel, 1-Hour Lookahead, Watt Lifecycle/Cooldown/Manual Safety, Fail-Safe/Repairs, and Logbook/Notifications) with synchronized `DOC_SECTION_ANCHORS` across all config/options help links.
+- **Modern HA `2026.12.2` Architecture & Full `i18n` Entity Translations**:
+  - Migrated all platforms, config flows, and WebSocket endpoints from `hass.data[DOMAIN]` to typed `SmartZoneConfigEntry = ConfigEntry[SmartZoneHeatingCoordinator]` (`entry.runtime_data`).
+  - Migrated `SmartZoneHeatingOptionsFlow` to native `self.config_entry` and `ConfigFlowResult`, and added `PARALLEL_UPDATES = 0` across all entity platforms.
+  - Converted `strings.json` to English source (aligned with `translations/en.json` and `translations/it.json`), added `_attr_translation_key` + `_attr_translation_placeholders` across all entities while preserving existing `unique_id`s, and switched `HeaterDiagnosticSensor` / `ZoneValveDiagnosticSensor` to localized `SensorDeviceClass.ENUM` states.
+  - Decoupled coordinator multiple-inheritance mixins into explicit Protocol-typed collaborators (`NotificationManager`, `SwitchController`, `GeneratorLifecycleManager`), eliminating all runtime `NotImplementedError` stubs and `# NOSONAR` suppressions and clearing all extended Ruff warnings (`PLR0915`, `PLR0911`, `PLR0913`, `PLR5501`, `PERF401`, `PLC0207`, `RUF012`).
+
+### Fixed
+- Guarded one-time `EVENT_HOMEASSISTANT_STARTED` / `EVENT_HOMEASSISTANT_STOP` listener cleanup via `_register_one_time_listener` in `__init__.py` to eliminate `Unable to remove unknown job listener` errors on config entry reload/unload.
+- Fixed `zone_add` default zone name placeholder argument in `config_flow.py` (`build_zone_setup_schema(next_idx, next_idx)`) and exposed `{slot_1_name}`..`{slot_4_name}` placeholders cleanly.
+
 ## [1.2.0] - 2026-12-13
 
 ### Added

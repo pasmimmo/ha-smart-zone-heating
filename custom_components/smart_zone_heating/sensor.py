@@ -1,14 +1,13 @@
 """Diagnostic and live monitored-entity sensors for Smart Zone Heating."""
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, ClassVar
 
 from homeassistant.components.sensor import (
     SensorDeviceClass,
     SensorEntity,
     SensorStateClass,
 )
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
     STATE_ON,
     STATE_UNAVAILABLE,
@@ -22,18 +21,20 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import DOMAIN
-from .coordinator import SmartZoneHeatingCoordinator
+from .const import DOMAIN, GeneratorPhase
+from .coordinator import SmartZoneConfigEntry, SmartZoneHeatingCoordinator
 from .entity import SmartZoneBaseEntity, SmartZoneEntity
 
+PARALLEL_UPDATES = 0
 
-async def async_setup_entry(  # NOSONAR
+
+async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
+    entry: SmartZoneConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up diagnostic status, cooldown, and selected hardware/sensor mirror entities."""
-    coordinator: SmartZoneHeatingCoordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     ent_reg = er.async_get(hass)
 
     entities: list[SensorEntity] = [
@@ -43,19 +44,17 @@ async def async_setup_entry(  # NOSONAR
 
     if coordinator.cooldown_enabled:
         entities.append(CooldownRemainingSensor(coordinator))
-    else:
-        if old_cd := ent_reg.async_get_entity_id(
-            "sensor", DOMAIN, f"{entry.entry_id}_cooldown_remaining"
-        ):
-            ent_reg.async_remove(old_cd)
+    elif old_cd := ent_reg.async_get_entity_id(
+        "sensor", DOMAIN, f"{entry.entry_id}_cooldown_remaining"
+    ):
+        ent_reg.async_remove(old_cd)
 
     if coordinator.use_power_sensor and coordinator.power_sensor:
         entities.append(GeneratorPowerDiagnosticSensor(coordinator))
-    else:
-        if old_pwr := ent_reg.async_get_entity_id(
-            "sensor", DOMAIN, f"{entry.entry_id}_diag_generator_power"
-        ):
-            ent_reg.async_remove(old_pwr)
+    elif old_pwr := ent_reg.async_get_entity_id(
+        "sensor", DOMAIN, f"{entry.entry_id}_diag_generator_power"
+    ):
+        ent_reg.async_remove(old_pwr)
 
     for zone_id in coordinator.zones:
         entities.append(ZoneTempDiagnosticSensor(coordinator, zone_id))
@@ -73,7 +72,7 @@ class _BaseDiagnosticSensor(SmartZoneBaseEntity, SensorEntity):
 class SystemStateSensor(_BaseDiagnosticSensor):
     """Sensor showing the current operating state of the heating system (1st in Diagnostics)."""
 
-    _attr_name = "\u00a0[SZH] Stato Sistema"
+    _attr_translation_key = "system_state"
     _attr_icon = "mdi:fire-circle"
 
     def __init__(self, coordinator: SmartZoneHeatingCoordinator) -> None:
@@ -109,7 +108,7 @@ class SystemStateSensor(_BaseDiagnosticSensor):
 class CooldownRemainingSensor(_BaseDiagnosticSensor):
     """Sensor showing remaining minutes of heat dissipation after heater turns off."""
 
-    _attr_name = "\u00a0[SZH] Timer Smaltimento"
+    _attr_translation_key = "cooldown_remaining"
     _attr_icon = "mdi:timer-outline"
     _attr_native_unit_of_measurement = UnitOfTime.MINUTES
 
@@ -125,7 +124,11 @@ class CooldownRemainingSensor(_BaseDiagnosticSensor):
 class HeaterDiagnosticSensor(_BaseDiagnosticSensor):
     """Diagnostic sensor showing live state and estimated lifecycle of the Heat Generator."""
 
-    _attr_name = "[SZH] Generatore"
+    _attr_translation_key = "heater_state"
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options: ClassVar[list[str]] = [
+        phase.value for phase in GeneratorPhase
+    ] + ["on", "unavailable"]
 
     def __init__(self, coordinator: SmartZoneHeatingCoordinator) -> None:
         super().__init__(coordinator)
@@ -144,10 +147,10 @@ class HeaterDiagnosticSensor(_BaseDiagnosticSensor):
     def native_value(self) -> str:
         st = self.coordinator.hass.states.get(self.coordinator.heater_entity)
         if st is None or st.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
-            return "Indisponibile"
+            return "unavailable"
         if self.coordinator.use_power_sensor and self.coordinator.power_sensor:
-            return self.coordinator.generator_phase_label
-        return "ON" if st.state == STATE_ON else "OFF"
+            return self.coordinator.generator_phase.value
+        return "on" if st.state == STATE_ON else "off"
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -169,7 +172,7 @@ class HeaterDiagnosticSensor(_BaseDiagnosticSensor):
 class GeneratorPowerDiagnosticSensor(_BaseDiagnosticSensor):
     """Diagnostic sensor showing live power consumption (Watt) from the selected power sensor."""
 
-    _attr_name = "[SZH] Consumo Generatore"
+    _attr_translation_key = "generator_power"
     _attr_icon = "mdi:flash"
     _attr_device_class = SensorDeviceClass.POWER
     _attr_state_class = SensorStateClass.MEASUREMENT
@@ -195,6 +198,7 @@ class GeneratorPowerDiagnosticSensor(_BaseDiagnosticSensor):
 class ZoneTempDiagnosticSensor(SmartZoneEntity, _BaseDiagnosticSensor):
     """Diagnostic sensor showing live temperature of the currently selected zone sensor."""
 
+    _attr_translation_key = "zone_temperature"
     _attr_device_class = SensorDeviceClass.TEMPERATURE
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
@@ -203,7 +207,7 @@ class ZoneTempDiagnosticSensor(SmartZoneEntity, _BaseDiagnosticSensor):
     def __init__(self, coordinator: SmartZoneHeatingCoordinator, zone_id: str) -> None:
         super().__init__(coordinator, zone_id)
         self._attr_unique_id = f"{coordinator.entry.entry_id}_{zone_id}_diag_temp"
-        self._attr_name = f"[SZH] Temperatura {self.zone.name}"
+        self._attr_translation_placeholders = {"zone_name": self.zone.name}
 
     @property
     def native_value(self) -> float | None:
@@ -221,10 +225,14 @@ class ZoneTempDiagnosticSensor(SmartZoneEntity, _BaseDiagnosticSensor):
 class ZoneValveDiagnosticSensor(SmartZoneEntity, _BaseDiagnosticSensor):
     """Diagnostic sensor showing live state of the selected zone valve switch."""
 
+    _attr_translation_key = "zone_valve"
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options: ClassVar[list[str]] = ["on", "off", "unavailable"]
+
     def __init__(self, coordinator: SmartZoneHeatingCoordinator, zone_id: str) -> None:
         super().__init__(coordinator, zone_id)
         self._attr_unique_id = f"{coordinator.entry.entry_id}_{zone_id}_diag_valve"
-        self._attr_name = f"[SZH] Valvola {self.zone.name}"
+        self._attr_translation_placeholders = {"zone_name": self.zone.name}
 
     @property
     def icon(self) -> str:
@@ -237,8 +245,8 @@ class ZoneValveDiagnosticSensor(SmartZoneEntity, _BaseDiagnosticSensor):
     def native_value(self) -> str:
         st = self.coordinator.hass.states.get(self.zone.valve_entity)
         if st is None or st.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
-            return "Indisponibile"
-        return "ON" if st.state == STATE_ON else "OFF"
+            return "unavailable"
+        return "on" if st.state == STATE_ON else "off"
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
