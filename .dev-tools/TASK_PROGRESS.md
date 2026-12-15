@@ -10,7 +10,7 @@
 - [x] Replaced `.sonarcloud.properties` with `sonar-project.properties` enabling `sonar.python.coverage.reportPaths=coverage.xml` and scoping `python:S7503` exclusions to Home Assistant Core's 6 required async entry points (`__init__.py`, `climate.py`, `switch.py`, `sensor.py`, `binary_sensor.py`, `diagnostics.py`).
 - [x] Added `pytest-cov` to `.dev-tools/Dockerfile.test` and `.dev-tools/docker-compose.test.yml` and ignored `.venv/` / `.coverage*` / `coverage.xml` in `.gitignore`.
 - [x] Added `.github/workflows/sonar.yml` (`Pytest Coverage & SonarCloud`) running tests + XML coverage on `develop`/`main`/PRs with `SONAR_TOKEN`.
-- [x] Verified first live CI pytest + Cobertura XML coverage ingestion (`37 passed`, `92%` coverage) into SonarCloud (`591c995`).
+- [x] Verified first live CI pytest + Cobertura XML coverage ingestion (`37 passed`, `92%` coverage) into SonarCloud (`591c995`) and scoped `sonar.coverage.exclusions` to `custom_components/smart_zone_heating/frontend/**` so JS UI code remains statically analyzed without dragging down Python backend coverage.
 
 ---
 
