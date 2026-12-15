@@ -11,7 +11,7 @@
 - [x] **Core Backend (`const.py`, `models.py`, `migration.py`, `__init__.py`, `coordinator.py`, `climate.py`, `diagnostics.py`)**: Replaced fixed 4 per-zone slots with `1..10` globally shared presets + global `temp_away`; implemented `VERSION = 3` migration (`v1.x`/`v2.0` -> `v2.1`).
 - [x] **ConfigFlow & Gear Menu Submenu (`flow_helpers.py`, `config_flow.py`)**: Added Wizard `preset_count` (`1..10`) + Step 1b (`preset`), simplified Step 2 zones, and built Section 1 submenu (`system_settings` + `presets_select` with add/edit/remove & `"off"` calendar cleanup).
 - [x] **WebSocket, Frontend Card, Translations & Docs (`websocket_api.py`, `szh-schedule-card.js`, `strings.json`, `translations/*.json`, `docs/{IT,EN}.md`, `README.md`, `CHANGELOG.md`, `AGENTS.md`)**: Dynamic preset palette (`1..10`), IT/EN preset terminology, anchored help links.
-- [x] **Automated Tests & Full Verification**: Updated test fixtures and suites (`39 passed`, `92%` coverage), added dynamic preset CRUD & `v2.0->v2.1` migration tests, verified strict/extended Ruff, translation parity, doc anchors, and live `ha-smart-zone-test`.
+- [x] **Automated Tests & Full Verification**: Updated test fixtures and suites (`39 passed`, `92%` coverage), added dynamic preset CRUD, `v2.0->v2.1` migration, and active-preset-removal reload regression tests, verified strict/extended Ruff, translation parity, doc anchors, Hassfest, and live `ha-smart-zone-test` (`a9925be`).
 
 ---
 

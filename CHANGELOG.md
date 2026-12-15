@@ -19,6 +19,10 @@ All notable changes to **Smart Zone Heating** are documented in this file.
   - Added `pytest-cov` into `.dev-tools/Dockerfile.test` and `.dev-tools/docker-compose.test.yml` so local `test-runner` runs display per-module coverage metrics directly.
   - Replaced `.sonarcloud.properties` with `sonar-project.properties` configured for `sonar.python.coverage.reportPaths=coverage.xml`, `sonar.coverage.exclusions=custom_components/smart_zone_heating/frontend/**` (keeping JS static/XSS analysis active while measuring Python backend test coverage cleanly), and targeted `python:S7503` exclusions for the 6 mandatory Home Assistant Core async entry points.
 
+### Fixed
+- **Coordinator Reload After Active Preset Removal (`coordinator.py`)**:
+  - Initialized `_listeners`, `_unsub_*`, `_unsub_window_timers`, `_evaluating`, and `_eval_pending` before `_init_zones()` in `SmartZoneHeatingCoordinator.__init__`, preventing an `AttributeError` on startup/reload when deleting a preset assigned to the current weekly slot remaps that slot to `off`.
+
 ## [2.0.0] - 2026-12-15
 
 ### ⚠️ Breaking / Requirements
