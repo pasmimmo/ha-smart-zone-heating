@@ -19,6 +19,7 @@ from .const import (
     CONF_HEATER_ENTITY,
     CONF_HOT_TOLERANCE,
     CONF_LOOKAHEAD_ENABLED,
+    CONF_MANUAL_OVERRIDE_MINUTES,
     CONF_MANUAL_SAFETY_ENABLED,
     CONF_MANUAL_SAFETY_ZONE_ID,
     CONF_MASTER_ENABLED,
@@ -48,6 +49,7 @@ from .const import (
     DEFAULT_COOLDOWN_MINUTES,
     DEFAULT_HOT_TOLERANCE,
     DEFAULT_LOOKAHEAD_ENABLED,
+    DEFAULT_MANUAL_OVERRIDE_MINUTES,
     DEFAULT_NOTIFY_ERROR_REPEAT_MINUTES,
     DEFAULT_NOTIFY_LEVEL,
     DEFAULT_NOTIFY_REPEAT_ENABLED,
@@ -160,6 +162,7 @@ class SmartZoneHeatingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 user_input.get(CONF_HOT_TOLERANCE, DEFAULT_HOT_TOLERANCE)
             )
             self._data[CONF_LOOKAHEAD_ENABLED] = DEFAULT_LOOKAHEAD_ENABLED
+            self._data[CONF_MANUAL_OVERRIDE_MINUTES] = DEFAULT_MANUAL_OVERRIDE_MINUTES
             self._data[CONF_SCHEDULE_ENABLED] = bool(
                 user_input.get(CONF_SCHEDULE_ENABLED, True)
             )
@@ -536,6 +539,14 @@ class SmartZoneHeatingOptionsFlow(config_entries.OptionsFlow):
             )
             self._pending[CONF_LOOKAHEAD_ENABLED] = bool(
                 user_input.get(CONF_LOOKAHEAD_ENABLED, DEFAULT_LOOKAHEAD_ENABLED)
+            )
+            self._pending[CONF_MANUAL_OVERRIDE_MINUTES] = max(
+                0,
+                int(
+                    user_input.get(
+                        CONF_MANUAL_OVERRIDE_MINUTES, DEFAULT_MANUAL_OVERRIDE_MINUTES
+                    )
+                ),
             )
             return self._save_options()
 

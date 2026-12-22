@@ -58,6 +58,7 @@ class GeneratorLifecycleHostProtocol(Protocol):
         action_desc: str,
         context: Context | None = None,
         level: str = NOTIFY_LEVEL_DEBUG,
+        tag: str | None = None,
     ) -> Context: ...
 
     async def async_evaluate(self) -> None: ...
@@ -85,29 +86,45 @@ class GeneratorLifecycleManager:
         delta = self._coord.cooldown_until - now
         return max(1, int((delta.total_seconds() + 59) // 60))
 
-    def _start_cooldown(self, now: datetime | None = None) -> None:
-        """Start heat dissipation phase (power-monitored primary + timer fallback)."""
+    def _cancel_cooldown_timer_only(self) -> None:
+        """Cancel running shutdown timer without exiting cooldown phase."""
+        if self._coord._unsub_cooldown_timer:
+            self._coord._unsub_cooldown_timer()
+            self._coord._unsub_cooldown_timer = None
+        self._coord.cooldown_until = None
+
+    def _arm_cooldown_timer(self, now: datetime) -> None:
+        """Arm the shutdown timer for cooldown_minutes from now."""
+        self._cancel_cooldown_timer_only()
+        if self._coord.cooldown_minutes <= 0:
+            return
+        self._coord.cooldown_until = now + timedelta(
+            minutes=self._coord.cooldown_minutes
+        )
+
+        @callback
+        def _on_cooldown_timer_expired(_now: datetime) -> None:
+            self._coord._unsub_cooldown_timer = None
+            self._coord.hass.async_create_task(self._coord.async_evaluate())
+
+        self._coord._unsub_cooldown_timer = async_call_later(
+            self._coord.hass,
+            self._coord.cooldown_minutes * 60,
+            _on_cooldown_timer_expired,
+        )
+
+    def _start_cooldown(
+        self, now: datetime | None = None, wait_for_watt_drop: bool = False
+    ) -> None:
+        """Start heat dissipation phase (wait < threshold first when Watt sensor active, else start timer)."""
         self.cancel_cooldown()
         current_now = now or dt_util.utcnow()
         self._coord.in_cooldown = True
         self._coord.cooldown_started_at = current_now
         self._coord._cooldown_fallback_warned = False
 
-        if self._coord.cooldown_minutes > 0:
-            self._coord.cooldown_until = current_now + timedelta(
-                minutes=self._coord.cooldown_minutes
-            )
-
-            @callback
-            def _on_cooldown_timer_expired(_now: datetime) -> None:
-                self._coord._unsub_cooldown_timer = None
-                self._coord.hass.async_create_task(self._coord.async_evaluate())
-
-            self._coord._unsub_cooldown_timer = async_call_later(
-                self._coord.hass,
-                self._coord.cooldown_minutes * 60,
-                _on_cooldown_timer_expired,
-            )
+        if not wait_for_watt_drop:
+            self._arm_cooldown_timer(current_now)
 
         grace = max(5, self._coord.power_grace_seconds)
 
@@ -119,6 +136,36 @@ class GeneratorLifecycleManager:
         self._coord._unsub_grace_timer = async_call_later(
             self._coord.hass, grace, _on_grace_expired
         )
+
+    def restore_cooldown_state(
+        self,
+        started_at: datetime,
+        cooldown_until: datetime | None,
+        cooldown_zone_id: str | None,
+    ) -> None:
+        """Restore an interrupted heat dissipation cycle after reload/restart."""
+        now = dt_util.utcnow()
+        if cooldown_until is not None and now >= cooldown_until:
+            return
+        if cooldown_until is None and (now - started_at) > timedelta(hours=6):
+            return
+        self.cancel_cooldown()
+        self._coord.in_cooldown = True
+        self._coord.cooldown_started_at = started_at
+        if cooldown_zone_id and cooldown_zone_id in self._coord.zones:
+            self._coord.cooldown_zone_id = cooldown_zone_id
+        if cooldown_until is not None:
+            remaining_sec = max(1.0, (cooldown_until - now).total_seconds())
+            self._coord.cooldown_until = cooldown_until
+
+            @callback
+            def _on_restored_timer_expired(_now: datetime) -> None:
+                self._coord._unsub_cooldown_timer = None
+                self._coord.hass.async_create_task(self._coord.async_evaluate())
+
+            self._coord._unsub_cooldown_timer = async_call_later(
+                self._coord.hass, remaining_sec, _on_restored_timer_expired
+            )
 
     def cancel_cooldown(self) -> None:
         """Cancel active cooldown phase and timers."""
@@ -150,7 +197,8 @@ class GeneratorLifecycleManager:
 
         if self._coord._was_heating:
             self._coord._was_heating = False
-            self._start_cooldown(now)
+            wait_for_watt_drop = use_watt_for_cooldown and power_sensor_available
+            self._start_cooldown(now, wait_for_watt_drop=wait_for_watt_drop)
             cooldown_zone_name = (
                 self._coord.get_zone_name(self._coord.cooldown_zone_id) or ""
             )
@@ -179,7 +227,7 @@ class GeneratorLifecycleManager:
     async def _async_check_power_cooldown(
         self, now: datetime, trigger_ctx: Context | None
     ) -> str | None:
-        """Evaluate Watt-driven cooldown completion based on generator lifecycle."""
+        """Wait for Watt < threshold, reset timer if Watts rise again, and close after cooldown_minutes."""
         in_initial_grace = (
             self._coord.cooldown_started_at is not None
             and (now - self._coord.cooldown_started_at).total_seconds()
@@ -190,6 +238,15 @@ class GeneratorLifecycleManager:
             and self._coord.current_power_watt >= self._coord.power_threshold_watt
         )
         if above_threshold or in_initial_grace:
+            self._cancel_cooldown_timer_only()
+            self._coord._cooldown_fallback_warned = False
+            return "power"
+
+        if self._coord.cooldown_until is None and self._coord.cooldown_minutes > 0:
+            self._arm_cooldown_timer(now)
+            return "power"
+
+        if self._coord.cooldown_until is not None and now < self._coord.cooldown_until:
             return "power"
 
         self.cancel_cooldown()
@@ -197,7 +254,7 @@ class GeneratorLifecycleManager:
             entity_id=self._coord.heater_entity,
             action_desc=(
                 f"-> spento, fine smaltimento calore ({fmt_temp(self._coord.current_power_watt)}W "
-                f"< {fmt_temp(self._coord.power_threshold_watt)}W)"
+                f"< {fmt_temp(self._coord.power_threshold_watt)}W per {self._coord.cooldown_minutes} min)"
             ),
             context=trigger_ctx,
             level=NOTIFY_LEVEL_INFO,
@@ -226,8 +283,12 @@ class GeneratorLifecycleManager:
                 ),
                 context=trigger_ctx,
                 level=NOTIFY_LEVEL_WARNING,
+                tag="szh-cooldown-fallback",
             )
             self._coord.mark_alert_sent("cooldown_fallback", now)
+
+        if self._coord.cooldown_until is None and self._coord.cooldown_minutes > 0:
+            self._arm_cooldown_timer(now)
 
         if self._coord.cooldown_until is not None and now < self._coord.cooldown_until:
             return "timer"
@@ -286,6 +347,7 @@ class GeneratorLifecycleManager:
                 ),
                 context=trigger_ctx,
                 level=NOTIFY_LEVEL_WARNING,
+                tag="szh-manual-safety",
             )
             self._coord.mark_alert_sent("manual_safety", now)
         elif (

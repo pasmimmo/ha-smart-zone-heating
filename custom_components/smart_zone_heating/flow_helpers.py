@@ -19,6 +19,7 @@ from .const import (
     CONF_HEATER_ENTITY,
     CONF_HOT_TOLERANCE,
     CONF_LOOKAHEAD_ENABLED,
+    CONF_MANUAL_OVERRIDE_MINUTES,
     CONF_MANUAL_SAFETY_ENABLED,
     CONF_MANUAL_SAFETY_ZONE_ID,
     CONF_NOTIFY_ERROR_REPEAT_MINUTES,
@@ -52,6 +53,7 @@ from .const import (
     DEFAULT_COOLDOWN_MINUTES,
     DEFAULT_HOT_TOLERANCE,
     DEFAULT_LOOKAHEAD_ENABLED,
+    DEFAULT_MANUAL_OVERRIDE_MINUTES,
     DEFAULT_NOTIFY_ERROR_REPEAT_MINUTES,
     DEFAULT_NOTIFY_LEVEL,
     DEFAULT_NOTIFY_REPEAT_ENABLED,
@@ -203,6 +205,7 @@ def remove_zone_entities(
         ("climate", f"{entry_id}_{zone_id}_climate"),
         ("sensor", f"{entry_id}_{zone_id}_diag_temp"),
         ("sensor", f"{entry_id}_{zone_id}_diag_valve"),
+        ("sensor", f"{entry_id}_{zone_id}_override_remaining"),
         ("binary_sensor", f"{entry_id}_{zone_id}_window_group"),
     )
     for domain, unique_id in targets:
@@ -452,6 +455,22 @@ def build_system_settings_schema(data: Mapping[str, Any]) -> vol.Schema:
                 CONF_LOOKAHEAD_ENABLED,
                 default=bool(data.get(CONF_LOOKAHEAD_ENABLED, DEFAULT_LOOKAHEAD_ENABLED)),
             ): selector.BooleanSelector(),
+            vol.Required(
+                CONF_MANUAL_OVERRIDE_MINUTES,
+                default=int(
+                    data.get(
+                        CONF_MANUAL_OVERRIDE_MINUTES, DEFAULT_MANUAL_OVERRIDE_MINUTES
+                    )
+                ),
+            ): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=0,
+                    max=720,
+                    step=15,
+                    unit_of_measurement="min",
+                    mode=selector.NumberSelectorMode.BOX,
+                )
+            ),
         }
     )
 

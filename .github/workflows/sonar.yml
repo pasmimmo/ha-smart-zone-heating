@@ -34,7 +34,7 @@ jobs:
       - name: Install test and coverage dependencies
         run: |
           uv venv "${{ runner.temp }}/szh-venv" --python 3.14.10
-          uv pip install --python "${{ runner.temp }}/szh-venv/bin/python" --prerelease=allow "pytest-homeassistant==2026.12.2" "pytest-cov>=6.0.0"
+          uv pip install --python "${{ runner.temp }}/szh-venv/bin/python" --prerelease=allow "pytest-homeassistant==2026.12.2" "habluetooth==9.0.0" "pytest-cov>=6.0.0"
 
       - name: Run tests with coverage report
         run: |

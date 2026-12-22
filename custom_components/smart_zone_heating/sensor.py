@@ -20,6 +20,8 @@ from homeassistant.const import (
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.restore_state import RestoreEntity
+from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN, GeneratorPhase
 from .coordinator import SmartZoneConfigEntry, SmartZoneHeatingCoordinator
@@ -59,6 +61,12 @@ async def async_setup_entry(
     for zone_id in coordinator.zones:
         entities.append(ZoneTempDiagnosticSensor(coordinator, zone_id))
         entities.append(ZoneValveDiagnosticSensor(coordinator, zone_id))
+        if coordinator.manual_override_minutes > 0:
+            entities.append(ZoneOverrideRemainingSensor(coordinator, zone_id))
+        elif old_ovr := ent_reg.async_get_entity_id(
+            "sensor", DOMAIN, f"{entry.entry_id}_{zone_id}_override_remaining"
+        ):
+            ent_reg.async_remove(old_ovr)
 
     async_add_entities(entities)
 
@@ -120,8 +128,23 @@ class CooldownRemainingSensor(_BaseDiagnosticSensor):
     def native_value(self) -> int:
         return self.coordinator.cooldown_remaining_minutes
 
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {
+            "in_cooldown": self.coordinator.in_cooldown,
+            "waiting_for_below_threshold": (
+                self.coordinator.in_cooldown and self.coordinator.cooldown_until is None
+            ),
+            "cooldown_until": (
+                self.coordinator.cooldown_until.isoformat()
+                if self.coordinator.cooldown_until is not None
+                else None
+            ),
+            "configured_minutes": self.coordinator.cooldown_minutes,
+        }
 
-class HeaterDiagnosticSensor(_BaseDiagnosticSensor):
+
+class HeaterDiagnosticSensor(_BaseDiagnosticSensor, RestoreEntity):
     """Diagnostic sensor showing live state and estimated lifecycle of the Heat Generator."""
 
     _attr_translation_key = "heater_state"
@@ -133,6 +156,35 @@ class HeaterDiagnosticSensor(_BaseDiagnosticSensor):
     def __init__(self, coordinator: SmartZoneHeatingCoordinator) -> None:
         super().__init__(coordinator)
         self._attr_unique_id = f"{coordinator.entry.entry_id}_diag_heater_state"
+
+    async def async_added_to_hass(self) -> None:
+        """Restore active cooldown state across Home Assistant reloads/restarts."""
+        await super().async_added_to_hass()
+        if (
+            self.coordinator.in_cooldown
+            or not self.coordinator.cooldown_enabled
+            or self.coordinator.is_heater_on
+        ):
+            return
+        last_state = await self.async_get_last_state()
+        if last_state is not None:
+            self._restore_cooldown_from_state(last_state.attributes)
+
+    def _restore_cooldown_from_state(self, attrs: dict[str, Any]) -> None:
+        """Parse persisted cooldown timestamps and re-arm active dissipation."""
+        if not bool(attrs.get("in_cooldown", False)):
+            return
+        started_raw = attrs.get("cooldown_started_at")
+        started_at = dt_util.parse_datetime(str(started_raw)) if started_raw else None
+        if started_at is None:
+            return
+        until_raw = attrs.get("cooldown_until")
+        until_at = dt_util.parse_datetime(str(until_raw)) if until_raw else None
+        self.coordinator.lifecycle.restore_cooldown_state(
+            dt_util.as_utc(started_at),
+            dt_util.as_utc(until_at) if until_at is not None else None,
+            attrs.get("cooldown_zone_id"),
+        )
 
     @property
     def icon(self) -> str:
@@ -166,6 +218,18 @@ class HeaterDiagnosticSensor(_BaseDiagnosticSensor):
             "switch_state": switch_state,
             "generator_phase": self.coordinator.generator_phase.value,
             "ciclo_vita_stimato": self.coordinator.generator_phase_label,
+            "in_cooldown": self.coordinator.in_cooldown,
+            "cooldown_started_at": (
+                self.coordinator.cooldown_started_at.isoformat()
+                if self.coordinator.cooldown_started_at is not None
+                else None
+            ),
+            "cooldown_until": (
+                self.coordinator.cooldown_until.isoformat()
+                if self.coordinator.cooldown_until is not None
+                else None
+            ),
+            "cooldown_zone_id": self.coordinator.cooldown_zone_id,
         }
 
 
@@ -254,4 +318,37 @@ class ZoneValveDiagnosticSensor(SmartZoneEntity, _BaseDiagnosticSensor):
             "source_entity": self.zone.valve_entity,
             "requesting_heat": self.zone.requesting_heat,
             "forced_open_reason": self.zone.forced_open_reason,
+        }
+
+
+class ZoneOverrideRemainingSensor(SmartZoneEntity, _BaseDiagnosticSensor):
+    """Diagnostic counter showing remaining minutes for a timed temporary setpoint."""
+
+    _attr_translation_key = "zone_override_remaining"
+    _attr_icon = "mdi:timer-edit-outline"
+    _attr_native_unit_of_measurement = UnitOfTime.MINUTES
+
+    def __init__(self, coordinator: SmartZoneHeatingCoordinator, zone_id: str) -> None:
+        super().__init__(coordinator, zone_id)
+        self._attr_unique_id = (
+            f"{coordinator.entry.entry_id}_{zone_id}_override_remaining"
+        )
+        self._attr_translation_placeholders = {"zone_name": self.zone.name}
+
+    @property
+    def native_value(self) -> int:
+        return self.zone.manual_override_remaining_minutes
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        active = self.zone.manual_override_remaining_minutes > 0
+        return {
+            "active": active,
+            "until": (
+                self.zone.manual_override_until.isoformat()
+                if self.zone.manual_override_until is not None
+                else None
+            ),
+            "target_temp": self.zone.target_temp if active else None,
+            "configured_minutes": self.coordinator.manual_override_minutes,
         }

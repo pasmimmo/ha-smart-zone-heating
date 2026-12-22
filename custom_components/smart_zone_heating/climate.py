@@ -97,8 +97,34 @@ class SmartZoneThermostat(SmartZoneEntity, ClimateEntity, RestoreEntity):
             self._try_restore_float_attr(
                 last_state.attributes.get(ATTR_TEMPERATURE), "target_temp"
             )
+            self._restore_override_timing(last_state.attributes)
         elif canonical in (*self.coordinator.preset_ids, PRESET_AWAY):
             self.zone.apply_preset(canonical)
+
+    def _restore_override_timing(self, attrs: dict[str, Any]) -> None:
+        """Restore manual override timer and fallback preset across restarts."""
+        restore_raw = attrs.get("manual_override_restore_preset")
+        restore_key = self.coordinator.resolve_preset_key(restore_raw)
+        if restore_key and restore_key != PRESET_NONE:
+            self.zone.manual_override_restore_preset = restore_key
+
+        if self.coordinator.manual_override_minutes <= 0:
+            self.zone.manual_override_until = None
+            return
+
+        until_raw = attrs.get("manual_override_until")
+        if until_raw is None:
+            self.coordinator.start_manual_override(self.zone)
+            return
+
+        parsed_until = dt_util.parse_datetime(str(until_raw))
+        if parsed_until is None:
+            self.coordinator.start_manual_override(self.zone)
+            return
+
+        self.zone.manual_override_until = dt_util.as_utc(parsed_until)
+        if dt_util.utcnow() < self.zone.manual_override_until:
+            self.coordinator.schedule_manual_override_timer(self.zone)
 
     def _try_restore_float_attr(self, raw_val: Any, attr_name: str) -> None:
         """Safely parse and assign a float attribute on self.zone."""
@@ -169,15 +195,28 @@ class SmartZoneThermostat(SmartZoneEntity, ClimateEntity, RestoreEntity):
                 for eid in self.zone.open_window_entities
             ],
             "window_timer_remaining_minutes": self.zone.window_timer_remaining_minutes,
+            "manual_override_until": (
+                self.zone.manual_override_until.isoformat()
+                if self.zone.manual_override_until is not None
+                else None
+            ),
+            "manual_override_remaining_minutes": (
+                self.zone.manual_override_remaining_minutes
+            ),
+            "manual_override_restore_preset": self.zone.manual_override_restore_preset,
         }
 
     async def async_set_temperature(self, **kwargs: Any) -> None:
         """Set a temporary target temperature (switching preset to 'none') without altering fixed presets."""
         if (temp := kwargs.get(ATTR_TEMPERATURE)) is not None:
             old_temp = self.zone.target_temp
+            prev_preset = self.zone.preset_mode
             new_temp = float(temp)
             self.zone.target_temp = new_temp
             self.zone.preset_mode = PRESET_NONE
+            self.coordinator.start_manual_override(
+                self.zone, previous_preset=prev_preset
+            )
             self.coordinator._last_trigger_context = self._context
             self.async_write_ha_state()
             await self.coordinator.async_record_action(
@@ -196,8 +235,16 @@ class SmartZoneThermostat(SmartZoneEntity, ClimateEntity, RestoreEntity):
         canonical = self.coordinator.resolve_preset_key(preset_mode)
         if canonical is None:
             return
-        old_label = self.coordinator.get_preset_label(self.zone.preset_mode)
-        self.zone.apply_preset(canonical)
+        prev_preset = self.zone.preset_mode
+        old_label = self.coordinator.get_preset_label(prev_preset)
+        if canonical == PRESET_NONE:
+            self.zone.apply_preset(PRESET_NONE)
+            self.coordinator.start_manual_override(
+                self.zone, previous_preset=prev_preset
+            )
+        else:
+            self.coordinator.cancel_manual_override(self.zone)
+            self.zone.apply_preset(canonical)
         new_label = self.coordinator.get_preset_label(canonical)
         self.coordinator._last_trigger_context = self._context
         self.async_write_ha_state()
@@ -241,6 +288,7 @@ class SmartZoneThermostat(SmartZoneEntity, ClimateEntity, RestoreEntity):
             return
 
         if hvac_mode == HVACMode.OFF:
+            self.coordinator.cancel_manual_override(self.zone)
             self.coordinator._cancel_window_timer(self.zone)
             self.coordinator.clear_alert(f"window:{self.zone.zone_id}")
             self.zone.window_paused_hvac = False

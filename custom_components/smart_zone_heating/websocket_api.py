@@ -80,16 +80,25 @@ def _serialize_zone_schedule(
         "window_paused_hvac": zone.window_paused_hvac,
         "schedule_paused_hvac": zone.schedule_paused_hvac,
         "window_timer_minutes_left": window_timer_mins,
+        "manual_override_remaining_minutes": zone.manual_override_remaining_minutes,
+        "manual_override_until": (
+            zone.manual_override_until.isoformat()
+            if zone.manual_override_until is not None
+            else None
+        ),
     }
 
 
 def _collect_tracked_entity_ids(
-    coordinator: Any, entity_ids: dict[str, str | None]
+    coordinator: Any,
+    entity_ids: dict[str, str | None],
+    zone_counter_ids: list[str],
 ) -> list[str]:
     """Collect deduplicated entity IDs monitored by the frontend panel for live updates."""
     tracked: set[str] = {
         eid for eid in entity_ids.values() if eid
     }
+    tracked.update(zone_counter_ids)
     if coordinator.heater_entity:
         tracked.add(coordinator.heater_entity)
     if coordinator.use_power_sensor and coordinator.power_sensor:
@@ -123,10 +132,22 @@ def _serialize_entry_schedule(
         "system_state": ent_reg.async_get_entity_id(
             "sensor", DOMAIN, f"{entry_id}_system_state"
         ),
+        "cooldown_remaining": ent_reg.async_get_entity_id(
+            "sensor", DOMAIN, f"{entry_id}_cooldown_remaining"
+        ),
         "problem": ent_reg.async_get_entity_id(
             "binary_sensor", DOMAIN, f"{entry_id}_problem"
         ),
     }
+    zone_counter_ids = [
+        eid
+        for z_id in coordinator.zones
+        if (
+            eid := ent_reg.async_get_entity_id(
+                "sensor", DOMAIN, f"{entry_id}_{z_id}_override_remaining"
+            )
+        )
+    ]
     presets: list[dict[str, Any]] = []
     for idx, preset in enumerate(coordinator.presets):
         bg_color, text_color = PRESET_COLOR_PALETTE[idx % len(PRESET_COLOR_PALETTE)]
@@ -153,9 +174,13 @@ def _serialize_entry_schedule(
         "schedule_enabled": coordinator.schedule_enabled,
         "global_away_mode": coordinator.global_away_mode,
         "lookahead_enabled": coordinator.lookahead_enabled,
+        "manual_override_minutes": coordinator.manual_override_minutes,
         "use_power_sensor": coordinator.use_power_sensor,
         "current_power_watt": coordinator.current_power_watt,
         "in_cooldown": coordinator.in_cooldown,
+        "cooldown_waiting_for_watt": (
+            coordinator.in_cooldown and coordinator.cooldown_until is None
+        ),
         "cooldown_remaining_minutes": coordinator.cooldown_remaining_minutes,
         "problem_detected": coordinator.problem_detected,
         "unavailable_labels": [
@@ -163,7 +188,9 @@ def _serialize_entry_schedule(
             for eid in coordinator.unavailable_entities
         ],
         "entity_ids": entity_ids,
-        "tracked_entity_ids": _collect_tracked_entity_ids(coordinator, entity_ids),
+        "tracked_entity_ids": _collect_tracked_entity_ids(
+            coordinator, entity_ids, zone_counter_ids
+        ),
         "current_weekday": day_key,
         "current_slot_index": slot_idx,
         "temp_away": coordinator.temp_away,

@@ -116,7 +116,7 @@ stateDiagram-v2
     STARTING --> COOLDOWN: Richiesta annullata in avvio
     RUNNING --> OFF: Tutte le zone soddisfatte con smaltimento disattivo
 
-    COOLDOWN --> OFF: Watt < soglia dopo stabilizzazione o scadenza timer
+    COOLDOWN --> OFF: "Consumi < soglia per intero timer (o scaduto timer senza sensore Watt)"
     COOLDOWN --> RUNNING: Nuova richiesta calore
 ```
 
@@ -144,12 +144,13 @@ sequenceDiagram
     SZH->>Gen: turn_off Generatore Comune
     SZH->>Valvole: Mantieni / apri Valvola Smaltimento
     SZH->>Notif: Avvio smaltimento calore (INFO)
-    alt Consumo Watt < Soglia dopo attesa stabilizzazione
-        Gen-->>SZH: Spegnimento completato
-    else Sensore Watt assente o timer paracadute scaduto
-        SZH->>SZH: Timer fallback scaduto
+    alt Con sensore Watt configurato
+        Gen-->>SZH: Attende consumo < Soglia (dopo attesa stabilizzazione)
+        SZH->>SZH: Avvia countdown cooldown_minutes (azzera se risale >= Soglia)
+    else Senza sensore Watt o sensore offline
+        SZH->>SZH: Avvia subito countdown cooldown_minutes allo spegnimento
     end
-    SZH->>Valvole: turn_off Valvola Smaltimento
+    SZH->>Valvole: turn_off Valvola Smaltimento (allo scadere)
     SZH->>Notif: Fine smaltimento calore (INFO)
 ```
 
@@ -195,8 +196,10 @@ Questa sezione descrive nel dettaglio ogni funzionalità dell'integrazione e il 
     * La zona **richiede calore** quando $T_{\text{attuale}} \le T_{\text{target}} - \text{Tolleranza Freddo}$ (o strettamente $< T_{\text{target}}$ se entrambe le tolleranze sono `0.0 °C`, evitando oscillazioni continue sul punto esatto).
     * La zona **smette di richiedere calore** quando $T_{\text{attuale}} \ge T_{\text{target}} + \text{Tolleranza Caldo}$.
   * **Preset globali dinamici (`1..10`) e `Fuori Casa`:** ogni preset (es. *Comfort 20.5 °C*, *Eco 19.0 °C*, *Notte 18.0 °C*) definisce un nome e una temperatura target fissa condivisa da tutte le zone. Creandone fino a 10, puoi differenziare liberamente gli scenari assegnandoli alle diverse stanze nel calendario settimanale.
-  * **Override temporaneo (`Nessuno` / `none`):** alzando o abbassando manualmente i gradi dal cursore del termostato, il target viene aggiornato momentaneamente e il preset passa a **`Nessuno`**. Al cambio verso un blocco orario differente (o selezionando un preset manualmente, o attivando *Fuori Casa*), la zona riprende regolarmente la temperatura programmata.
-* **Dove si configura:** tolleranze, `Fuori Casa` globale e creazione/modifica/rimozione dei preset in **[Sezione 1 — Impostazioni Generali e Preset Globali](#1-impostazioni-generali-e-preset-globali)**.
+  * **Override temporaneo (`Nessuno` / `none`) con scadenza configurabile:** alzando o abbassando manualmente i gradi dal cursore del termostato, il target viene aggiornato momentaneamente e il preset passa a **`Nessuno`**:
+    * **Con durata impostata (`manual_override_minutes > 0`, default `180 min` / 3 ore):** la modifica manuale resta attiva **per tutta la durata impostata** (anche attraversando eventuali cambi fascia oraria nel frattempo), poi ripristina automaticamente il preset previsto in quel momento dalla programmazione oraria (oppure il preset precedente se la programmazione è disattivata) e registra una voce `Info`. Il tempo residuo è consultabile nel sensore diagnostico **`[SZH] Timer Modifica Manuale <Zona>`** e nella scheda **Panoramica**.
+    * **Con durata a `0`:** l'override termina al primo cambio verso un blocco orario differente (o selezionando un preset manualmente / attivando *Fuori Casa* / spegnendo il termostato).
+* **Dove si configura:** tolleranze, `Fuori Casa` globale, durata modifica manuale (`manual_override_minutes`) e creazione/modifica/rimozione dei preset in **[Sezione 1 — Impostazioni Generali e Preset Globali](#1-impostazioni-generali-e-preset-globali)**.
 
 ---
 
@@ -209,7 +212,7 @@ Questa sezione descrive nel dettaglio ogni funzionalità dell'integrazione e il 
     * **Panoramica (`Overview`):** mostra stato del generatore, potenza in Watt, timer smaltimento residuo, eventuali alert sensori, selettori rapidi (*Attiva Termostati*, *Fuori Casa*, *Programmazione Oraria*) e card interattive per ogni zona (`+/- 0.5 °C`, preset rapidi, `HEAT/OFF`, stato valvola e finestre).
     * **Programmazione (`Schedule`):** griglia interattiva **Ore × Giorni** (`7 giorni × 48 blocchi da 30 min`) per piano. Permette di disegnare con il mouse assegnando qualsiasi **`Preset globale (1..10)`**, **`Fuori Casa`** o **`Spento`**, usare scorciatoie Feriali/Weekend, copiare la settimana da un piano all'altro o ripristinare i predefiniti.
   * **Blocchi `Spento` (`Off`):** portano temporaneamente in pausa la zona per quell'intervallo e la riattivano in `HEAT` al rientro in un preset attivo (a meno che l'utente non abbia impostato `OFF` manualmente). Rimuovendo un preset globale in uso, le relative caselle vengono impostate automaticamente su `Spento`.
-  * **Continuità override manuale:** se nella griglia due o più celle consecutive da `30 min` usano lo stesso preset (es. `Comfort` dalle `08:00` alle `12:00`), un eventuale override temporaneo impostato alle `09:00` resta valido finché il blocco non cambia preset.
+  * **Continuità override manuale con timer `0`:** se la durata override manuale è impostata a `0` e due o più celle consecutive da `30 min` usano lo stesso preset (es. `Comfort` dalle `08:00` alle `12:00`), la modifica temporanea resta valida finché il blocco non cambia preset. Con durata attiva (default `180 min`), l'override dura invece sempre per i minuti impostati.
   * Tutte le modifiche nella griglia si salvano istantaneamente via WebSocket senza ricaricare l'integrazione ed è disponibile anche la Lovelace card auto-registrata **`custom:szh-schedule-card`** *(con modalità opzionale `view: overview`)*.
 * **Dove si configura:** l'abilitazione globale si trova nei **Controlli** (`[SZH] Programmazione Oraria`) e nel pannello laterale; l'abilitazione per singolo piano è in **[Sezione 2](#2-zone-piani-e-finestre)** del menu Ingranaggio.
 
@@ -258,9 +261,10 @@ flowchart TD
 * **A cosa serve:** protegge l'impianto idraulico modellando lo stato reale della stufa o caldaia tramite assorbimento elettrico in Watt e timer di sicurezza.
 * **Come funziona:**
   * **Fasi stimate (`[SZH] Generatore`):** l'integrazione traccia lo stato operativo lungo le fasi **`Spento` (`OFF`)**, **`In avvio` (`STARTING`)**, **`In funzione` (`RUNNING`)**, **`Smaltimento calore` (`STOPPING_COOLDOWN`)** e **`Acceso manualmente` (`MANUAL_OVERRIDE`)**.
-  * **Smaltimento calore post-spegnimento:** quando l'ultima zona attiva raggiunge la temperatura target, l'integrazione spegne subito lo switch del generatore e mantiene aperta la **Valvola di smaltimento calore** designata:
-    * **Controllo via Watt (primario):** attende i secondi di stabilizzazione (`power_grace_seconds`, default `15 s`) e chiude la valvola non appena il consumo elettrico scende stabilmente sotto la soglia impostata (`power_threshold_watt`, default `10 W`).
-    * **Timer paracadute / fallback:** se il sensore Watt non è configurato (o diventa `unavailable` durante lo smaltimento), la valvola rimane aperta per la durata di **`cooldown_minutes`** (default `60 min`, consultabile in `[SZH] Timer Smaltimento`) e poi si chiude in sicurezza.
+  * **Smaltimento calore post-spegnimento (`cooldown_minutes`, default `60 min`):** quando l'ultima zona attiva raggiunge la temperatura target, l'integrazione spegne subito lo switch del generatore e mantiene aperta la **Valvola di smaltimento calore** designata secondo una regola unica guidata dal sensore Watt:
+    * **Con sensore Watt configurato:** attende la finestra iniziale di stabilizzazione (`power_grace_seconds`, default `15 s`) e mantiene aperta la valvola finché i consumi superano la soglia. Appena il consumo scende sotto `power_threshold_watt`, **parte il countdown di `cooldown_minutes`** (`[SZH] Timer Smaltimento`): se prima dello scadere la stufa esegue una soffiatura/pulizia finale riportando i Watt sopra soglia, **il timer si azzera** restando in smaltimento (evitando falsi allarmi di accensione manuale e doppie manovre sulla valvola) e ripartirà a consumo rientrato sotto soglia. Allo scadere completo del timer chiude la valvola di sicurezza.
+    * **Senza sensore Watt (o se il sensore diventa `unavailable`):** il countdown **`cooldown_minutes`** parte subito allo spegnimento del generatore (o al momento della perdita del sensore con avviso `Warning`) e chiude la valvola allo scadere.
+    * **Continuità al riavvio / ricaricamento HA:** lo stato dello smaltimento attivo (`in_cooldown` e timestamp) viene ripristinato automaticamente tramite `[SZH] Generatore` (`RestoreEntity`) così un reload durante il raffreddamento non innesca falsi allarmi.
   * **Sicurezza accensione manuale:** se il generatore viene avviato dal pannello fisico mentre i termostati sono a riposo e il consumo supera la soglia in Watt, l'integrazione passa in **`MANUAL_OVERRIDE`**, apre automaticamente la **valvola di sicurezza dedicata** (che può coincidere o differire da quella di smaltimento) ed emette un **`Warning`**, richiudendo la valvola al rientro del consumo.
 * **Dove si configura:** switch del generatore e parametri del sensore Watt in **[Sezione 3 — Generatore di Calore e Sensore Watt](#3-generatore-di-calore-e-sensore-watt)**; abilitazioni e valvole di smaltimento/sicurezza in **[Sezione 4 — Sicurezza Idraulica e Protezione Switch](#4-sicurezza-idraulica-e-protezione-switch)**.
 
@@ -271,6 +275,7 @@ flowchart TD
 * **A cosa serve:** evita falsi allarmi al riavvio di Home Assistant e mette in sicurezza l'impianto se un sensore di temperatura o una valvola smette di rispondere.
 * **Come funziona:**
   * Dopo l'avvio di Home Assistant rispetta una breve finestra di assestamento iniziale affinché dispositivi Wi-Fi/Zigbee completino il caricamento.
+  * I brevi cali momentanei di un sensore temperatura ambiente (`unavailable` inferiore a **5 secondi**) mantengono provvisoriamente l'ultima lettura valida evitando falsi micro-spegnimenti del generatore.
   * Se un sensore o attuatore critico resta `unavailable` o `unknown` oltre **5 secondi**:
     * La zona coinvolta sospende la richiesta di calore; se tutte le valvole richieste risultano indisponibili, l'accensione del generatore comune viene bloccata.
     * Il sensore binario **`[SZH] Problema Sensori`** passa a **`Problema`** elencando le entità interessate.
@@ -290,6 +295,15 @@ flowchart TD
     * **`Info` (`ℹ️`):** accensioni/spegnimenti operativi di generatore e valvole, cambi modalità o preset, gestione anticipata, chiusura finestre.
     * **`Debug` (`🔧`):** ogni evento diagnostico di dettaglio e interventi di ripristino del Controllo Esclusivo.
   * **Ripetizione automatica promemoria:** opzionalmente re-invia a intervalli configurabili le notifiche di **`Error`** (default `10 min`) e **`Warning`** (default `30 min`) finché la condizione critica non viene risolta (impostare `0` per disabilitare la singola categoria).
+  * **Canali automatici Companion App (`notify.mobile_app_*`):** quando il servizio selezionato è un dispositivo mobile, l'integrazione rileva automaticamente la piattaforma (Android / iOS) e applica canali, priorità e raggruppamenti dedicati (`group: smart-zone-heating`) senza interferire con servizi diversi come `persistent_notification`:
+    | Evento / Livello | Android (`channel` / `importance`) | iOS (`interruption-level`) | Tag aggiornamento |
+    | :--- | :--- | :--- | :--- |
+    | **1ª notifica `Error` (`🚨`)** | `SZH Error` · `importance: high` · `priority: high` · `ttl: 0` | `time-sensitive` *(supera Focus/DND standard)* | `szh-error` |
+    | **Promemoria `Error` (`🚨`)** | `SZH Info` · `importance: default` | `active` *(comportamento default)* | `szh-error-reminder` |
+    | **`Recovery` (`✅`)** | `SZH Info` · `importance: default` | `active` *(comportamento default)* | `szh-recovery` |
+    | **`Warning` (`⚠️`)** | `SZH Warning` · `importance: default` | `active` *(comportamento default)* | Per evento (`szh-window-*`, ecc.) |
+    | **`Info` (`ℹ️`)** | `SZH Info` · `importance: default` | `active` *(comportamento default)* | — |
+    | **`Debug` (`🔧`)** | `SZH Debug` · `importance: min` *(sempre silenzioso)* | `passive` *(sempre silenzioso)* | — |
 * **Dove si configura:** in **[Sezione 5 — Notifiche e Promemoria](#5-notifiche-e-promemoria)** del menu Ingranaggio (oppure al Passo 4 del Wizard).
 
 ```text
@@ -358,11 +372,12 @@ Aprendo **Impostazioni → Dispositivi e servizi → Smart Zone Heating**, la pa
 | :--- | :--- | :--- |
 | **`[SZH] Stato Sistema`** | `sensor` | Stato sintetico corrente (*Inattivo*, *Riscaldamento: ...*, *Smaltimento: ...*, *Accensione manuale: ...*, *Problema: ...*). |
 | **`[SZH] Problema Sensori`** | `binary_sensor` | `OK` se tutto risponde correttamente; `Problema` in caso di entità non disponibili (elencate negli attributi). |
-| **`[SZH] Timer Smaltimento`** | `sensor` | Minuti residui del timer di smaltimento *(visibile quando lo smaltimento calore è abilitato)*. |
+| **`[SZH] Timer Smaltimento`** | `sensor` | Minuti residui del timer di chiusura valvola *(parte sotto soglia Watt se il sensore consumi è attivo, altrimenti allo spegnimento; visibile se smaltimento abilitato)*. |
 | **`[SZH] Generatore`** | `sensor` | Fase operativa live (`Spento`, `In avvio`, `In funzione`, `Smaltimento calore`, `Acceso manualmente`, `ON`, `Indisponibile`). |
 | **`[SZH] Consumo Generatore`** | `sensor` | Potenza istantanea in **`W`** *(visibile quando il monitoraggio via Watt è attivo)*. |
 | **`[SZH] Temperatura <Zona>`** | `sensor` | Temperatura live in **`°C`** letta dal sensore associato al piano. |
 | **`[SZH] Valvola <Zona>`** | `sensor` | Stato valvola (`ON` / `OFF` / `Indisponibile`) ed eventuale motivo di apertura forzata negli attributi. |
+| **`[SZH] Timer Modifica Manuale <Zona>`** | `sensor` | Minuti residui della modifica manuale temporanea della temperatura su quella zona (`0` quando inattiva; *visibile con durata `> 0`*). |
 | **`[SZH] Finestre <Zona>`** | `binary_sensor` | Stato aggregato del gruppo finestre del piano (`Aperta`/`Chiusa`), con timer residuo e stato di inibizione *(visibile se configurati sensori finestra)*. |
 
 ---
@@ -379,6 +394,7 @@ La Sezione 1 apre il sottomenu dedicato alle impostazioni condivise su tutto l'i
 * **Temperatura globale Fuori Casa (°C)** (`temp_away`): temperatura condivisa da tutte le zone quando `Fuori Casa` è attivo.
 * **Tolleranza freddo / caldo (°C)** (`cold_tolerance`, `hot_tolerance`): margini termici di avvio e arresto.
 * **Abilita Gestione Anticipata (prossima ora)** (`lookahead_enabled`): attiva/disattiva la prevenzione avvii da freddo descritta in [3.5](#35-gestione-anticipata-orizzonte-1-ora).
+* **Durata modifica manuale temperatura (minuti)** (`manual_override_minutes`, default `180 min`): definisce per quanti minuti resta attiva una temperatura impostata manualmente prima di tornare alla programmazione (`0` = termina al cambio fascia).
 
 #### 1b. Gestione Preset Globali (1–10)
 Gestisci dinamicamente i preset condivisi su tutto l'impianto: seleziona un preset esistente per modificarne **nome** e **temperatura fissa**, aggiungi un nuovo preset (**`➕ Aggiungi un nuovo preset`**, fino a `10`) oppure rimuovilo (**`🗑️ Rimuovi un preset`**, mantenendone almeno `1`; le caselle calendario che lo usavano passano automaticamente a `Spento`).
@@ -396,7 +412,7 @@ Seleziona la zona da modificare oppure scegli **`➕ Aggiungi nuovo piano / zona
 * **Soglia funzionamento (W)** (`power_threshold_watt`, default `10 W`) e **Attesa stabilizzazione (s)** (`power_grace_seconds`, default `15 s`).
 
 ### 4. Sicurezza Idraulica e Protezione Switch
-* **Gestisci smaltimento calore residuo** (`cooldown_enabled`), **Valvola di smaltimento** (`cooldown_zone_id`) e **Timer chiusura / paracadute (minuti)** (`cooldown_minutes`, default `60 min`).
+* **Gestisci smaltimento calore residuo** (`cooldown_enabled`), **Valvola di smaltimento** (`cooldown_zone_id`) e **Timer chiusura valvola (minuti)** (`cooldown_minutes`, default `60 min` — parte sotto soglia Watt se il sensore potenza è attivo, altrimenti allo spegnimento del generatore).
 * **Attiva rilevamento accensione manuale** (`manual_safety_enabled`) e **Valvola sicurezza accensione manuale** (`manual_safety_zone_id`) *(richiede monitoraggio Watt attivo in Sezione 3)*.
 * **Controllo esclusivo degli switch** (`exclusive_control`): occultamento switch fisici e ripristino modifiche non autorizzate.
 

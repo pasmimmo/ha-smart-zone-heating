@@ -48,6 +48,7 @@ from pytest_homeassistant.common import (
 from custom_components.smart_zone_heating.const import (
     CONF_COOLDOWN_ENABLED,
     CONF_EXCLUSIVE_CONTROL,
+    CONF_MANUAL_OVERRIDE_MINUTES,
     CONF_NOTIFY_ERROR_REPEAT_MINUTES,
     CONF_NOTIFY_LEVEL,
     CONF_NOTIFY_REPEAT_ENABLED,
@@ -59,6 +60,7 @@ from custom_components.smart_zone_heating.const import (
     CONF_WINDOW_SENSORS,
     CONF_ZONES,
     DOMAIN,
+    NOTIFY_LEVEL_DEBUG,
     NOTIFY_LEVEL_ERROR,
     NOTIFY_LEVEL_INFO,
     NOTIFY_LEVEL_WARNING,
@@ -236,12 +238,13 @@ async def test_global_presets_schedule_and_temp_override_reset(
     ]
     data = build_default_entry_data(
         **{
+            CONF_MANUAL_OVERRIDE_MINUTES: 0,
             CONF_PRESETS: [
                 {"preset_id": "preset_1", "name": "Mattina", "temp": 20.5},
                 {"preset_id": "preset_2", "name": "Eco", "temp": 19.0},
                 {"preset_id": "preset_3", "name": "Sera", "temp": 21.0},
                 {"preset_id": "preset_4", "name": "Notte", "temp": 18.0},
-            ]
+            ],
         }
     )
     data[CONF_ZONES][0][CONF_WEEKLY_SCHEDULE] = {d: list(day_z1) for d in WEEKDAYS}
@@ -491,11 +494,16 @@ async def test_notifications_error_recovery_warning_and_info_levels(
     assert any("✅[SZH] -" in n["title"] for n in mock_hardware.notifications)
     assert any("[OK] Status:" in n["message"] for n in mock_hardware.notifications)
 
-    # Finish cooldown so stove is idle
+    # Finish cooldown so stove is idle (grace 20s -> arms 30m countdown -> advance 31m)
     future_cool = dt_util.utcnow() + timedelta(seconds=20)
     freezer.move_to(future_cool)
     async_fire_time_changed(hass, future_cool)
     mock_hardware.set_power(0.0)
+    await coordinator.async_evaluate()
+    await hass.async_block_till_done()
+    future_cool_end = dt_util.utcnow() + timedelta(minutes=31)
+    freezer.move_to(future_cool_end)
+    async_fire_time_changed(hass, future_cool_end)
     await coordinator.async_evaluate()
     await hass.async_block_till_done()
     assert coordinator.in_cooldown is False
@@ -536,6 +544,11 @@ async def test_notifications_error_recovery_warning_and_info_levels(
     freezer.move_to(future_cool2)
     async_fire_time_changed(hass, future_cool2)
     mock_hardware.set_power(0.0)
+    await coordinator.async_evaluate()
+    await hass.async_block_till_done()
+    future_cool2_end = dt_util.utcnow() + timedelta(minutes=31)
+    freezer.move_to(future_cool2_end)
+    async_fire_time_changed(hass, future_cool2_end)
     await coordinator.async_evaluate()
     await hass.async_block_till_done()
     mock_hardware.clear_log()
@@ -583,6 +596,14 @@ async def test_repeat_notifications_for_unresolved_error_and_warning(
     await coordinator.async_evaluate()
     await hass.async_block_till_done()
     assert sum("🚨[SZH] -" in n["title"] for n in mock_hardware.notifications) == 1
+    first_err = next(n for n in mock_hardware.notifications if "🚨[SZH] -" in n["title"])
+    assert first_err["data"]["channel"] == "SZH Error"
+    assert first_err["data"]["importance"] == "high"
+    assert first_err["data"]["priority"] == "high"
+    assert first_err["data"]["ttl"] == 0
+    assert first_err["data"]["push"] == {"interruption-level": "time-sensitive"}
+    assert first_err["data"]["tag"] == "szh-error"
+    assert first_err["data"]["group"] == "smart-zone-heating"
 
     # Advance 9 minutes -> not yet 10 min, no repeat!
     mock_hardware.clear_log()
@@ -593,7 +614,7 @@ async def test_repeat_notifications_for_unresolved_error_and_warning(
     await hass.async_block_till_done()
     assert not any("🚨[SZH] -" in n["title"] for n in mock_hardware.notifications)
 
-    # Advance 1 more minute (10 min elapsed) -> repeat ERROR fires!
+    # Advance 1 more minute (10 min elapsed) -> repeat ERROR fires with Info delivery settings!
     t10 = dt_util.utcnow() + timedelta(minutes=1)
     freezer.move_to(t10)
     async_fire_time_changed(hass, t10)
@@ -601,12 +622,24 @@ async def test_repeat_notifications_for_unresolved_error_and_warning(
     await hass.async_block_till_done()
     assert sum("🚨[SZH] -" in n["title"] for n in mock_hardware.notifications) == 1
     assert any("promemoria dispositivo ancora indisponibile" in n["message"] for n in mock_hardware.notifications)
+    repeat_err = next(n for n in mock_hardware.notifications if "🚨[SZH] -" in n["title"])
+    assert repeat_err["data"]["channel"] == "SZH Info"
+    assert repeat_err["data"]["importance"] == "default"
+    assert "priority" not in repeat_err["data"]
+    assert "ttl" not in repeat_err["data"]
+    assert repeat_err["data"]["push"] == {"interruption-level": "active"}
+    assert repeat_err["data"]["tag"] == "szh-error-reminder"
 
-    # Resolve sensor -> RECOVERY fires and future 15m advance sends NO repeat ERROR
+    # Resolve sensor -> RECOVERY fires (Info channel settings) and future 15m advance sends NO repeat ERROR
     mock_hardware.clear_log()
     mock_hardware.set_temp(TEMP_ZONE_1, 21.0)
     await hass.async_block_till_done()
     assert any("✅[SZH] -" in n["title"] for n in mock_hardware.notifications)
+    rec = next(n for n in mock_hardware.notifications if "✅[SZH] -" in n["title"])
+    assert rec["data"]["channel"] == "SZH Info"
+    assert rec["data"]["importance"] == "default"
+    assert rec["data"]["push"] == {"interruption-level": "active"}
+    assert rec["data"]["tag"] == "szh-recovery"
 
     mock_hardware.clear_log()
     t25 = dt_util.utcnow() + timedelta(minutes=15)
@@ -616,11 +649,18 @@ async def test_repeat_notifications_for_unresolved_error_and_warning(
     await hass.async_block_till_done()
     assert not any("🚨[SZH] -" in n["title"] for n in mock_hardware.notifications)
 
-    # 2. Manual ignition -> initial WARNING, no repeat at +20m, repeats at +30m, stops on resolve
+    # 2. Manual ignition -> initial WARNING (default delivery), repeats at +30m, stops on resolve
     mock_hardware.clear_log()
     mock_hardware.set_power(150.0)
     await hass.async_block_till_done()
     assert sum("⚠️[SZH] -" in n["title"] for n in mock_hardware.notifications) == 1
+    warn_first = next(n for n in mock_hardware.notifications if "⚠️[SZH] -" in n["title"])
+    assert warn_first["data"]["channel"] == "SZH Warning"
+    assert warn_first["data"]["importance"] == "default"
+    assert "priority" not in warn_first["data"]
+    assert "ttl" not in warn_first["data"]
+    assert warn_first["data"]["push"] == {"interruption-level": "active"}
+    assert warn_first["data"]["tag"] == "szh-manual-safety"
 
     mock_hardware.clear_log()
     t45 = dt_util.utcnow() + timedelta(minutes=20)
@@ -637,6 +677,10 @@ async def test_repeat_notifications_for_unresolved_error_and_warning(
     await hass.async_block_till_done()
     assert sum("⚠️[SZH] -" in n["title"] for n in mock_hardware.notifications) == 1
     assert any("promemoria sicurezza" in n["message"] for n in mock_hardware.notifications)
+    warn_rep = next(n for n in mock_hardware.notifications if "⚠️[SZH] -" in n["title"])
+    assert warn_rep["data"]["channel"] == "SZH Warning"
+    assert warn_rep["data"]["importance"] == "default"
+    assert warn_rep["data"]["tag"] == "szh-manual-safety"
 
     # Disabling notify_repeat_enabled stops further repeats even if still active
     coordinator.notify_repeat_enabled = False
@@ -650,3 +694,280 @@ async def test_repeat_notifications_for_unresolved_error_and_warning(
 
     mock_hardware.set_power(0.0)
     await hass.async_block_till_done()
+
+
+async def test_mobile_app_notification_channels_ios_android_and_non_mobile(
+    hass: HomeAssistant,
+    mock_hardware: MockHardwareTracker,
+) -> None:
+    """Verify Android, Apple iOS, Info/Debug, and non-mobile notification payloads."""
+    ios_entry = MockConfigEntry(
+        domain="mobile_app",
+        title="iPhone Marco",
+        data={
+            "device_name": "iPhone Marco",
+            "manufacturer": "Apple",
+            "os_name": "iOS",
+        },
+        entry_id="mobile_ios_1",
+    )
+    android_entry = MockConfigEntry(
+        domain="mobile_app",
+        title="Pixel 8",
+        data={
+            "device_name": "Pixel 8",
+            "manufacturer": "Google",
+            "os_name": "Android",
+        },
+        entry_id="mobile_android_1",
+    )
+    ios_entry.add_to_hass(hass)
+    android_entry.add_to_hass(hass)
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Riscaldamento Test",
+        data=build_default_entry_data(
+            **{
+                CONF_NOTIFY_SERVICE: "notify.mobile_app_pixel_8",
+                CONF_NOTIFY_LEVEL: NOTIFY_LEVEL_DEBUG,
+            }
+        ),
+        entry_id="test_mobile_channels",
+        version=3,
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    coordinator = entry.runtime_data
+
+    # 1. Android device: Info -> default channel; Debug -> silent ('min'); Error -> high + ttl:0, no iOS 'push'
+    mock_hardware.clear_log()
+    await coordinator.async_record_action(
+        entity_id=HEATER_SWITCH,
+        action_desc="-> on, avvio test",
+        level=NOTIFY_LEVEL_INFO,
+    )
+    await coordinator.async_record_action(
+        entity_id=VALVE_ZONE_1,
+        action_desc="ripristino stato -> off, controllo esclusivo",
+        level=NOTIFY_LEVEL_DEBUG,
+    )
+    await coordinator.async_record_action(
+        entity_id=TEMP_ZONE_1,
+        action_desc="-> on, errore test sensore",
+        level=NOTIFY_LEVEL_ERROR,
+        tag="szh-error",
+    )
+    info_n, debug_n, err_n = mock_hardware.notifications
+    assert info_n["data"]["channel"] == "SZH Info"
+    assert info_n["data"]["importance"] == "default"
+    assert "push" not in info_n["data"]
+
+    assert debug_n["data"]["channel"] == "SZH Debug"
+    assert debug_n["data"]["importance"] == "min"
+    assert "push" not in debug_n["data"]
+
+    assert err_n["data"]["channel"] == "SZH Error"
+    assert err_n["data"]["importance"] == "high"
+    assert err_n["data"]["priority"] == "high"
+    assert err_n["data"]["ttl"] == 0
+    assert "push" not in err_n["data"]
+
+    # 2. iOS Apple device: pushes interruption-level (time-sensitive / active / passive), no Android keys
+    coordinator.notify_service = "notify.mobile_app_iphone_marco"
+    mock_hardware.clear_log()
+    await coordinator.async_record_action(
+        entity_id=TEMP_ZONE_1,
+        action_desc="-> on, errore test ios",
+        level=NOTIFY_LEVEL_ERROR,
+        tag="szh-error",
+    )
+    await coordinator.async_record_action(
+        entity_id=HEATER_SWITCH,
+        action_desc="-> on, warning ios",
+        level=NOTIFY_LEVEL_WARNING,
+        tag="szh-manual-safety",
+    )
+    await coordinator.async_record_action(
+        entity_id=HEATER_SWITCH,
+        action_desc="-> on, info ios",
+        level=NOTIFY_LEVEL_INFO,
+    )
+    await coordinator.async_record_action(
+        entity_id=VALVE_ZONE_1,
+        action_desc="-> off, debug ios",
+        level=NOTIFY_LEVEL_DEBUG,
+    )
+    ios_err, ios_warn, ios_info, ios_dbg = mock_hardware.notifications
+    assert ios_err["data"]["push"] == {"interruption-level": "time-sensitive"}
+    assert "channel" not in ios_err["data"]
+    assert ios_warn["data"]["push"] == {"interruption-level": "active"}
+    assert ios_warn["data"]["tag"] == "szh-manual-safety"
+    assert ios_info["data"]["push"] == {"interruption-level": "active"}
+    assert ios_dbg["data"]["push"] == {"interruption-level": "passive"}
+    assert "channel" not in ios_dbg["data"]
+
+    # 3. persistent_notification and generic non-mobile notify.* receive NO Companion App 'data'
+    coordinator.notify_service = "notify.persistent_notification"
+    mock_hardware.clear_log()
+    await coordinator.async_record_action(
+        entity_id=HEATER_SWITCH,
+        action_desc="-> on, test persistent",
+        level=NOTIFY_LEVEL_INFO,
+    )
+    assert mock_hardware.notifications[0]["service"] == "persistent_notification.create"
+    assert mock_hardware.notifications[0]["has_data"] is False
+
+    coordinator.notify_service = "notify.telegram_home"
+    mock_hardware.clear_log()
+    await coordinator.async_record_action(
+        entity_id=HEATER_SWITCH,
+        action_desc="-> on, test telegram",
+        level=NOTIFY_LEVEL_WARNING,
+    )
+    assert mock_hardware.notifications[0]["service"] == "notify.telegram_home"
+    assert mock_hardware.notifications[0]["has_data"] is False
+
+
+async def test_timed_manual_override_persists_across_schedule_changes_and_expires(
+    hass: HomeAssistant,
+    mock_hardware: MockHardwareTracker,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Verify default 180-min manual setpoint holds across schedule changes, updates diagnostic counter, and expires."""
+    freezer.move_to(_local_dt(17, 0))
+    day_pattern = [
+        "preset_2" if i >= 36 else "preset_1"  # switches from Comfort (20.5) to Eco (19.0) at 18:00
+        for i in range(48)
+    ]
+    data = build_default_entry_data(
+        **{
+            CONF_PRESETS: [
+                {"preset_id": "preset_1", "name": "Comfort", "temp": 20.5},
+                {"preset_id": "preset_2", "name": "Eco", "temp": 19.0},
+            ]
+        }
+    )
+    data[CONF_ZONES][0][CONF_WEEKLY_SCHEDULE] = {d: list(day_pattern) for d in WEEKDAYS}
+    data[CONF_ZONES][1][CONF_WEEKLY_SCHEDULE] = {d: list(day_pattern) for d in WEEKDAYS}
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Riscaldamento Test",
+        data=data,
+        entry_id="test_timed_manual_override",
+        version=3,
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    coordinator = entry.runtime_data
+    assert coordinator.manual_override_minutes == 180
+    ent_reg = er.async_get(hass)
+    clim1 = ent_reg.async_get_entity_id(
+        CLIMATE_DOMAIN, DOMAIN, f"{entry.entry_id}_{ZONE_1_ID}_climate"
+    )
+    counter1 = ent_reg.async_get_entity_id(
+        "sensor", DOMAIN, f"{entry.entry_id}_{ZONE_1_ID}_override_remaining"
+    )
+    assert clim1 is not None
+    assert counter1 is not None
+    assert int(hass.states.get(counter1).state) == 0
+
+    # 1. At 17:00 user sets manual setpoint 22.0°C -> counter reads 180 min
+    await hass.services.async_call(
+        CLIMATE_DOMAIN,
+        SERVICE_SET_TEMPERATURE,
+        {ATTR_ENTITY_ID: clim1, ATTR_TEMPERATURE: 22.0},
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+
+    z1 = coordinator.zones[ZONE_1_ID]
+    assert z1.preset_mode == PRESET_NONE
+    assert z1.target_temp == 22.0
+    assert int(hass.states.get(counter1).state) == 180
+    assert hass.states.get(clim1).attributes["manual_override_remaining_minutes"] == 180
+
+    # 2. At 18:15 (75 min later) schedule transitions Comfort -> Eco (19.0°C)
+    # Timed override ("3 ore sempre") MUST stay active on Zone 1 while Zone 2 moves to Eco!
+    dt_1815 = _local_dt(18, 15)
+    freezer.move_to(dt_1815)
+    async_fire_time_changed(hass, dt_1815)
+    await coordinator.async_evaluate()
+    await hass.async_block_till_done()
+
+    assert z1.preset_mode == PRESET_NONE
+    assert z1.target_temp == 22.0
+    assert z1.manual_override_remaining_minutes == 105
+    assert int(hass.states.get(counter1).state) == 105
+    assert coordinator.zones[ZONE_2_ID].preset_mode == "preset_2"
+    assert coordinator.zones[ZONE_2_ID].target_temp == 19.0
+
+    # 3. At 20:01 (181 min elapsed) -> override expires and restores active scheduled slot (Eco 19.0°C)
+    dt_2001 = _local_dt(20, 1)
+    freezer.move_to(dt_2001)
+    async_fire_time_changed(hass, dt_2001)
+    await coordinator.async_evaluate()
+    await hass.async_block_till_done()
+
+    assert z1.preset_mode == "preset_2"
+    assert z1.target_temp == 19.0
+    assert z1.manual_override_remaining_minutes == 0
+    assert int(hass.states.get(counter1).state) == 0
+    assert hass.states.get(clim1).attributes[ATTR_PRESET_MODE] == "Eco"
+
+
+async def test_timed_manual_override_restore_across_restart(
+    hass: HomeAssistant,
+    mock_hardware: MockHardwareTracker,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Verify remaining manual override timestamp survives restart and expires cleanly on time."""
+    freezer.move_to(_local_dt(19, 0))
+    until_iso = (dt_util.utcnow() + timedelta(minutes=90)).isoformat()
+    mock_restore_cache(
+        hass,
+        [
+            State(
+                "climate.riscaldamento_test_szh_thermostat_piano_1",
+                HVACMode.HEAT,
+                {
+                    ATTR_PRESET_MODE: PRESET_NONE,
+                    ATTR_TEMPERATURE: 21.5,
+                    "manual_override_until": until_iso,
+                    "manual_override_restore_preset": "Comfort",
+                },
+            )
+        ],
+    )
+    data = build_default_entry_data()
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Riscaldamento Test",
+        data=data,
+        entry_id="test_ovr_restart",
+        version=3,
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    coordinator = entry.runtime_data
+    z1 = coordinator.zones[ZONE_1_ID]
+    assert z1.preset_mode == PRESET_NONE
+    assert z1.target_temp == 21.5
+    assert z1.manual_override_remaining_minutes == 90
+
+    # Advance past restored deadline -> returns automatically to active schedule preset
+    expired = dt_util.utcnow() + timedelta(minutes=91)
+    freezer.move_to(expired)
+    async_fire_time_changed(hass, expired)
+    await coordinator.async_evaluate()
+    await hass.async_block_till_done()
+
+    assert z1.preset_mode != PRESET_NONE
+    assert z1.manual_override_remaining_minutes == 0

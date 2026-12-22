@@ -1,12 +1,28 @@
 # Task Progress & Architectural Tracking (`develop`)
 
-> Milestone `v2.0.0` released (`64be7c2`, 2026-12-15), followed by SonarCloud Coverage CI (`d58eea4`). Active work on `develop` implements **`v2.1.0` — Global Dynamic Presets (`1..10`)**.
+> Milestone `v2.1.0` released (`7d60db1`, 2026-12-15). Active work on `develop` includes **`v2.2.0` (Companion App Notification Channels)** and **`v2.2.1` (Timed Manual Override, Unified Watt Cooldown & Glitch Resilience)**.
 
 ---
 
 ## 🔄 Active Work (`develop`)
 
-### Milestone `v2.1.0` — Global Dynamic Presets (`1..10`) & `VERSION = 3`
+### Milestone `v2.2.1` — Timed Manual Override, Unified Cooldown Timer & Glitch Resilience
+- [x] **Fixed-Duration Manual Override & Diagnostic Counter (`const.py`, `models.py`, `coordinator.py`, `climate.py`, `sensor.py`, `flow_helpers.py`, `config_flow.py`, `diagnostics.py`, `websocket_api.py`, `szh-schedule-card.js`)**: Implemented `CONF_MANUAL_OVERRIDE_MINUTES` (default `180 min`, persisting across intermediate schedule changes until expiry, `0` = next block), `ZoneOverrideRemainingSensor`, `RestoreEntity` timer recovery, Overview countdown pills, and Section 1a Settings UI.
+- [x] **Unified Cooldown Valve Timer & Reload Persistence (`generator_lifecycle.py`, `coordinator.py`, `sensor.py`)**: Switched Watt-monitored cooldown so `cooldown_minutes` starts once `Watt < power_threshold_watt` and resets whenever power rises back above threshold (fixing post-purge `Manual Override` false alerts), while retaining immediate countdown at shutdown without Watt monitoring and `RestoreEntity` persistence across reloads.
+- [x] **Transient Temp Sensor Glitch Grace (`coordinator.py`, `models.py`)**: Added 5 s `TEMP_SENSOR_UNAVAILABLE_GRACE_SECONDS` hold on `unavailable` room sensors so sub-second dropouts never bounce the generator.
+- [x] **Translations & Documentation (`strings.json`, `translations/*.json`, `README.md`, `docs/{IT,EN}.md`, `CHANGELOG.md`)**: Updated IT/EN UI strings, Mermaid lifecycle/sequence diagrams, and manuals.
+- [x] **Automated Tests & Full Verification**: Updated/added tests in `test_config_flow.py`, `test_generator_lifecycle_and_safety.py`, and `test_schedule_away_and_restore.py` (`44 passed`, `92%` coverage), and verified strict/extended Ruff, Hassfest, translation parity, doc anchors, and live `ha-smart-zone-test`.
+
+### Milestone `v2.2.0` — Companion App Notification Channels (`notifier.py`)
+- [x] **Platform-Aware Channels & Priorities (`notifier.py`, `coordinator.py`, `generator_lifecycle.py`, `switch_controller.py`)**: Implemented `SZH Error` (`high`/`ttl: 0`/`time-sensitive`) on first Error, `Info`-level settings on Error repeats & Recovery, default delivery on `Warning`/`Info`, and silent `SZH Debug` (`min`/`passive`), with per-channel replacement tags and Android/iOS detection.
+- [x] **Version, Translations & Docs (`manifest.json`, `const.py`, `strings.json`, `translations/*.json`, `README.md`, `docs/{IT,EN}.md`, `CHANGELOG.md`)**: Updated to `2.2.0` and documented mobile notification channel table.
+- [x] **Automated Tests & Full Verification**: Extended `conftest.py` notification capture with `data`, added `test_mobile_app_notification_channels_ios_android_and_non_mobile` + channel assertions in `test_schedule_away_and_restore.py` and `test_window_groups.py` (`40 passed`, `92%` coverage), and verified Ruff, Hassfest, and live `ha-smart-zone-test`.
+
+---
+
+## 🚀 Completed Milestones
+
+### Milestone `v2.1.0` (Released 2026-12-15, `7d60db1`)
 - [x] **CI Cleanup & Dependabot Hygiene (`7576f7c`)**: Closed stale Dependabot PRs/branches, pinned `actions/checkout` v7.0.1 and `hassfest` SHAs, configured Python 3.14 constraint.
 - [x] **Core Backend (`const.py`, `models.py`, `migration.py`, `__init__.py`, `coordinator.py`, `climate.py`, `diagnostics.py`)**: Replaced fixed 4 per-zone slots with `1..10` globally shared presets + global `temp_away`; implemented `VERSION = 3` migration (`v1.x`/`v2.0` -> `v2.1`).
 - [x] **ConfigFlow & Gear Menu Submenu (`flow_helpers.py`, `config_flow.py`)**: Added Wizard `preset_count` (`1..10`) + Step 1b (`preset`), simplified Step 2 zones, and built Section 1 submenu (`system_settings` + `presets_select` with add/edit/remove & `"off"` calendar cleanup).

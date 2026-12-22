@@ -52,6 +52,7 @@ class SwitchControllerHostProtocol(Protocol):
         action_desc: str,
         context: Context | None = None,
         level: str = NOTIFY_LEVEL_DEBUG,
+        tag: str | None = None,
     ) -> Context: ...
 
     async def async_evaluate(self) -> None: ...

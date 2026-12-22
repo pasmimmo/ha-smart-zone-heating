@@ -58,6 +58,7 @@ const TRANSLATION_PAIRS = {
   generatorOn: ["Generatore ON", "Generator ON"],
   generatorOff: ["Generatore OFF", "Generator OFF"],
   cooldownRemaining: ["Smaltimento:", "Dissipation:"],
+  cooldownWaitingWatt: ["Smaltimento: attesa < soglia", "Cooldown: waiting < threshold"],
   problemBanner: [
     "Attenzione sensori / dispositivi non disponibili:",
     "Unavailable devices / sensors:",
@@ -1311,6 +1312,17 @@ function resolveWindowText(zone, t) {
   return t.winOpenPaused;
 }
 
+function resolveCooldownChipLabel(t, entry) {
+  if (!entry.in_cooldown) return "";
+  if (entry.cooldown_remaining_minutes > 0) {
+    return `${t.cooldownRemaining} ${entry.cooldown_remaining_minutes}m`;
+  }
+  if (entry.cooldown_waiting_for_watt) {
+    return t.cooldownWaitingWatt;
+  }
+  return "";
+}
+
 class SzhOverviewView extends HTMLElement {
   constructor() {
     super();
@@ -1347,6 +1359,47 @@ class SzhOverviewView extends HTMLElement {
     }
   }
 
+  _buildSystemTelemetry(t, entry) {
+    const telemetry = el("div", "telemetry-row");
+    const heaterClass = entry.heater_on ? "chip hot" : "chip";
+    const heaterLabel = entry.heater_on ? t.generatorOn : t.generatorOff;
+    telemetry.appendChild(el("span", heaterClass, heaterLabel));
+    if (entry.use_power_sensor && entry.current_power_watt !== null) {
+      telemetry.appendChild(el("span", "chip", `${Math.round(entry.current_power_watt)} W`));
+    }
+    const cooldownChip = resolveCooldownChipLabel(t, entry);
+    if (cooldownChip) {
+      telemetry.appendChild(el("span", "chip", cooldownChip));
+    }
+    if (entry.lookahead_enabled) {
+      telemetry.appendChild(el("span", "chip", t.lookaheadChip));
+    }
+    return telemetry;
+  }
+
+  _buildSystemSwitches(t, entry) {
+    const switches = el("div", "switch-row");
+    const ids = entry.entity_ids || {};
+    const switchDefs = [
+      { label: t.masterToggle, active: entry.master_enabled, eid: ids.master_switch },
+      { label: t.awayToggle, active: entry.global_away_mode, eid: ids.away_switch },
+      { label: t.scheduleToggle, active: entry.schedule_enabled, eid: ids.schedule_switch },
+    ];
+    for (const sw of switchDefs) {
+      if (!sw.eid) continue;
+      const btnClass = sw.active ? "sw-btn on" : "sw-btn";
+      const btn = el("button", btnClass, sw.label);
+      btn.type = "button";
+      btn.disabled = this._busy;
+      const service = sw.active ? "turn_off" : "turn_on";
+      btn.addEventListener("click", () => {
+        void this._callService("switch", service, { entity_id: sw.eid });
+      });
+      switches.appendChild(btn);
+    }
+    return switches;
+  }
+
   _buildSystemBanner(t, entry) {
     const card = el("div", "card");
     const top = el("div", "sys-top");
@@ -1357,23 +1410,7 @@ class SzhOverviewView extends HTMLElement {
       el("span", `phase-pill ${resolvePhaseClass(entry)}`, entry.system_state || "")
     );
     top.appendChild(titleWrap);
-
-    const telemetry = el("div", "telemetry-row");
-    telemetry.appendChild(
-      el("span", `chip ${entry.heater_on ? "hot" : ""}`.trim(), entry.heater_on ? t.generatorOn : t.generatorOff)
-    );
-    if (entry.use_power_sensor && entry.current_power_watt !== null) {
-      telemetry.appendChild(el("span", "chip", `${Math.round(entry.current_power_watt)} W`));
-    }
-    if (entry.in_cooldown && entry.cooldown_remaining_minutes > 0) {
-      telemetry.appendChild(
-        el("span", "chip", `${t.cooldownRemaining} ${entry.cooldown_remaining_minutes}m`)
-      );
-    }
-    if (entry.lookahead_enabled) {
-      telemetry.appendChild(el("span", "chip", t.lookaheadChip));
-    }
-    top.appendChild(telemetry);
+    top.appendChild(this._buildSystemTelemetry(t, entry));
     card.appendChild(top);
 
     if (entry.problem_detected && entry.unavailable_labels?.length) {
@@ -1386,26 +1423,7 @@ class SzhOverviewView extends HTMLElement {
       );
     }
 
-    const switches = el("div", "switch-row");
-    const ids = entry.entity_ids || {};
-    const switchDefs = [
-      { label: t.masterToggle, active: entry.master_enabled, eid: ids.master_switch },
-      { label: t.awayToggle, active: entry.global_away_mode, eid: ids.away_switch },
-      { label: t.scheduleToggle, active: entry.schedule_enabled, eid: ids.schedule_switch },
-    ];
-    for (const sw of switchDefs) {
-      if (!sw.eid) continue;
-      const btn = el("button", `sw-btn ${sw.active ? "on" : ""}`.trim(), sw.label);
-      btn.type = "button";
-      btn.disabled = this._busy;
-      btn.addEventListener("click", () => {
-        void this._callService("switch", sw.active ? "turn_off" : "turn_on", {
-          entity_id: sw.eid,
-        });
-      });
-      switches.appendChild(btn);
-    }
-    card.appendChild(switches);
+    card.appendChild(this._buildSystemSwitches(t, entry));
 
     if (this._error) {
       card.appendChild(el("div", "err-line", this._error));
@@ -1496,7 +1514,9 @@ class SzhOverviewView extends HTMLElement {
   _buildZonePresets(t, entry, zone) {
     const row = el("div", "presets-row");
     if (zone.preset_mode === "none") {
-      row.appendChild(el("span", "preset-pill override", t.manualOverride));
+      const ovrMins = Number(zone.manual_override_remaining_minutes || 0);
+      const ovrLabel = ovrMins > 0 ? `${t.manualOverride} (~${ovrMins}m)` : t.manualOverride;
+      row.appendChild(el("span", "preset-pill override", ovrLabel));
     }
     for (const preset of entry.presets || []) {
       const label = preset.temp !== undefined ? `${preset.name} · ${preset.temp}°` : preset.name;

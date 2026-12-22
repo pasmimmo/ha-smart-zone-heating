@@ -380,8 +380,12 @@ class ZoneRuntimeState:
             )
         )
         self.last_scheduled_period: str | None = None
+        self.manual_override_until: datetime | None = None
+        self.manual_override_restore_preset: str | None = None
         self.hvac_mode_enabled: bool = initial_enabled
         self.current_temp: float | None = None
+        self.last_valid_temp: float | None = None
+        self.temp_unavailable_since: datetime | None = None
         self.requesting_heat: bool = False
         self.lookahead_inhibited: bool = False
         self.lookahead_skip_reason: str | None = None
@@ -407,6 +411,8 @@ class ZoneRuntimeState:
         self.preset_mode = preset
         if preset == PRESET_NONE:
             return
+        self.manual_override_until = None
+        self.manual_override_restore_preset = None
         if (fixed_temp := self.get_preset_temp(preset)) is not None:
             self.target_temp = fixed_temp
 
@@ -462,6 +468,11 @@ class ZoneRuntimeState:
         self.weekly_schedule = remap_invalid_presets_to_off(
             self.weekly_schedule, self.preset_temps
         )
+        if (
+            self.manual_override_restore_preset is not None
+            and self.get_preset_temp(self.manual_override_restore_preset) is None
+        ):
+            self.manual_override_restore_preset = None
         if self.preset_mode != PRESET_NONE:
             if (fixed_temp := self.get_preset_temp(self.preset_mode)) is not None:
                 self.target_temp = fixed_temp
@@ -488,6 +499,16 @@ class ZoneRuntimeState:
             and (fixed_temp := self.get_preset_temp(self.preset_mode)) is not None
         ):
             self.target_temp = fixed_temp
+
+    @property
+    def manual_override_remaining_minutes(self) -> int:
+        """Return remaining minutes before temporary manual override expires, or 0 if inactive."""
+        if self.preset_mode != PRESET_NONE or self.manual_override_until is None:
+            return 0
+        now = dt_util.utcnow()
+        if now >= self.manual_override_until:
+            return 0
+        return max(1, int(((self.manual_override_until - now).total_seconds() + 59) // 60))
 
     @property
     def window_timer_remaining_minutes(self) -> int:
