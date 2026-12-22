@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Smart Zone Heating Documentation (EN & IT)
+    url: https://github.com/pasmimmo/ha-smart-zone-heating#readme
+    about: Read the English and Italian manuals, hydraulic diagrams, and FAQ before opening an issue.
+  - name: Home Assistant Community
+    url: https://community.home-assistant.io
+    about: Ask general Home Assistant automation questions and share heating setups.

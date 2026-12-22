@@ -1,0 +1,32 @@
+name: Feature Request / Nuova Funzionalità
+description: Suggest an enhancement or improvement for Smart Zone Heating / Proponi un miglioramento
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Target Area / Area Interessata
+      options:
+        - "Thermostat & Coordinator"
+        - "Heat Generator & Watt Cooldown"
+        - "Window Groups & 1h Lookahead"
+        - "Weekly Schedule Panel / Lovelace Card"
+        - "Config / Options Flow"
+        - "Notifications & Diagnostics"
+    validations:
+      required: true
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: Feature Summary / Descrivi la funzionalità
+      description: Describe the feature or improvement you would like to see.
+    validations:
+      required: true
+
+  - type: textarea
+    id: use_case
+    attributes:
+      label: Heating Plant & Use Case / Caso d'uso impianto
+      description: Describe your heating plant setup and how this improves daily operation.

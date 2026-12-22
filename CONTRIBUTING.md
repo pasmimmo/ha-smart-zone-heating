@@ -4,15 +4,15 @@ Thank you for your interest in improving **Smart Zone Heating** (`smart_zone_hea
 
 ## Ways to Contribute
 
-- **Report a bug:** Open an issue using the [Bug Report template](ISSUE_TEMPLATE/bug_report.md) and include your Home Assistant version, integration version, configuration summary, and relevant logs.
-- **Suggest a feature:** Open an issue using the [Feature Request template](ISSUE_TEMPLATE/feature_request.md).
-- **Report a security vulnerability:** Do **not** open a public issue. Follow the [Security Policy](SECURITY.md).
+- **Report a bug:** Open an issue using the [Bug Report form](.github/ISSUE_TEMPLATE/bug_report.yml) and include your Home Assistant version, integration version, configuration summary, and relevant logs.
+- **Suggest a feature:** Open an issue using the [Feature Request form](.github/ISSUE_TEMPLATE/feature_request.yml).
+- **Report a security vulnerability:** Do **not** open a public issue. Follow the [Security Policy](.github/SECURITY.md).
 - **Submit code, translations, or documentation:** Fork the repository and open a Pull Request targeting the **`develop`** branch.
 
 ## Branching & Pull Request Workflow
 
 1. Target all feature, bugfix, translation, and documentation PRs against **`develop`** (never directly against `main`).
-2. Fill out the [Pull Request Template](PULL_REQUEST_TEMPLATE.md) in **English**.
+2. Fill out the [Pull Request Template](.github/PULL_REQUEST_TEMPLATE.md) in **English**.
 3. Keep PRs focused, clean, and accompanied by automated tests when changing integration logic.
 
 ## Local Development & Quality Checks

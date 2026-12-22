@@ -1,0 +1,59 @@
+name: Bug Report / Segnalazione Bug
+description: Report a bug in Smart Zone Heating / Segnala un problema con Smart Zone Heating
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected Area / Area Interessata
+      options:
+        - "Thermostat & Coordinator"
+        - "Heat Generator & Watt Cooldown"
+        - "Window Groups & 1h Lookahead"
+        - "Weekly Schedule Panel / Lovelace Card"
+        - "Config / Options Flow & Migration"
+        - "Notifications & Repairs"
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Bug Description / Descrivi il problema
+      description: Clear description of what happened and steps to reproduce.
+    validations:
+      required: true
+
+  - type: input
+    id: ha_version
+    attributes:
+      label: Home Assistant Version
+      placeholder: "e.g. 2026.12.2"
+    validations:
+      required: true
+
+  - type: input
+    id: szh_version
+    attributes:
+      label: Smart Zone Heating Version
+      placeholder: "e.g. 2.2.1"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: power_sensor
+    attributes:
+      label: Watt Power Sensor Configured / Sensore Watt Configurato
+      options:
+        - "Yes"
+        - "No"
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Home Assistant Logs & Diagnostics / Log di Home Assistant
+      description: Paste relevant logs or redacted Diagnostics output here (remove any personal/webhook tokens).
+      render: text
