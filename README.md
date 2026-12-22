@@ -1,10 +1,12 @@
 # <img src="custom_components/smart_zone_heating/brand/icon.png" width="48" height="48" align="absmiddle" alt="Smart Zone Heating Icon" /> Smart Zone Heating for Home Assistant
 
-[![HACS Validation](https://img.shields.io/github/actions/workflow/status/pasmimmo/ha-smart-zone-heating/validate.yml?label=HACS%20%26%20Hassfest)](https://github.com/pasmimmo/ha-smart-zone-heating/actions)
-[![Version](https://img.shields.io/badge/version-2.2.1-brightgreen.svg)](https://github.com/pasmimmo/ha-smart-zone-heating/releases)
+[![Validate (HACS, Hassfest & Ruff)](https://github.com/pasmimmo/ha-smart-zone-heating/actions/workflows/validate.yml/badge.svg)](https://github.com/pasmimmo/ha-smart-zone-heating/actions/workflows/validate.yml)
+[![Pytest & SonarCloud](https://github.com/pasmimmo/ha-smart-zone-heating/actions/workflows/sonar.yml/badge.svg)](https://github.com/pasmimmo/ha-smart-zone-heating/actions/workflows/sonar.yml)
+[![Super-Linter](https://github.com/pasmimmo/ha-smart-zone-heating/actions/workflows/super-linter.yml/badge.svg)](https://github.com/pasmimmo/ha-smart-zone-heating/actions/workflows/super-linter.yml)
+[![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=pasmimmo_ha-smart-zone-heating&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=pasmimmo_ha-smart-zone-heating)
+[![Latest Release](https://img.shields.io/github/v/release/pasmimmo/ha-smart-zone-heating?color=brightgreen)](https://github.com/pasmimmo/ha-smart-zone-heating/releases)
 [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2026.12.2%2B-41BDF5.svg)](https://www.home-assistant.io/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Quality gate status](https://sonarcloud.io/api/project_badges/measure?project=pasmimmo_ha-smart-zone-heating&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=pasmimmo_ha-smart-zone-heating)
 
 📖 **Documentazione Completa / Full Documentation:**
 * 🇮🇹 **[Manuale Completo in Italiano (`docs/IT.md`)](docs/IT.md)**
