@@ -1222,8 +1222,14 @@ class SmartZoneHeatingCoordinator:
             zone.current_temp = temp_val
             zone.last_valid_temp = temp_val
             zone.temp_unavailable_since = None
-            return valve_ok
+        else:
+            self._apply_unavailable_temp_grace(zone, unavailable, now)
+        return valve_ok
 
+    def _apply_unavailable_temp_grace(
+        self, zone: ZoneRuntimeState, unavailable: list[str], now: datetime
+    ) -> None:
+        """Hold last valid room temperature briefly before treating sensor as unavailable."""
         unavailable.append(zone.temp_sensor)
         if zone.temp_unavailable_since is None:
             zone.temp_unavailable_since = now
@@ -1236,7 +1242,6 @@ class SmartZoneHeatingCoordinator:
             self._schedule_unavail_confirm(TEMP_SENSOR_UNAVAILABLE_GRACE_SECONDS + 0.5)
         else:
             zone.current_temp = None
-        return valve_ok
 
     def _evaluate_single_zone_pass1(
         self,
