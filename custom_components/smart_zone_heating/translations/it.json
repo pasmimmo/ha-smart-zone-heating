@@ -73,12 +73,12 @@
         "data": {
           "cooldown_zone_id": "Valvola di smaltimento calore",
           "use_power_sensor": "Attiva stima ciclo vita generatore tramite Watt",
-          "cooldown_minutes": "Temporizzazione chiusura / fallback (minuti)"
+          "cooldown_minutes": "Timer chiusura valvola (minuti)"
         },
         "data_description": {
           "cooldown_zone_id": "Quale valvola di zona mantenere aperta per far circolare l'acqua calda residua dopo lo spegnimento.",
           "use_power_sensor": "Se attivo, stima le fasi del ciclo vita del generatore (Spento, In avvio, In funzione, Smaltimento calore) tramite un sensore in Watt.",
-          "cooldown_minutes": "Durata apertura valvola in minuti (se la stima via Watt è attiva, viene usato come fallback di sicurezza)."
+          "cooldown_minutes": "Con monitoraggio Watt attivo, il timer parte quando i consumi scendono sotto soglia (azzerandosi se risalgono) e chiude la valvola allo scadere. Senza sensore Watt parte subito allo spegnimento del generatore (default 60 min)."
         }
       },
       "power_sensor": {
@@ -178,14 +178,16 @@
           "temp_away": "Temperatura globale Fuori Casa (°C)",
           "cold_tolerance": "Tolleranza freddo (°C)",
           "hot_tolerance": "Tolleranza caldo (°C)",
-          "lookahead_enabled": "Abilita Gestione Anticipata (prossima ora)"
+          "lookahead_enabled": "Abilita Gestione Anticipata (prossima ora)",
+          "manual_override_minutes": "Durata modifica manuale temperatura (minuti)"
         },
         "data_description": {
           "system_name": "Nome visualizzato per dispositivo e integrazione in Home Assistant.",
           "temp_away": "Temperatura target ridotta condivisa su tutte le zone quando è attiva la modalità Fuori Casa.",
           "cold_tolerance": "Margine sotto il target in °C prima di avviare la richiesta di calore (default 0.3 °C).",
           "hot_tolerance": "Margine sopra il target in °C oltre il quale fermare la richiesta di calore (default 0.3 °C).",
-          "lookahead_enabled": "Prima di avviare da freddo una zona, controlla la prossima ora (prossime 2 caselle): salta l'accensione (con notifica Info) se arriva Spento o se temp_attuale > (target_futuro - tolleranza_freddo). Ignorata se la stufa è già accesa per un altro piano."
+          "lookahead_enabled": "Prima di avviare da freddo una zona, controlla la prossima ora (prossime 2 caselle): salta l'accensione (con notifica Info) se arriva Spento o se temp_attuale > (target_futuro - tolleranza_freddo). Ignorata se la stufa è già accesa per un altro piano.",
+          "manual_override_minutes": "Per quanti minuti resta attiva una regolazione manuale della temperatura (anche attraversando cambi fascia oraria) prima di ripristinare la programmazione (default 180 min / 3 ore; imposta 0 per terminarla al prossimo cambio fascia)."
         }
       },
       "presets_select": {
@@ -305,7 +307,7 @@
         "data": {
           "cooldown_enabled": "Gestisci smaltimento calore residuo",
           "cooldown_zone_id": "Valvola di smaltimento calore",
-          "cooldown_minutes": "Timer chiusura / paracadute (minuti)",
+          "cooldown_minutes": "Timer chiusura valvola (minuti)",
           "manual_safety_enabled": "Attiva rilevamento accensione manuale",
           "manual_safety_zone_id": "Valvola di sicurezza accensione manuale",
           "exclusive_control": "Controllo esclusivo degli switch"
@@ -313,7 +315,7 @@
         "data_description": {
           "cooldown_enabled": "Se attivo, mantiene aperta una valvola di zona dopo lo spegnimento del generatore per dissipare il calore residuo.",
           "cooldown_zone_id": "Quale valvola mantenere aperta durante la fase di smaltimento calore.",
-          "cooldown_minutes": "Durata massima di apertura valvola in minuti (usata come fallback di sicurezza se la stima via Watt è attiva).",
+          "cooldown_minutes": "Con monitoraggio Watt attivo, il timer parte quando i consumi scendono sotto soglia (azzerandosi se risalgono) e chiude la valvola allo scadere. Senza sensore Watt parte subito allo spegnimento del generatore (default 60 min).",
           "manual_safety_enabled": "Se il consumo supera la soglia a termostati spenti, apre subito una valvola di sfogo e avvisa (richiede sensore Watt attivo in Sezione 3).",
           "manual_safety_zone_id": "Valvola di zona da aprire automaticamente in caso di accensione manuale.",
           "exclusive_control": "Se attivo, nasconde gli switch fisici gestiti e annulla eventuali accensioni/spegnimenti manuali non conformi."
@@ -413,6 +415,9 @@
           "off": "OFF",
           "unavailable": "Indisponibile"
         }
+      },
+      "zone_override_remaining": {
+        "name": "[SZH] Timer Modifica Manuale {zone_name}"
       }
     },
     "binary_sensor": {

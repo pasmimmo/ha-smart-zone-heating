@@ -48,6 +48,7 @@ from pytest_homeassistant.common import (
 from custom_components.smart_zone_heating.const import (
     CONF_COOLDOWN_ENABLED,
     CONF_EXCLUSIVE_CONTROL,
+    CONF_MANUAL_OVERRIDE_MINUTES,
     CONF_NOTIFY_ERROR_REPEAT_MINUTES,
     CONF_NOTIFY_LEVEL,
     CONF_NOTIFY_REPEAT_ENABLED,
@@ -237,12 +238,13 @@ async def test_global_presets_schedule_and_temp_override_reset(
     ]
     data = build_default_entry_data(
         **{
+            CONF_MANUAL_OVERRIDE_MINUTES: 0,
             CONF_PRESETS: [
                 {"preset_id": "preset_1", "name": "Mattina", "temp": 20.5},
                 {"preset_id": "preset_2", "name": "Eco", "temp": 19.0},
                 {"preset_id": "preset_3", "name": "Sera", "temp": 21.0},
                 {"preset_id": "preset_4", "name": "Notte", "temp": 18.0},
-            ]
+            ],
         }
     )
     data[CONF_ZONES][0][CONF_WEEKLY_SCHEDULE] = {d: list(day_z1) for d in WEEKDAYS}
@@ -492,11 +494,16 @@ async def test_notifications_error_recovery_warning_and_info_levels(
     assert any("✅[SZH] -" in n["title"] for n in mock_hardware.notifications)
     assert any("[OK] Status:" in n["message"] for n in mock_hardware.notifications)
 
-    # Finish cooldown so stove is idle
+    # Finish cooldown so stove is idle (grace 20s -> arms 30m countdown -> advance 31m)
     future_cool = dt_util.utcnow() + timedelta(seconds=20)
     freezer.move_to(future_cool)
     async_fire_time_changed(hass, future_cool)
     mock_hardware.set_power(0.0)
+    await coordinator.async_evaluate()
+    await hass.async_block_till_done()
+    future_cool_end = dt_util.utcnow() + timedelta(minutes=31)
+    freezer.move_to(future_cool_end)
+    async_fire_time_changed(hass, future_cool_end)
     await coordinator.async_evaluate()
     await hass.async_block_till_done()
     assert coordinator.in_cooldown is False
@@ -537,6 +544,11 @@ async def test_notifications_error_recovery_warning_and_info_levels(
     freezer.move_to(future_cool2)
     async_fire_time_changed(hass, future_cool2)
     mock_hardware.set_power(0.0)
+    await coordinator.async_evaluate()
+    await hass.async_block_till_done()
+    future_cool2_end = dt_util.utcnow() + timedelta(minutes=31)
+    freezer.move_to(future_cool2_end)
+    async_fire_time_changed(hass, future_cool2_end)
     await coordinator.async_evaluate()
     await hass.async_block_till_done()
     mock_hardware.clear_log()
@@ -817,3 +829,145 @@ async def test_mobile_app_notification_channels_ios_android_and_non_mobile(
     )
     assert mock_hardware.notifications[0]["service"] == "notify.telegram_home"
     assert mock_hardware.notifications[0]["has_data"] is False
+
+
+async def test_timed_manual_override_persists_across_schedule_changes_and_expires(
+    hass: HomeAssistant,
+    mock_hardware: MockHardwareTracker,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Verify default 180-min manual setpoint holds across schedule changes, updates diagnostic counter, and expires."""
+    freezer.move_to(_local_dt(17, 0))
+    day_pattern = [
+        "preset_2" if i >= 36 else "preset_1"  # switches from Comfort (20.5) to Eco (19.0) at 18:00
+        for i in range(48)
+    ]
+    data = build_default_entry_data(
+        **{
+            CONF_PRESETS: [
+                {"preset_id": "preset_1", "name": "Comfort", "temp": 20.5},
+                {"preset_id": "preset_2", "name": "Eco", "temp": 19.0},
+            ]
+        }
+    )
+    data[CONF_ZONES][0][CONF_WEEKLY_SCHEDULE] = {d: list(day_pattern) for d in WEEKDAYS}
+    data[CONF_ZONES][1][CONF_WEEKLY_SCHEDULE] = {d: list(day_pattern) for d in WEEKDAYS}
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Riscaldamento Test",
+        data=data,
+        entry_id="test_timed_manual_override",
+        version=3,
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    coordinator = entry.runtime_data
+    assert coordinator.manual_override_minutes == 180
+    ent_reg = er.async_get(hass)
+    clim1 = ent_reg.async_get_entity_id(
+        CLIMATE_DOMAIN, DOMAIN, f"{entry.entry_id}_{ZONE_1_ID}_climate"
+    )
+    counter1 = ent_reg.async_get_entity_id(
+        "sensor", DOMAIN, f"{entry.entry_id}_{ZONE_1_ID}_override_remaining"
+    )
+    assert clim1 is not None
+    assert counter1 is not None
+    assert int(hass.states.get(counter1).state) == 0
+
+    # 1. At 17:00 user sets manual setpoint 22.0°C -> counter reads 180 min
+    await hass.services.async_call(
+        CLIMATE_DOMAIN,
+        SERVICE_SET_TEMPERATURE,
+        {ATTR_ENTITY_ID: clim1, ATTR_TEMPERATURE: 22.0},
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+
+    z1 = coordinator.zones[ZONE_1_ID]
+    assert z1.preset_mode == PRESET_NONE
+    assert z1.target_temp == 22.0
+    assert int(hass.states.get(counter1).state) == 180
+    assert hass.states.get(clim1).attributes["manual_override_remaining_minutes"] == 180
+
+    # 2. At 18:15 (75 min later) schedule transitions Comfort -> Eco (19.0°C)
+    # Timed override ("3 ore sempre") MUST stay active on Zone 1 while Zone 2 moves to Eco!
+    dt_1815 = _local_dt(18, 15)
+    freezer.move_to(dt_1815)
+    async_fire_time_changed(hass, dt_1815)
+    await coordinator.async_evaluate()
+    await hass.async_block_till_done()
+
+    assert z1.preset_mode == PRESET_NONE
+    assert z1.target_temp == 22.0
+    assert z1.manual_override_remaining_minutes == 105
+    assert int(hass.states.get(counter1).state) == 105
+    assert coordinator.zones[ZONE_2_ID].preset_mode == "preset_2"
+    assert coordinator.zones[ZONE_2_ID].target_temp == 19.0
+
+    # 3. At 20:01 (181 min elapsed) -> override expires and restores active scheduled slot (Eco 19.0°C)
+    dt_2001 = _local_dt(20, 1)
+    freezer.move_to(dt_2001)
+    async_fire_time_changed(hass, dt_2001)
+    await coordinator.async_evaluate()
+    await hass.async_block_till_done()
+
+    assert z1.preset_mode == "preset_2"
+    assert z1.target_temp == 19.0
+    assert z1.manual_override_remaining_minutes == 0
+    assert int(hass.states.get(counter1).state) == 0
+    assert hass.states.get(clim1).attributes[ATTR_PRESET_MODE] == "Eco"
+
+
+async def test_timed_manual_override_restore_across_restart(
+    hass: HomeAssistant,
+    mock_hardware: MockHardwareTracker,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Verify remaining manual override timestamp survives restart and expires cleanly on time."""
+    freezer.move_to(_local_dt(19, 0))
+    until_iso = (dt_util.utcnow() + timedelta(minutes=90)).isoformat()
+    mock_restore_cache(
+        hass,
+        [
+            State(
+                "climate.riscaldamento_test_szh_thermostat_piano_1",
+                HVACMode.HEAT,
+                {
+                    ATTR_PRESET_MODE: PRESET_NONE,
+                    ATTR_TEMPERATURE: 21.5,
+                    "manual_override_until": until_iso,
+                    "manual_override_restore_preset": "Comfort",
+                },
+            )
+        ],
+    )
+    data = build_default_entry_data()
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Riscaldamento Test",
+        data=data,
+        entry_id="test_ovr_restart",
+        version=3,
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    coordinator = entry.runtime_data
+    z1 = coordinator.zones[ZONE_1_ID]
+    assert z1.preset_mode == PRESET_NONE
+    assert z1.target_temp == 21.5
+    assert z1.manual_override_remaining_minutes == 90
+
+    # Advance past restored deadline -> returns automatically to active schedule preset
+    expired = dt_util.utcnow() + timedelta(minutes=91)
+    freezer.move_to(expired)
+    async_fire_time_changed(hass, expired)
+    await coordinator.async_evaluate()
+    await hass.async_block_till_done()
+
+    assert z1.preset_mode != PRESET_NONE
+    assert z1.manual_override_remaining_minutes == 0

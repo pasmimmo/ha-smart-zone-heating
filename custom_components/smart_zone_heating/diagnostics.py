@@ -37,11 +37,17 @@ async def async_get_config_entry_diagnostics(
             "cold_tolerance": coordinator.cold_tolerance,
             "hot_tolerance": coordinator.hot_tolerance,
             "lookahead_enabled": coordinator.lookahead_enabled,
+            "manual_override_minutes": coordinator.manual_override_minutes,
             "heater_entity": coordinator.heater_entity,
             "generator_phase": coordinator.generator_phase.value,
             "cooldown_enabled": coordinator.cooldown_enabled,
             "cooldown_zone_id": coordinator.cooldown_zone_id,
             "in_cooldown": coordinator.in_cooldown,
+            "cooldown_until": (
+                coordinator.cooldown_until.isoformat()
+                if coordinator.cooldown_until is not None
+                else None
+            ),
             "cooldown_remaining_minutes": coordinator.cooldown_remaining_minutes,
             "use_power_sensor": coordinator.use_power_sensor,
             "power_sensor": coordinator.power_sensor,
@@ -60,6 +66,12 @@ async def async_get_config_entry_diagnostics(
                 "temp_sensor": zone.temp_sensor,
                 "hvac_mode_enabled": zone.hvac_mode_enabled,
                 "preset_mode": zone.preset_mode,
+                "manual_override_until": (
+                    zone.manual_override_until.isoformat()
+                    if zone.manual_override_until is not None
+                    else None
+                ),
+                "manual_override_remaining_minutes": zone.manual_override_remaining_minutes,
                 "current_temp": zone.current_temp,
                 "target_temp": zone.target_temp,
                 "requesting_heat": zone.requesting_heat,

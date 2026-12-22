@@ -25,6 +25,7 @@ from .const import (
     CONF_HEATER_ENTITY,
     CONF_HOT_TOLERANCE,
     CONF_LOOKAHEAD_ENABLED,
+    CONF_MANUAL_OVERRIDE_MINUTES,
     CONF_MANUAL_SAFETY_ENABLED,
     CONF_MANUAL_SAFETY_ZONE_ID,
     CONF_MASTER_ENABLED,
@@ -49,6 +50,7 @@ from .const import (
     DEFAULT_COOLDOWN_MINUTES,
     DEFAULT_HOT_TOLERANCE,
     DEFAULT_LOOKAHEAD_ENABLED,
+    DEFAULT_MANUAL_OVERRIDE_MINUTES,
     DEFAULT_NOTIFY_ERROR_REPEAT_MINUTES,
     DEFAULT_NOTIFY_LEVEL,
     DEFAULT_NOTIFY_REPEAT_ENABLED,
@@ -64,6 +66,7 @@ from .const import (
     PRESET_AWAY,
     STATE_DISABLED,
     STATE_IDLE,
+    TEMP_SENSOR_UNAVAILABLE_GRACE_SECONDS,
     WEEKLY_PRESET_OFF,
     GeneratorPhase,
 )
@@ -123,6 +126,7 @@ class SmartZoneHeatingCoordinator:
         self.cold_tolerance: float = DEFAULT_COLD_TOLERANCE
         self.hot_tolerance: float = DEFAULT_HOT_TOLERANCE
         self.lookahead_enabled: bool = DEFAULT_LOOKAHEAD_ENABLED
+        self.manual_override_minutes: int = DEFAULT_MANUAL_OVERRIDE_MINUTES
         self.notify_service: str | None = None
         self.notify_level: str = DEFAULT_NOTIFY_LEVEL
         self.notify_repeat_enabled: bool = DEFAULT_NOTIFY_REPEAT_ENABLED
@@ -150,6 +154,7 @@ class SmartZoneHeatingCoordinator:
         self._unsub_unavail_confirm: Callable[[], None] | None = None
         self._unsub_periodic_tick: Callable[[], None] | None = None
         self._unsub_window_timers: dict[str, Callable[[], None]] = {}
+        self._unsub_override_timers: dict[str, Callable[[], None]] = {}
         self._evaluating: bool = False
         self._eval_pending: bool = False
 
@@ -229,6 +234,15 @@ class SmartZoneHeatingCoordinator:
         )
         self.lookahead_enabled = bool(
             data.get(CONF_LOOKAHEAD_ENABLED, DEFAULT_LOOKAHEAD_ENABLED)
+        )
+        self.manual_override_minutes = max(
+            0,
+            int(
+                data.get(
+                    CONF_MANUAL_OVERRIDE_MINUTES,
+                    DEFAULT_MANUAL_OVERRIDE_MINUTES,
+                )
+            ),
         )
         raw_notify = data.get(CONF_NOTIFY_SERVICE) or None
         if raw_notify and raw_notify != "none":
@@ -352,6 +366,7 @@ class SmartZoneHeatingCoordinator:
             self.manual_safety_active = False
             self._was_manual_safety_active = False
         self._sync_zones_from_options(data)
+        self._resync_override_timers()
         if not self._is_stopping and not self.hass.is_stopping:
             self.apply_exclusive_control_visibility()
             self.apply_dynamic_config_visibility()
@@ -465,6 +480,7 @@ class SmartZoneHeatingCoordinator:
             zone.schedule_paused_hvac = False
             if not enabled:
                 self._cancel_window_timer(zone)
+                self.cancel_manual_override(zone)
                 zone.hvac_mode_enabled = False
                 zone.window_paused_hvac = False
             elif self.has_open_window(zone):
@@ -771,6 +787,9 @@ class SmartZoneHeatingCoordinator:
         for unsub in self._unsub_window_timers.values():
             unsub()
         self._unsub_window_timers.clear()
+        for unsub in self._unsub_override_timers.values():
+            unsub()
+        self._unsub_override_timers.clear()
 
     def _read_sensor_float(self, entity_id: str | None) -> tuple[float | None, bool]:
         """Read float value from sensor/input_number. Returns (value, is_available)."""
@@ -811,6 +830,124 @@ class SmartZoneHeatingCoordinator:
         if unsub := self._unsub_window_timers.pop(zone.zone_id, None):
             unsub()
         zone.window_timer_until = None
+
+    @callback
+    def cancel_manual_override(self, zone: ZoneRuntimeState) -> None:
+        """Cancel temporary manual override timer and metadata for zone."""
+        if unsub := self._unsub_override_timers.pop(zone.zone_id, None):
+            unsub()
+        zone.manual_override_until = None
+        zone.manual_override_restore_preset = None
+
+    @callback
+    def schedule_manual_override_timer(self, zone: ZoneRuntimeState) -> None:
+        """Schedule exact expiration callback for an active zone.manual_override_until."""
+        if unsub := self._unsub_override_timers.pop(zone.zone_id, None):
+            unsub()
+        if zone.manual_override_until is None or self.manual_override_minutes <= 0:
+            return
+        delay_seconds = max(
+            1.0, (zone.manual_override_until - dt_util.utcnow()).total_seconds()
+        )
+
+        @callback
+        def _on_override_expired(_now: datetime) -> None:
+            self._unsub_override_timers.pop(zone.zone_id, None)
+            if not self._is_stopping and not self.hass.is_stopping:
+                self.hass.async_create_task(self.async_evaluate())
+
+        self._unsub_override_timers[zone.zone_id] = async_call_later(
+            self.hass, delay_seconds, _on_override_expired
+        )
+
+    @callback
+    def start_manual_override(
+        self, zone: ZoneRuntimeState, previous_preset: str | None = None
+    ) -> None:
+        """Start or refresh fixed-duration manual setpoint timer on PRESET_NONE."""
+        if previous_preset and previous_preset != PRESET_NONE:
+            zone.manual_override_restore_preset = previous_preset
+        if self.manual_override_minutes <= 0:
+            if unsub := self._unsub_override_timers.pop(zone.zone_id, None):
+                unsub()
+            zone.manual_override_until = None
+            return
+        zone.manual_override_until = dt_util.utcnow() + timedelta(
+            minutes=self.manual_override_minutes
+        )
+        self.schedule_manual_override_timer(zone)
+
+    @callback
+    def _resync_override_timers(self) -> None:
+        """Align active override timers after manual_override_minutes updates."""
+        now_utc = dt_util.utcnow()
+        for zone in self.zones.values():
+            if zone.preset_mode != PRESET_NONE:
+                self.cancel_manual_override(zone)
+                continue
+            if self.manual_override_minutes <= 0:
+                if unsub := self._unsub_override_timers.pop(zone.zone_id, None):
+                    unsub()
+                zone.manual_override_until = None
+                continue
+            max_until = now_utc + timedelta(minutes=self.manual_override_minutes)
+            if zone.manual_override_until is None or zone.manual_override_until > max_until:
+                zone.manual_override_until = max_until
+            self.schedule_manual_override_timer(zone)
+
+    def _resolve_override_restore_preset(self, zone: ZoneRuntimeState) -> str:
+        """Resolve preset to restore once a temporary manual setpoint timer expires."""
+        if self.global_away_mode:
+            return PRESET_AWAY
+        if self.schedule_enabled and zone.zone_schedule_enabled:
+            return self.get_current_schedule_preset_for_zone(zone) or self.default_preset_id
+        if (
+            zone.manual_override_restore_preset
+            and zone.get_preset_temp(zone.manual_override_restore_preset) is not None
+        ):
+            return zone.manual_override_restore_preset
+        return self.default_preset_id
+
+    async def _async_check_manual_override_expirations(
+        self, now_utc: datetime, eval_ctx: Context
+    ) -> None:
+        """Restore zones whose timed manual override has expired."""
+        if self.manual_override_minutes <= 0:
+            return
+        expired_zones: list[tuple[ZoneRuntimeState, str]] = []
+        for zone in self.zones.values():
+            if (
+                zone.preset_mode == PRESET_NONE
+                and zone.manual_override_until is not None
+                and now_utc >= zone.manual_override_until
+            ):
+                restore_preset = self._resolve_override_restore_preset(zone)
+                self._apply_schedule_target_to_zone(zone, restore_preset)
+                if self.schedule_enabled and zone.zone_schedule_enabled:
+                    zone.last_scheduled_period = restore_preset
+                expired_zones.append((zone, restore_preset))
+
+        if not expired_zones:
+            return
+
+        self.current_eval_context = eval_ctx
+        self._notify_listeners()
+        self.current_eval_context = None
+        for zone, restored_preset in expired_zones:
+            detail = (
+                "Spento"
+                if restored_preset == WEEKLY_PRESET_OFF
+                else f"{self.get_preset_label(restored_preset)} ({fmt_temp(zone.target_temp)}°C)"
+            )
+            await self.async_record_action(
+                entity_id=zone.climate_entity_id,
+                action_desc=(
+                    f"-> {detail}, scaduta temperatura temporanea "
+                    f"({self.manual_override_minutes} min)"
+                ),
+                context=eval_ctx,
+                level=NOTIFY_LEVEL_INFO,
+            )
 
     def _start_window_timer(self, zone: ZoneRuntimeState, now: datetime) -> None:
         """Start configurable countdown timer before turning off a heating zone with an open window."""
@@ -948,6 +1085,7 @@ class SmartZoneHeatingCoordinator:
         self, zone: ZoneRuntimeState, target_preset: str
     ) -> None:
         """Apply a scheduled target (preset_id, away, or off) managing scheduled HVAC pause."""
+        self.cancel_manual_override(zone)
         if target_preset == WEEKLY_PRESET_OFF:
             self._cancel_window_timer(zone)
             if zone.hvac_mode_enabled:
@@ -975,6 +1113,14 @@ class SmartZoneHeatingCoordinator:
             return None
         prev_period = zone.last_scheduled_period
         zone.last_scheduled_period = current_period
+        override_timed_active = (
+            zone.preset_mode == PRESET_NONE
+            and self.manual_override_minutes > 0
+            and zone.manual_override_until is not None
+            and dt_util.utcnow() < zone.manual_override_until
+        )
+        if override_timed_active:
+            return None
         is_manual_away = self.global_away_mode or (
             zone.preset_mode == PRESET_AWAY and prev_period != PRESET_AWAY
         )
@@ -1065,26 +1211,42 @@ class SmartZoneHeatingCoordinator:
         )
 
     def _read_zone_hardware_status(
-        self, zone: ZoneRuntimeState, unavailable: list[str]
+        self, zone: ZoneRuntimeState, unavailable: list[str], now: datetime
     ) -> bool:
-        """Read zone valve availability and current temperature, updating unavailable list."""
+        """Read zone valve availability and temperature, holding brief unavailable glitches."""
         valve_ok = self._is_entity_available(zone.valve_entity)
         if not valve_ok:
             unavailable.append(zone.valve_entity)
         temp_val, temp_ok = self._read_sensor_float(zone.temp_sensor)
-        zone.current_temp = temp_val
-        if not temp_ok:
-            unavailable.append(zone.temp_sensor)
+        if temp_ok:
+            zone.current_temp = temp_val
+            zone.last_valid_temp = temp_val
+            zone.temp_unavailable_since = None
+            return valve_ok
+
+        unavailable.append(zone.temp_sensor)
+        if zone.temp_unavailable_since is None:
+            zone.temp_unavailable_since = now
+        elapsed = (now - zone.temp_unavailable_since).total_seconds()
+        if (
+            zone.last_valid_temp is not None
+            and elapsed < TEMP_SENSOR_UNAVAILABLE_GRACE_SECONDS
+        ):
+            zone.current_temp = zone.last_valid_temp
+            self._schedule_unavail_confirm(TEMP_SENSOR_UNAVAILABLE_GRACE_SECONDS + 0.5)
+        else:
+            zone.current_temp = None
         return valve_ok
 
     def _evaluate_single_zone_pass1(
         self,
         zone: ZoneRuntimeState,
         now_local: datetime,
+        now_utc: datetime,
         unavailable: list[str],
     ) -> tuple[ZoneRuntimeState, float | None, bool, bool] | None:
         """Evaluate one zone's demand and return lookahead hold tuple if cold start is held."""
-        valve_ok = self._read_zone_hardware_status(zone, unavailable)
+        valve_ok = self._read_zone_hardware_status(zone, unavailable, now_utc)
         zone.forced_open_reason = None
         was_inhibited = zone.lookahead_inhibited
         zone.lookahead_inhibited = False
@@ -1143,14 +1305,18 @@ class SmartZoneHeatingCoordinator:
         return newly_skipped
 
     def _evaluate_zone_heat_requests(
-        self, unavailable: list[str]
+        self, unavailable: list[str], now_utc: datetime
     ) -> list[tuple[ZoneRuntimeState, float | None, bool]]:
         """Update current_temp, tolerance requests, and 1-hour Gestione Anticipata skips."""
         now_local = dt_util.now()
         lookahead_held = [
             held
             for zone in self.zones.values()
-            if (held := self._evaluate_single_zone_pass1(zone, now_local, unavailable))
+            if (
+                held := self._evaluate_single_zone_pass1(
+                    zone, now_local, now_utc, unavailable
+                )
+            )
         ]
         return self._finalize_lookahead_holds(lookahead_held)
 
@@ -1394,10 +1560,15 @@ class SmartZoneHeatingCoordinator:
         """Format Stato Sistema string for power or timer cooldown."""
         cd_zone = self.get_zone_name(self.cooldown_zone_id) or ""
         if cooldown_mode == "power":
-            detail = (
+            w_str = (
                 f"{self.current_power_watt:.0f}W"
                 if self.current_power_watt is not None
                 else "attesa W"
+            )
+            detail = (
+                f"{w_str}, {self.cooldown_remaining_minutes} min"
+                if self.cooldown_until is not None
+                else w_str
             )
         else:
             detail = f"{self.cooldown_remaining_minutes} min"
@@ -1468,6 +1639,13 @@ class SmartZoneHeatingCoordinator:
         """Build human-readable valve reason during generator heat dissipation."""
         if cooldown_mode != "power":
             return f"smaltimento timer ({self.cooldown_remaining_minutes}m)"
+        if self.cooldown_until is not None:
+            w_val = (
+                f"{self.current_power_watt:.0f}W"
+                if self.current_power_watt is not None
+                else "<soglia"
+            )
+            return f"smaltimento ({w_val}, {self.cooldown_remaining_minutes}m)"
         w_str = (
             f"{self.current_power_watt:.0f}W>={self.power_threshold_watt:g}W"
             if self.current_power_watt is not None
@@ -1599,14 +1777,16 @@ class SmartZoneHeatingCoordinator:
         self._last_trigger_context = None
         eval_ctx = trigger_ctx if trigger_ctx is not None else Context()
 
+        now = dt_util.utcnow()
         self._sync_master_and_away_flags()
+        await self._async_check_manual_override_expirations(now, eval_ctx)
         await self._async_check_schedule_transition(eval_ctx)
         self._sync_master_and_away_flags()
 
         power_sensor_configured, power_sensor_available = self._check_heater_and_power(
             unavailable
         )
-        newly_skipped = self._evaluate_zone_heat_requests(unavailable)
+        newly_skipped = self._evaluate_zone_heat_requests(unavailable, now)
         for skipped_zone, next_target, next_is_off in newly_skipped:
             detail = (
                 "prossima ora Spento"
@@ -1623,7 +1803,6 @@ class SmartZoneHeatingCoordinator:
                 level=NOTIFY_LEVEL_INFO,
             )
 
-        now = dt_util.utcnow()
         any_heating = await self._async_evaluate_windows(now, eval_ctx)
         use_watt_for_cooldown = self.use_power_sensor and power_sensor_configured
         cooldown_mode = await self.lifecycle.evaluate_cooldown(

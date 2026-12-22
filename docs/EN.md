@@ -116,7 +116,7 @@ stateDiagram-v2
     STARTING --> COOLDOWN: Heat demand cleared during startup
     RUNNING --> OFF: All zones satisfied with cooldown disabled
 
-    COOLDOWN --> OFF: Power < threshold after grace or fallback timer expires
+    COOLDOWN --> OFF: "Power < threshold for full timer (or timer expired without Watt sensor)"
     COOLDOWN --> RUNNING: New heat demand resumes heating
 ```
 
@@ -144,12 +144,13 @@ sequenceDiagram
     SZH->>Gen: turn_off Common Heat Generator
     SZH->>Valves: Keep / open Cooldown Valve
     SZH->>Notif: Cooldown started (INFO)
-    alt Power < Watt threshold after stabilization grace
-        Gen-->>SZH: Shutdown complete
-    else No Watt sensor or fallback timer expired
-        SZH->>SZH: Cooldown timer elapsed
+    alt Watt sensor configured
+        Gen-->>SZH: Waits for Power < Threshold (after stabilization grace)
+        SZH->>SZH: Starts cooldown_minutes countdown (resets if Power >= Threshold)
+    else No Watt sensor or sensor offline
+        SZH->>SZH: Starts cooldown_minutes immediately at shutdown
     end
-    SZH->>Valves: turn_off Cooldown Valve
+    SZH->>Valves: turn_off Cooldown Valve (on expiry)
     SZH->>Notif: Cooldown finished (INFO)
 ```
 
@@ -195,8 +196,10 @@ Each feature is documented uniformly below (*Purpose*, *Behavior*, and *Where to
     * **Heat demand starts** when $T_{\text{current}} \le T_{\text{target}} - \text{Cold tolerance}$ (or strictly $< T_{\text{target}}$ when both tolerances are `0.0 °C`, avoiding rapid chattering right on target).
     * **Heat demand stops** when $T_{\text{current}} \ge T_{\text{target}} + \text{Hot tolerance}$.
   * **Global Dynamic Presets (`1..10`) & `Away`:** each global preset (e.g., *Comfort 20.5 °C*, *Eco 19.0 °C*, *Night 18.0 °C*) defines a unique label and fixed target temperature shared across the whole plant. Need different targets per floor? Create up to 10 presets and paint each floor's weekly schedule independently.
-  * **Temporary override (`None` / `none`):** changing the target temperature on the thermostat card switches the zone to a temporary setpoint (`preset_mode = none`) until the next scheduled transition, preset selection, or *Away* toggle.
-* **Where to configure:** tolerances, global `Away`, and dynamic preset management in **[Section 1 — General Settings and Global Presets](#1-general-settings-and-global-presets)**.
+  * **Temporary override (`None` / `none`) with configurable timeout:** adjusting target temperature manually switches the floor to a temporary setpoint (`preset_mode = none`):
+    * **Timed override (`manual_override_minutes > 0`, default `180 min` / 3 h):** stays active **for the full configured duration** (even across intermediate schedule transitions), then automatically restores the currently scheduled preset (or the previous preset if scheduling is off) and logs an `Info` entry. Remaining time is shown in the **`[SZH] Manual Override Timer <Zone>`** diagnostic sensor and in **Overview** cards.
+    * **Classic block-scoped (`0`):** ends at the next scheduled transition, preset selection, *Away* toggle, or thermostat `OFF`.
+* **Where to configure:** tolerances, global `Away`, manual override duration (`manual_override_minutes`), and dynamic preset management in **[Section 1 — General Settings and Global Presets](#1-general-settings-and-global-presets)**.
 
 ---
 
@@ -209,7 +212,7 @@ Each feature is documented uniformly below (*Purpose*, *Behavior*, and *Where to
     * **`Overview` tab:** displays generator phase, live Watt draw, dissipation countdown, sensor health alerts, global toggles (*Enable Thermostats*, *Away Mode*, *Weekly Schedule*), and interactive per-floor cards (`+/- 0.5 °C`, global preset chips, `HEAT/OFF`, valve & window status).
     * **`Schedule` tab:** interactive **Hours × Days** matrix (`7 days × 48 half-hour blocks`) per floor, letting you click/drag paint any **`Global Preset (1..10)`**, **`Away`**, or **`Off`**, fill Weekdays/Weekends, copy schedules between floors, or reset defaults.
   * **`Off` blocks:** temporarily pause a floor for that time interval (`schedule_paused_hvac`) and restore `HEAT` on the next active block (respecting manual user `OFF`). Deleting a global preset automatically turns any referencing calendar cells into `Off`.
-  * **Manual override continuity:** adjacent identical cells (e.g., `Comfort` from `08:00` to `12:00`) form one continuous block so a temporary setpoint adjustment stays active until the block genuinely changes presets.
+  * **Manual override continuity (`0` timeout):** when manual override duration is set to `0`, adjacent identical cells (e.g., `Comfort` from `08:00` to `12:00`) form one continuous block so the temporary adjustment lasts until the block switches presets; with timed expiry enabled (default `180 min`), it holds for the configured minutes.
   * Edits save live via WebSocket without reloading the config entry, and the auto-registered Lovelace card **`custom:szh-schedule-card`** *(including optional `view: overview`)* can be embedded on any dashboard.
 * **Where to configure:** global enable via **Controls** (`[SZH] Weekly Schedule`) or the sidebar panel; per-floor schedule enable in **[Section 2](#2-zones-floors-and-windows)**.
 
@@ -258,9 +261,10 @@ flowchart TD
 * **Purpose:** protects hydronic hardware by estimating the real physical phase of the heat generator via Watt draw and a safety fallback timer.
 * **Behavior:**
   * **Estimated lifecycle phases (`[SZH] Heat Generator`):** transitions cleanly across **`Off`**, **`Starting`**, **`Running`**, **`Dissipating Heat` (`STOPPING_COOLDOWN`)**, and **`Manual Override` (`MANUAL_OVERRIDE`)**.
-  * **Post-shutdown heat dissipation:** once the last active zone hits target, the integration switches the generator `OFF` first and keeps the selected **Heat Dissipation Zone Valve** open:
-    * **Primary Watt control:** waits `power_grace_seconds` (default `15 s`) and closes the valve once electrical consumption settles below `power_threshold_watt` (default `10 W`).
-    * **Fallback safety timer:** when Watt monitoring is disabled (or the Watt sensor becomes `unavailable` mid-cooldown), holds the valve open for `cooldown_minutes` (default `60 min`, tracked by `[SZH] Dissipation Timer`) before closing safely.
+  * **Post-shutdown heat dissipation (`cooldown_minutes`, default `60 min`):** once the last active zone hits target, the integration switches the generator `OFF` first and keeps the selected **Heat Dissipation Zone Valve** open under one unified rule:
+    * **With Watt sensor configured:** waits `power_grace_seconds` (default `15 s`) and keeps the valve open while power stays above threshold. As soon as power drops below `power_threshold_watt`, **`cooldown_minutes` starts counting down** (`[SZH] Dissipation Timer`); if the stove runs a post-purge/cleaning fan spike above threshold before expiry, **the countdown resets** while staying in cooldown (preventing false `Manual Override` warnings and extra valve cycling) and restarts cleanly once Watts drop again. Once the full timer finishes below threshold, the safety valve closes.
+    * **Without Watt sensor (or if the sensor goes `unavailable`):** **`cooldown_minutes`** starts immediately at generator shutdown (or when the sensor drops offline, emitting a `Warning`) and closes the valve upon expiry.
+    * **Restart / reload resilience:** active cooldown timestamps are persisted on `[SZH] Heat Generator` (`RestoreEntity`) so an integration reload mid-cooldown resumes `STOPPING_COOLDOWN` instead of triggering false manual-ignition alerts.
   * **Manual ignition protection:** if the generator draws power above threshold while thermostats are idle, state shifts to **`MANUAL_OVERRIDE`**, a **`Warning`** is emitted, and the **Manual Ignition Safety Valve** opens until power drops back below threshold.
 * **Where to configure:** generator switch & Watt sensor in **[Section 3 — Heat Generator & Watt Sensor](#3-heat-generator-and-watt-sensor)**; cooldown/safety options and valves in **[Section 4 — Plant Safety & Switch Protection](#4-plant-safety-and-switch-protection)**.
 
@@ -271,6 +275,7 @@ flowchart TD
 * **Purpose:** prevents false alarms during Home Assistant startup and locks heating safely if critical room sensors or valve switches stop responding.
 * **Behavior:**
   * Applies a startup grace window after boot so slower Wi-Fi/Zigbee integrations initialize cleanly.
+  * Brief room temperature sensor `unavailable` glitches under **5 seconds** hold the last valid temperature temporarily so transient drops never bounce heating OFF and ON.
   * If any critical sensor or valve stays `unavailable` or `unknown` beyond **5 seconds**:
     * The affected zone clears its heat demand; if all demanding valves are unavailable, the generator is prevented from starting.
     * **`[SZH] Sensor Problem`** switches to **`Problem`**, listing affected entities.
@@ -367,11 +372,12 @@ Under **Settings → Devices & Services → Smart Zone Heating**, the Device pag
 | :--- | :--- | :--- |
 | **`[SZH] System State`** | `sensor` | Human-readable system summary (*Idle*, *Heating*, *Cooldown*, *Manual Safety*, *Problem*). |
 | **`[SZH] Sensor Problem`** | `binary_sensor` | `OK` when all devices report cleanly; `Problem` if any critical entity is unavailable. |
-| **`[SZH] Dissipation Timer`** | `sensor` | Remaining minutes on the dissipation timer *(visible when cooldown is enabled)*. |
+| **`[SZH] Dissipation Timer`** | `sensor` | Remaining minutes on the valve shutdown timer *(starts once power drops below threshold if Watt sensor enabled, otherwise at shutdown; visible when cooldown is enabled)*. |
 | **`[SZH] Heat Generator`** | `sensor` | Live generator phase (`Off`, `Starting`, `Running`, `Dissipating Heat`, `Manual Override`, `ON`, `Unavailable`). |
 | **`[SZH] Generator Power`** | `sensor` | Live electrical draw in **`W`** *(visible when Watt monitoring is enabled)*. |
 | **`[SZH] Temperature <Zone>`** | `sensor` | Live room temperature in **`°C`** from the zone's active sensor. |
 | **`[SZH] Valve <Zone>`** | `sensor` | Valve state (`ON` / `OFF` / `Unavailable`) plus forced-open reason in attributes. |
+| **`[SZH] Manual Override Timer <Zone>`** | `sensor` | Remaining minutes on an active temporary manual setpoint (`0` when idle; *visible when duration `> 0`*). |
 | **`[SZH] Windows <Zone>`** | `binary_sensor` | Aggregated per-floor window state (`Open`/`Closed`), remaining timer, and inhibition flag *(visible when sensors are assigned)*. |
 
 ---
@@ -388,6 +394,7 @@ Section 1 opens a clean submenu covering system-wide settings:
 * **Global Away temperature (°C)** (`temp_away`): shared Away setpoint across all zones.
 * **Cold / Hot tolerance (°C)** (`cold_tolerance`, `hot_tolerance`): thermal turn-on/turn-off margins.
 * **Enable Lookahead Management (next hour)** (`lookahead_enabled`): toggles the 1-hour guard described in [3.5](#35-lookahead-management-1-hour-horizon).
+* **Temporary manual override duration (minutes)** (`manual_override_minutes`, default `180 min`): how long manual temperature adjustments remain active before automatically returning to the scheduled preset (`0` = ends at next schedule transition).
 
 #### 1b. Global Presets Management (1–10)
 Manage shared presets dynamically across the entire system: pick an existing preset to update its **name** and **fixed temperature**, add a new preset (**`➕ Add new preset`**, up to `10`), or remove one (**`🗑️ Remove a preset`**, keeping at least `1`; any weekly calendar cells using the removed preset switch automatically to `Off`).
@@ -405,7 +412,7 @@ Pick an existing floor to edit, or select **`➕ Add new floor / zone`** / **`�
 * **Operating threshold (W)** (`power_threshold_watt`, default `10 W`) & **Stabilization delay (s)** (`power_grace_seconds`, default `15 s`).
 
 ### 4. Plant Safety and Switch Protection
-* **Residual heat dissipation** (`cooldown_enabled`), **Dissipation valve** (`cooldown_zone_id`), and **Closing / fallback timer** (`cooldown_minutes`, default `60 min`).
+* **Residual heat dissipation** (`cooldown_enabled`), **Dissipation valve** (`cooldown_zone_id`), and **Valve shutdown timer (minutes)** (`cooldown_minutes`, default `60 min` — starts once power drops below threshold when Watt monitoring is active, or immediately at generator shutdown otherwise).
 * **Manual ignition detection** (`manual_safety_enabled`) & **Manual safety valve** (`manual_safety_zone_id`) *(requires Watt monitoring enabled in Section 3)*.
 * **Exclusive switch control** (`exclusive_control`): hides physical switches and reverts unauthorized manual toggles.
 

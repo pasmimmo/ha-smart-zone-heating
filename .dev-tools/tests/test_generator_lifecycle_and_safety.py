@@ -14,11 +14,12 @@ from conftest import (
 )
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, State
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import (
     MockConfigEntry,
     async_fire_time_changed,
+    mock_restore_cache,
 )
 
 from custom_components.smart_zone_heating.const import (
@@ -80,9 +81,40 @@ async def test_generator_lifecycle_watt_cooldown_and_completion(
     assert coordinator.generator_phase == GeneratorPhase.STOPPING_COOLDOWN
     assert hass.states.get(VALVE_ZONE_1).state == STATE_ON
 
-    # 4. Stove finishes shutdown cycle: power drops to 3W (< 10W threshold)
-    # Cooldown ends immediately and Valve 1 closes
+    # 4. Stove drops below threshold (3W < 10W) -> shutdown countdown (30 min in test config) starts
     mock_hardware.set_power(3.0)
+    await hass.async_block_till_done()
+
+    assert coordinator.in_cooldown is True
+    assert coordinator.cooldown_until is not None
+    assert coordinator.cooldown_remaining_minutes == 30
+    assert hass.states.get(VALVE_ZONE_1).state == STATE_ON
+
+    # 5. Simulate a post-purge fan spike (55W >= 10W) 20 min later -> timer resets, stays in cooldown (NO manual_override!)
+    spike_at = dt_util.utcnow() + timedelta(minutes=20)
+    freezer.move_to(spike_at)
+    async_fire_time_changed(hass, spike_at)
+    mock_hardware.set_power(55.0)
+    await hass.async_block_till_done()
+
+    assert coordinator.in_cooldown is True
+    assert coordinator.cooldown_until is None
+    assert coordinator.manual_safety_active is False
+    assert coordinator.generator_phase == GeneratorPhase.STOPPING_COOLDOWN
+    assert hass.states.get(VALVE_ZONE_1).state == STATE_ON
+
+    # 6. Spike finishes (3W < 10W): countdown restarts fresh for 30 min, then closes Valve 1 cleanly at expiry
+    drop_again = dt_util.utcnow() + timedelta(minutes=4)
+    freezer.move_to(drop_again)
+    async_fire_time_changed(hass, drop_again)
+    mock_hardware.set_power(3.0)
+    await hass.async_block_till_done()
+    assert coordinator.cooldown_until is not None
+
+    end_time = dt_util.utcnow() + timedelta(minutes=31)
+    freezer.move_to(end_time)
+    async_fire_time_changed(hass, end_time)
+    await coordinator.async_evaluate()
     await hass.async_block_till_done()
 
     assert coordinator.in_cooldown is False
@@ -221,3 +253,97 @@ async def test_manual_ignition_seamless_transition_when_thermostat_requests_heat
     assert coordinator.generator_phase == GeneratorPhase.RUNNING
     assert hass.states.get(HEATER_SWITCH).state == STATE_ON
     assert hass.states.get(VALVE_ZONE_1).state == STATE_ON
+
+
+async def test_cooldown_restored_across_reload_without_false_manual_override(
+    hass: HomeAssistant,
+    mock_hardware: MockHardwareTracker,
+) -> None:
+    """Reloading HA while stove is still cooling down (>= threshold W) must resume cooldown, not MANUAL_OVERRIDE."""
+    now_utc = dt_util.utcnow()
+    entry_id = "test_cooldown_restore"
+    mock_hardware.set_power(71.5)
+    mock_restore_cache(
+        hass,
+        [
+            State(
+                "sensor.riscaldamento_test_szh_heat_generator",
+                GeneratorPhase.STOPPING_COOLDOWN.value,
+                {
+                    "in_cooldown": True,
+                    "cooldown_started_at": (now_utc - timedelta(minutes=10)).isoformat(),
+                    "cooldown_until": None,
+                    "cooldown_zone_id": "zone_1_piano_1",
+                },
+            )
+        ],
+    )
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Riscaldamento Test",
+        data=build_default_entry_data(),
+        entry_id=entry_id,
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    coordinator = entry.runtime_data
+    assert coordinator.in_cooldown is True
+    assert coordinator.manual_safety_active is False
+    assert coordinator.generator_phase == GeneratorPhase.STOPPING_COOLDOWN
+    assert hass.states.get(VALVE_ZONE_1).state == STATE_ON
+
+
+async def test_transient_temp_sensor_glitch_under_5s_does_not_bounce_heater(
+    hass: HomeAssistant,
+    mock_hardware: MockHardwareTracker,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Sub-5s unavailable glitch on temp sensor keeps heating active; >= 5s stops heat cleanly."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Riscaldamento Test",
+        data=build_default_entry_data(),
+        entry_id="test_temp_glitch",
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    coordinator = entry.runtime_data
+    coordinator._startup_grace_until = None
+    coordinator.zones["zone_1_piano_1"].target_temp = 20.5
+
+    mock_hardware.set_temp(TEMP_ZONE_1, 19.5)
+    mock_hardware.set_power(100.0)
+    await hass.async_block_till_done()
+    assert hass.states.get(HEATER_SWITCH).state == STATE_ON
+
+    # Brief 2s dropout -> heater MUST NOT bounce OFF
+    mock_hardware.set_temp(TEMP_ZONE_1, STATE_UNAVAILABLE)
+    t_2s = dt_util.utcnow() + timedelta(seconds=2)
+    freezer.move_to(t_2s)
+    async_fire_time_changed(hass, t_2s)
+    await coordinator.async_evaluate()
+    await hass.async_block_till_done()
+
+    assert hass.states.get(HEATER_SWITCH).state == STATE_ON
+    assert coordinator.zones["zone_1_piano_1"].requesting_heat is True
+
+    # Recover before 5s -> heating continues seamlessly
+    mock_hardware.set_temp(TEMP_ZONE_1, 19.6)
+    await hass.async_block_till_done()
+    assert hass.states.get(HEATER_SWITCH).state == STATE_ON
+
+    # Prolonged outage (> 5s) -> safely turns off heating and flags unavailability
+    mock_hardware.set_temp(TEMP_ZONE_1, STATE_UNAVAILABLE)
+    await hass.async_block_till_done()
+    t_6s = dt_util.utcnow() + timedelta(seconds=6)
+    freezer.move_to(t_6s)
+    async_fire_time_changed(hass, t_6s)
+    await coordinator.async_evaluate()
+    await hass.async_block_till_done()
+
+    assert coordinator.zones["zone_1_piano_1"].requesting_heat is False
+    assert hass.states.get(HEATER_SWITCH).state == STATE_OFF

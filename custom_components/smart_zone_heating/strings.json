@@ -73,12 +73,12 @@
         "data": {
           "cooldown_zone_id": "Heat dissipation zone valve",
           "use_power_sensor": "Enable generator lifecycle estimation via Watts",
-          "cooldown_minutes": "Closing / fallback timer (minutes)"
+          "cooldown_minutes": "Valve shutdown timer (minutes)"
         },
         "data_description": {
           "cooldown_zone_id": "Which zone valve to keep open after shutdown so residual hot water can circulate safely.",
           "use_power_sensor": "If enabled, estimates generator lifecycle phases (Off, Starting, Running, Cooldown) using a power sensor (Watts).",
-          "cooldown_minutes": "Valve opening duration in minutes (used as a safety fallback if Watt estimation is enabled)."
+          "cooldown_minutes": "With Watt monitoring enabled, starts counting down once power drops below threshold (resetting if power rises again) and closes the valve on expiry. Without a Watt sensor, starts immediately when the generator turns off (default 60 min)."
         }
       },
       "power_sensor": {
@@ -178,14 +178,16 @@
           "temp_away": "Global Away temperature (°C)",
           "cold_tolerance": "Cold tolerance (°C)",
           "hot_tolerance": "Hot tolerance (°C)",
-          "lookahead_enabled": "Enable Lookahead Management (next hour)"
+          "lookahead_enabled": "Enable Lookahead Management (next hour)",
+          "manual_override_minutes": "Temporary manual override duration (minutes)"
         },
         "data_description": {
           "system_name": "Display name for the device and integration in Home Assistant.",
           "temp_away": "Shared reduced target temperature across all zones when Away mode is active.",
           "cold_tolerance": "Margin below target temperature in °C before turning heating ON (default 0.3 °C).",
           "hot_tolerance": "Margin above target temperature in °C before turning heating OFF (default 0.3 °C).",
-          "lookahead_enabled": "Before starting an idle zone from cold, inspects the next hour (next 2 weekly cells): skips ignition and logs an Info alert if Off arrives or current_temp > (future_target - cold_tolerance). Not used when the generator is already ON for another floor."
+          "lookahead_enabled": "Before starting an idle zone from cold, inspects the next hour (next 2 weekly cells): skips ignition and logs an Info alert if Off arrives or current_temp > (future_target - cold_tolerance). Not used when the generator is already ON for another floor.",
+          "manual_override_minutes": "How long a manual temperature change stays active (even across schedule changes) before returning to the scheduled preset (default 180 min / 3 h; set 0 to end at the next schedule transition)."
         }
       },
       "presets_select": {
@@ -305,7 +307,7 @@
         "data": {
           "cooldown_enabled": "Enable residual heat dissipation",
           "cooldown_zone_id": "Heat dissipation zone valve",
-          "cooldown_minutes": "Closing / fallback timer (minutes)",
+          "cooldown_minutes": "Valve shutdown timer (minutes)",
           "manual_safety_enabled": "Enable manual ignition detection",
           "manual_safety_zone_id": "Manual ignition safety valve",
           "exclusive_control": "Exclusive switch control"
@@ -313,7 +315,7 @@
         "data_description": {
           "cooldown_enabled": "If enabled, keeps a zone valve open after generator shutdown to dissipate residual heat.",
           "cooldown_zone_id": "Which zone valve to keep open during residual heat dissipation.",
-          "cooldown_minutes": "Maximum valve open time in minutes (used as a safety fallback when Watt monitoring is enabled).",
+          "cooldown_minutes": "With Watt monitoring enabled, starts counting down once power drops below threshold (resetting if power rises again) and closes the valve on expiry. Without a Watt sensor, starts immediately when the generator turns off (default 60 min).",
           "manual_safety_enabled": "If power draw exceeds the threshold while thermostats are idle, opens a safety valve and alerts (requires active Watt monitoring in Section 3).",
           "manual_safety_zone_id": "Zone valve to open automatically if manual ignition is detected.",
           "exclusive_control": "If enabled, hides managed physical switches and immediately reverts unauthorized manual toggles."
@@ -413,6 +415,9 @@
           "off": "OFF",
           "unavailable": "Unavailable"
         }
+      },
+      "zone_override_remaining": {
+        "name": "[SZH] Manual Override Timer {zone_name}"
       }
     },
     "binary_sensor": {

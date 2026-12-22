@@ -1,10 +1,17 @@
 # Task Progress & Architectural Tracking (`develop`)
 
-> Milestone `v2.1.0` released (`7d60db1`, 2026-12-15). Active work on `develop` implements **`v2.2.0` — Companion App Notification Channels**.
+> Milestone `v2.1.0` released (`7d60db1`, 2026-12-15). Active work on `develop` includes **`v2.2.0` (Companion App Notification Channels)** and **`v2.2.1` (Timed Manual Override, Unified Watt Cooldown & Glitch Resilience)**.
 
 ---
 
 ## 🔄 Active Work (`develop`)
+
+### Milestone `v2.2.1` — Timed Manual Override, Unified Cooldown Timer & Glitch Resilience
+- [x] **Fixed-Duration Manual Override & Diagnostic Counter (`const.py`, `models.py`, `coordinator.py`, `climate.py`, `sensor.py`, `flow_helpers.py`, `config_flow.py`, `diagnostics.py`, `websocket_api.py`, `szh-schedule-card.js`)**: Implemented `CONF_MANUAL_OVERRIDE_MINUTES` (default `180 min`, persisting across intermediate schedule changes until expiry, `0` = next block), `ZoneOverrideRemainingSensor`, `RestoreEntity` timer recovery, Overview countdown pills, and Section 1a Settings UI.
+- [x] **Unified Cooldown Valve Timer & Reload Persistence (`generator_lifecycle.py`, `coordinator.py`, `sensor.py`)**: Switched Watt-monitored cooldown so `cooldown_minutes` starts once `Watt < power_threshold_watt` and resets whenever power rises back above threshold (fixing post-purge `Manual Override` false alerts), while retaining immediate countdown at shutdown without Watt monitoring and `RestoreEntity` persistence across reloads.
+- [x] **Transient Temp Sensor Glitch Grace (`coordinator.py`, `models.py`)**: Added 5 s `TEMP_SENSOR_UNAVAILABLE_GRACE_SECONDS` hold on `unavailable` room sensors so sub-second dropouts never bounce the generator.
+- [x] **Translations & Documentation (`strings.json`, `translations/*.json`, `README.md`, `docs/{IT,EN}.md`, `CHANGELOG.md`)**: Updated IT/EN UI strings, Mermaid lifecycle/sequence diagrams, and manuals.
+- [x] **Automated Tests & Full Verification**: Updated/added tests in `test_config_flow.py`, `test_generator_lifecycle_and_safety.py`, and `test_schedule_away_and_restore.py` (`44 passed`, `92%` coverage), and verified strict/extended Ruff, Hassfest, translation parity, doc anchors, and live `ha-smart-zone-test`.
 
 ### Milestone `v2.2.0` — Companion App Notification Channels (`notifier.py`)
 - [x] **Platform-Aware Channels & Priorities (`notifier.py`, `coordinator.py`, `generator_lifecycle.py`, `switch_controller.py`)**: Implemented `SZH Error` (`high`/`ttl: 0`/`time-sensitive`) on first Error, `Info`-level settings on Error repeats & Recovery, default delivery on `Warning`/`Info`, and silent `SZH Debug` (`min`/`passive`), with per-channel replacement tags and Android/iOS detection.

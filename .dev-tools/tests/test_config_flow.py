@@ -34,6 +34,7 @@ from custom_components.smart_zone_heating.const import (
     CONF_EXCLUSIVE_CONTROL,
     CONF_HEATER_ENTITY,
     CONF_HOT_TOLERANCE,
+    CONF_MANUAL_OVERRIDE_MINUTES,
     CONF_MANUAL_SAFETY_ENABLED,
     CONF_MANUAL_SAFETY_ZONE_ID,
     CONF_NOTIFY_ERROR_REPEAT_MINUTES,
@@ -292,6 +293,7 @@ async def test_options_flow_general_generator_and_empty_config_box(
             CONF_TEMP_AWAY: 15.0,
             CONF_COLD_TOLERANCE: 0.6,
             CONF_HOT_TOLERANCE: 0.1,
+            CONF_MANUAL_OVERRIDE_MINUTES: 120,
         },
     )
     assert result["type"] == FlowResultType.CREATE_ENTRY
@@ -303,6 +305,7 @@ async def test_options_flow_general_generator_and_empty_config_box(
     assert coordinator.temp_away == 15.0
     assert coordinator.cold_tolerance == 0.6
     assert coordinator.hot_tolerance == 0.1
+    assert coordinator.manual_override_minutes == 120
 
     # 3. Heat Generator & Watt Sensor (Section 3) in 1 click
     result = await hass.config_entries.options.async_init(entry.entry_id)

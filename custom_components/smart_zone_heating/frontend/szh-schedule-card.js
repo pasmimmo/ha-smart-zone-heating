@@ -58,6 +58,7 @@ const TRANSLATION_PAIRS = {
   generatorOn: ["Generatore ON", "Generator ON"],
   generatorOff: ["Generatore OFF", "Generator OFF"],
   cooldownRemaining: ["Smaltimento:", "Dissipation:"],
+  cooldownWaitingWatt: ["Smaltimento: attesa < soglia", "Cooldown: waiting < threshold"],
   problemBanner: [
     "Attenzione sensori / dispositivi non disponibili:",
     "Unavailable devices / sensors:",
@@ -1365,10 +1366,16 @@ class SzhOverviewView extends HTMLElement {
     if (entry.use_power_sensor && entry.current_power_watt !== null) {
       telemetry.appendChild(el("span", "chip", `${Math.round(entry.current_power_watt)} W`));
     }
-    if (entry.in_cooldown && entry.cooldown_remaining_minutes > 0) {
-      telemetry.appendChild(
-        el("span", "chip", `${t.cooldownRemaining} ${entry.cooldown_remaining_minutes}m`)
-      );
+    if (entry.in_cooldown) {
+      let cooldownChip = "";
+      if (entry.cooldown_remaining_minutes > 0) {
+        cooldownChip = `${t.cooldownRemaining} ${entry.cooldown_remaining_minutes}m`;
+      } else if (entry.cooldown_waiting_for_watt) {
+        cooldownChip = t.cooldownWaitingWatt;
+      }
+      if (cooldownChip) {
+        telemetry.appendChild(el("span", "chip", cooldownChip));
+      }
     }
     if (entry.lookahead_enabled) {
       telemetry.appendChild(el("span", "chip", t.lookaheadChip));
@@ -1496,7 +1503,9 @@ class SzhOverviewView extends HTMLElement {
   _buildZonePresets(t, entry, zone) {
     const row = el("div", "presets-row");
     if (zone.preset_mode === "none") {
-      row.appendChild(el("span", "preset-pill override", t.manualOverride));
+      const ovrMins = Number(zone.manual_override_remaining_minutes || 0);
+      const ovrLabel = ovrMins > 0 ? `${t.manualOverride} (~${ovrMins}m)` : t.manualOverride;
+      row.appendChild(el("span", "preset-pill override", ovrLabel));
     }
     for (const preset of entry.presets || []) {
       const label = preset.temp !== undefined ? `${preset.name} · ${preset.temp}°` : preset.name;

@@ -4,6 +4,21 @@ All notable changes to **Smart Zone Heating** are documented in this file.
 
 ## [Unreleased]
 
+## [2.2.1] - 2026-12-22
+
+### Added
+- **Timed Manual Setpoint Override (`manual_override_minutes`) & Per-Zone Diagnostic Counter (`const.py`, `models.py`, `coordinator.py`, `climate.py`, `sensor.py`, `config_flow.py`, `flow_helpers.py`, `websocket_api.py`, `szh-schedule-card.js`)**:
+  - Manual temperature adjustments (`PRESET_NONE`) now default to a fixed **`180 min` (3-hour)** duration configurable in Gear Menu Section 1a (`system_settings`, `0..720 min`; `0` restores classic next-block behavior).
+  - While timed override is active, schedule transitions do not prematurely cancel it; once the timer expires, each zone automatically returns to the currently scheduled preset (or `Away` / previous preset if schedule is disabled) and logs an `Info` event.
+  - Added per-zone read-only diagnostic counter sensor **`ZoneOverrideRemainingSensor`** (`[SZH] Manual Override Timer <Zone>`, `UnitOfTime.MINUTES`, `EntityCategory.DIAGNOSTIC`), restart persistence via `RestoreEntity`, WebSocket telemetry, and `Overview` countdown badge.
+
+### Fixed
+- **Unified Watt-Driven Safety Valve Countdown & Post-Purge False Alert Fix (`generator_lifecycle.py`, `coordinator.py`, `sensor.py`)**:
+  - With Watt monitoring enabled, `cooldown_minutes` now starts **when electrical power drops below `power_threshold_watt`** (after `power_grace_seconds`) and **resets** if power climbs back above threshold (e.g. post-shutdown stove fan/cleaning purges), closing the safety valve only after the full continuous below-threshold countdown (or starting immediately at shutdown when no Watt sensor is configured / offline).
+  - Persisted active cooldown state (`in_cooldown`, `cooldown_started_at`, `cooldown_until`, `cooldown_zone_id`) on `HeaterDiagnosticSensor` (`RestoreEntity`) so integration reloads or Home Assistant restarts mid-cooldown do not falsely trigger `Manual Override`.
+- **Transient Temperature Sensor Glitch Resilience (`coordinator.py`, `models.py`)**:
+  - Preserves the last valid room temperature across brief `unavailable` sensor glitches shorter than `TEMP_SENSOR_UNAVAILABLE_GRACE_SECONDS` (`5 s`) before clearing `requesting_heat`, eliminating sub-second generator OFF/ON bounces while keeping Repairs/Error detection unchanged.
+
 ## [2.2.0] - 2026-12-15
 
 ### Added
